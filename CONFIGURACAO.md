@@ -28,7 +28,7 @@ Vai abrir o navegador. Entre com a **conta do setor de patrimônio**.
 1. Acesse https://sheets.google.com com a conta do patrimônio.
 2. Clique em **+ Blank** para criar uma planilha nova.
 3. Dê o nome: **Patrimônio SC**.
-4. Copie o ID da planilha (é o trecho longo na URL entre `/d/` e `/edit`).
+4. Copie o ID da planilha (é o trecho longo na URL entre `/d/` e `/edit`). 1HE3-fPd6DDvvJ5XtTQp_SNPDJjM7T5RF1i2lZA5SvsM
    - Exemplo: `https://docs.google.com/spreadsheets/d/ESTE_AQUI/edit`
 
 ---
@@ -36,7 +36,7 @@ Vai abrir o navegador. Entre com a **conta do setor de patrimônio**.
 ## Passo 4 — Criar o projeto Apps Script ligado à planilha
 
 1. Na planilha, vá em **Extensões → Apps Script**.
-2. O editor vai abrir. Copie o ID do projeto (fica na URL: `.../projects/ESTE_AQUI/edit`).
+2. O editor vai abrir. Copie o ID do projeto (fica na URL: `.../projects/ESTE_AQUI/edit`). 1keUUCQSwSHyD6ytLcX1TfirHRQ8OZ4sBvAjxpywK6NtSmiZiCuag8QQG
 3. Feche o editor (o clasp vai enviar o código).
 
 ---

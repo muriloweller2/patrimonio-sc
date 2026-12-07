@@ -1,10 +1,13 @@
 // patrimonio-sc — Service Worker
-const CACHE = 'patrimonio-sc-v1';
+const CACHE = 'patrimonio-sc-v2';
 const ARQUIVOS = [
   '/', '/index.html',
   '/css/base.css', '/css/tema.css',
   '/js/config.js', '/js/db.js', '/js/api.js',
-  '/js/auth.js', '/js/busca.js', '/js/fila.js', '/js/app.js',
+  '/js/auth.js', '/js/busca.js', '/js/fila.js',
+  '/js/fotos.js', '/js/camera.js', '/js/operacoes.js',
+  '/js/levantamento.js', '/js/retirada.js', '/js/cadastros.js',
+  '/js/app.js',
   '/manifest.json',
 ];
 

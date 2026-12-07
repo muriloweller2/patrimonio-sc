@@ -5,13 +5,39 @@ let _bensCached = [];
 let _fotosCached = [];
 let _locaisCached = [];
 let _setoresCached = [];
+let _gruposCached = [];
+let _subgruposCached = [];
 let _timeoutBusca = null;
 
 async function carregarCacheBusca() {
-  _bensCached    = (await cacheLer('bens'))    || [];
-  _fotosCached   = (await cacheLer('fotos'))   || [];
-  _locaisCached  = (await cacheLer('locais'))  || [];
-  _setoresCached = (await cacheLer('setores')) || [];
+  _bensCached      = (await cacheLer('bens'))      || [];
+  _fotosCached     = (await cacheLer('fotos'))     || [];
+  _locaisCached    = (await cacheLer('locais'))    || [];
+  _setoresCached   = (await cacheLer('setores'))   || [];
+  _gruposCached    = (await cacheLer('grupos'))    || [];
+  _subgruposCached = (await cacheLer('subgrupos')) || [];
+  _popularFiltros();
+}
+
+function _popularFiltros() {
+  const selSetor = document.getElementById('filtro-setor');
+  const selGrupo = document.getElementById('filtro-grupo');
+  if (selSetor && _setoresCached.length) {
+    const atual = selSetor.value;
+    selSetor.innerHTML = '<option value="">Todos os setores</option>' +
+      _setoresCached.filter(s => s.ativo !== false)
+        .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
+        .map(s => `<option value="${escHTML(s.id)}" ${s.id === atual ? 'selected' : ''}>${escHTML(s.nome)}</option>`)
+        .join('');
+  }
+  if (selGrupo && _gruposCached.length) {
+    const atual = selGrupo.value;
+    selGrupo.innerHTML = '<option value="">Todos os grupos</option>' +
+      _gruposCached.filter(g => g.ativo !== false)
+        .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
+        .map(g => `<option value="${escHTML(g.id)}" ${g.id === atual ? 'selected' : ''}>${escHTML(g.nome)}</option>`)
+        .join('');
+  }
 }
 
 function buscar(texto) {
@@ -106,13 +132,18 @@ function ordenarPorBusca(bens, texto) {
     ];
   }
 
-  // Busca por texto (descrição, grupo, local…)
+  // Busca por texto (descrição, grupo, local…) — usa nomes, não IDs
   const palavras = texto.split(/\s+/);
   return bens
     .filter(b => {
+      const grupo = _gruposCached.find(g => g.id === b.grupo_id);
+      const sub   = _subgruposCached.find(s => s.id === b.subgrupo_id);
+      const setor = _setoresCached.find(s => s.id === b.setor_id);
+      const local = _locaisCached.find(l => l.id === b.local_id);
       const haystack = normalizar([
         b.patrimonio, b.patrimonio_alternativo, b.descricao,
-        b.grupo_id, b.subgrupo_id, b.setor_id, b.local_id
+        b.marca, b.modelo, b.numero_serie,
+        grupo?.nome, sub?.nome, setor?.nome, local?.nome,
       ].join(' '));
       return palavras.every(p => haystack.includes(p));
     })
@@ -202,6 +233,44 @@ function escHTML(str) {
 function aplicarFiltros() {
   const campo = document.getElementById('campo-busca');
   if (campo) buscar(campo.value);
+}
+
+function toggleFiltrosAvancados() {
+  const f = document.getElementById('filtros-avancados');
+  if (f) f.classList.toggle('oculto');
+}
+
+function abrirCameraParaBusca() {
+  abrirCamera({
+    modo: 'busca',
+    onLeitura: (num) => {
+      const campo = document.getElementById('campo-busca');
+      if (campo) { campo.value = num; buscar(num); }
+    },
+  });
+}
+
+function carregarMaisResultados(textoEnc, offset) {
+  const texto = decodeURIComponent(textoEnc);
+  const filtroStatus = document.getElementById('filtro-status')?.value || 'ATIVO';
+  const filtroSetor  = document.getElementById('filtro-setor')?.value  || '';
+  const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
+  const filtroEstado = document.getElementById('filtro-estado')?.value || '';
+  const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
+  let resultados = filtrarBens(_bensCached, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  resultados = ordenarPorBusca(resultados, normalizar(texto));
+  const container = document.getElementById('resultados-busca');
+  if (!container) return;
+  const proximo = resultados.slice(offset, offset + 20);
+  const ultimo = container.querySelector('.btn-carregar-mais');
+  if (ultimo) ultimo.remove();
+  proximo.forEach(b => container.insertAdjacentHTML('beforeend', cardBemHTML(b, texto)));
+  if (resultados.length > offset + 20) {
+    container.insertAdjacentHTML('beforeend',
+      `<button class="btn-secundario w100 btn-carregar-mais" onclick="carregarMaisResultados('${encodeURIComponent(textoEnc)}', ${offset + 20})">
+        Ver mais ${resultados.length - offset - 20} resultados
+      </button>`);
+  }
 }
 
 function toggleFiltrosAvancados() {

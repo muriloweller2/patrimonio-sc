@@ -76,12 +76,12 @@
         <a href="#" onclick="iniciarLevantamento()" class="menu-item">📋 Levantamento</a>
         <a href="#" onclick="iniciarTransferencia()" class="menu-item">🔄 Transferir</a>
         <a href="#" onclick="iniciarRetirada()" class="menu-item">🚚 Retirar</a>
-        <a href="#" onclick="navegar('fora-hospital')" class="menu-item" data-tela="fora-hospital">📦 Fora do hospital</a>
+        <a href="#" onclick="iniciarForaHospital()" class="menu-item" data-tela="fora-hospital">📦 Fora do hospital</a>
         <hr>
         <span class="menu-secao">Gestão</span>
         <a href="#" onclick="navegar('inventario')" class="menu-item" data-tela="inventario">📊 Inventário</a>
         <a href="#" onclick="navegar('wareline')" class="menu-item" data-tela="wareline">📋 Wareline</a>
-        <a href="#" onclick="navegar('cadastros')" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
+        <a href="#" onclick="iniciarCadastros()" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
         <hr>
         <a href="#" onclick="navegar('pendencias')" class="menu-item" data-tela="pendencias">
           📤 Pendências <span id="badge-pendencias-lateral" class="badge-inline oculto"></span>
@@ -222,9 +222,9 @@
         <div class="menu-lista">
           <button class="menu-lista-item" onclick="navegar('inventario')">📊 Inventário</button>
           <button class="menu-lista-item" onclick="navegar('wareline')">📋 Wareline — O que lançar</button>
-          <button class="menu-lista-item" onclick="navegar('fora-hospital')">📦 Fora do hospital</button>
-          <button class="menu-lista-item" onclick="navegar('rascunhos')">📝 Rascunhos</button>
-          <button class="menu-lista-item" onclick="navegar('cadastros')">🗂️ Cadastros</button>
+          <button class="menu-lista-item" onclick="iniciarForaHospital()">📦 Fora do hospital</button>
+          <button class="menu-lista-item" onclick="iniciarRascunhos()">📝 Rascunhos</button>
+          <button class="menu-lista-item" onclick="iniciarCadastros()">🗂️ Cadastros</button>
           <hr>
           <button class="menu-lista-item" onclick="navegar('ajustes')">⚙️ Ajustes</button>
           <button class="menu-lista-item" onclick="logout()">🚪 Sair</button>
@@ -261,7 +261,23 @@
   <script src="js/auth.js"></script>
   <script src="js/busca.js"></script>
   <script src="js/fila.js"></script>
+  <script src="js/fotos.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/operacoes.js"></script>
+  <script src="js/levantamento.js"></script>
+  <script src="js/retirada.js"></script>
+  <script src="js/cadastros.js"></script>
   <script src="js/app.js"></script>
+  <!-- Tesseract.js: OCR fallback para leitura de plaquetas (lazy load) -->
+  <script>
+    window._carregarTesseract = function() {
+      if (typeof Tesseract !== 'undefined') return;
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      document.head.appendChild(s);
+    };
+    setTimeout(window._carregarTesseract, 3000);
+  </script>
 
   <!-- Service Worker -->
   <script>

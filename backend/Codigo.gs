@@ -5,7 +5,7 @@
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
 const CONFIG = {
-  SPREADSHEET_ID: '', // Preencher após criar a planilha
+  SPREADSHEET_ID: '1HE3-fPd6DDvvJ5XtTQp_SNPDJjM7T5RF1i2lZA5SvsM', // Preencher após criar a planilha
   DRIVE_ROOT_FOLDER: 'Patrimônio SC', // Pasta raiz no Drive
 };
 
@@ -239,29 +239,33 @@ function resposta(obj) {
 
 // ─── AUTENTICAÇÃO ─────────────────────────────────────────────────────────────
 
+// Client ID fixo (evita ler planilha a cada requisição)
+const GOOGLE_CLIENT_ID = '111190799799-vfo3e5ac2bgr1j80g4lv7eh1m04cbg1j.apps.googleusercontent.com';
+
 function verificarToken(token) {
-  // Verifica o token de identidade Google (JWT emitido pelo Google Sign-In)
   try {
     const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`;
     const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-    if (resp.getResponseCode() !== 200) return null;
-    const info = JSON.parse(resp.getContentText());
-    // Verificar que o token foi emitido para este script
-    if (info.aud !== obterClientId()) return null;
+    const texto = resp.getContentText();
+    const info = JSON.parse(texto);
+
+    if (resp.getResponseCode() !== 200) {
+      Logger.log('tokeninfo erro: ' + texto);
+      return null;
+    }
+    if (info.aud !== GOOGLE_CLIENT_ID) {
+      Logger.log('aud diverge. Esperado: ' + GOOGLE_CLIENT_ID + ' | Recebido: ' + info.aud);
+      return null;
+    }
     return info.email;
   } catch (e) {
+    Logger.log('verificarToken erro: ' + e.message);
     return null;
   }
 }
 
 function obterClientId() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  const abaConfig = ss.getSheetByName('Config');
-  const rows = abaConfig.getDataRange().getValues();
-  for (const row of rows) {
-    if (row[0] === 'google_client_id') return row[1];
-  }
-  return '';
+  return GOOGLE_CLIENT_ID;
 }
 
 function usuarioAutorizado(email) {
@@ -269,8 +273,13 @@ function usuarioAutorizado(email) {
   const aba = ss.getSheetByName('Usuarios');
   const rows = aba.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === email && rows[i][3] === true) return true;
+    const emailPlanilha = String(rows[i][0]).trim().toLowerCase();
+    const ativo = rows[i][3];
+    if (emailPlanilha === email.toLowerCase() && (ativo === true || String(ativo).toUpperCase() === 'TRUE')) {
+      return true;
+    }
   }
+  Logger.log('usuarioAutorizado: não encontrado ou inativo: ' + email);
   return false;
 }
 
