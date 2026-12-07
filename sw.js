@@ -1,11 +1,18 @@
 // patrimonio-sc — Service Worker
-const CACHE = 'patrimonio-sc-v1';
+const CACHE = 'patrimonio-sc-v2';
 const ARQUIVOS = [
-  '/', '/index.html',
-  '/css/base.css', '/css/tema.css',
-  '/js/config.js', '/js/db.js', '/js/api.js',
-  '/js/auth.js', '/js/busca.js', '/js/fila.js', '/js/app.js',
-  '/manifest.json',
+  './',
+  './index.html',
+  './css/base.css',
+  './css/tema.css',
+  './js/config.js',
+  './js/db.js',
+  './js/api.js',
+  './js/auth.js',
+  './js/busca.js',
+  './js/fila.js',
+  './js/app.js',
+  './manifest.json',
 ];
 
 self.addEventListener('install', e => {
