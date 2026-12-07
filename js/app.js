@@ -472,7 +472,7 @@ async function criarCadastro(tipo, nome) {
 
 function abrirMenuAcao() { abrirBotaoFlutuante(); }
 function verFoto(url)                  { window.open(url, '_blank'); }
-function carregarMaisResultados()      { mostrarToast('Em breve', 'info'); }
+// carregarMaisResultados, toggleFiltrosAvancados, abrirCameraParaBusca → busca.js
 
 function abrirBotaoFlutuante() {
   abrirModal(`

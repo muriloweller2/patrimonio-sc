@@ -235,21 +235,6 @@ function aplicarFiltros() {
   if (campo) buscar(campo.value);
 }
 
-function toggleFiltrosAvancados() {
-  const f = document.getElementById('filtros-avancados');
-  if (f) f.classList.toggle('oculto');
-}
-
-function abrirCameraParaBusca() {
-  abrirCamera({
-    modo: 'busca',
-    onLeitura: (num) => {
-      const campo = document.getElementById('campo-busca');
-      if (campo) { campo.value = num; buscar(num); }
-    },
-  });
-}
-
 function carregarMaisResultados(textoEnc, offset) {
   const texto = decodeURIComponent(textoEnc);
   const filtroStatus = document.getElementById('filtro-status')?.value || 'ATIVO';
