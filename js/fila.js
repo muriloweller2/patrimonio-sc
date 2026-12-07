@@ -1,0 +1,254 @@
+// patrimonio-sc — Fila de pendências (regra 3.3)
+
+let _enviando = false;
+
+// Adicionar operação à fila
+async function enfileirar(action, dados, opcoesExtra = {}) {
+  const item = await filaAdicionar({
+    action,
+    bem_id: dados.id || dados.bem_id || '',
+    data:   dados,
+    fotos:  opcoesExtra.fotos || [],
+    docs:   opcoesExtra.docs  || [],
+  });
+  await _atualizarBadgePendencias();
+  mostrarToast(`Salvo ✓ · aguardando envio`, 'ok');
+  return item;
+}
+
+// Renderizar lista de pendências
+async function renderizarPendencias() {
+  const lista = document.getElementById('lista-pendencias');
+  if (!lista) return;
+
+  const itens = await filaListar();
+  if (itens.length === 0) {
+    lista.innerHTML = '<p class="texto-suave texto-centro">Nenhuma pendência</p>';
+    _esconder('btn-marcar-todos');
+    _esconder('btn-enviar-selecionados');
+    return;
+  }
+
+  _mostrar('btn-marcar-todos');
+  _mostrar('btn-enviar-selecionados');
+
+  // Agrupar por dia
+  const porDia = {};
+  for (const item of itens.sort((a, b) => a.quando.localeCompare(b.quando))) {
+    const dia = item.quando.slice(0, 10);
+    if (!porDia[dia]) porDia[dia] = [];
+    porDia[dia].push(item);
+  }
+
+  const hoje = new Date().toISOString().slice(0, 10);
+  let html = '';
+  for (const [dia, grupo] of Object.entries(porDia).sort().reverse()) {
+    const antigo = dia < hoje;
+    html += `<div class="pendencias-dia ${antigo ? 'pendencias-dia-antiga' : ''}">
+      <div class="pendencias-dia-label">${dia === hoje ? 'Hoje' : formatarData(dia)}${antigo ? ' ⚠️' : ''}</div>`;
+    for (const item of grupo) {
+      html += itemPendenciaHTML(item);
+    }
+    html += '</div>';
+  }
+  lista.innerHTML = html;
+  _atualizarBotaoEnviar();
+}
+
+function itemPendenciaHTML(item) {
+  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'🔄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊' }[item.action] || '📋';
+  const estadoClass = item.estado === 'erro' ? 'color:#d9483b' : '';
+  const hora = item.quando.slice(11, 16);
+  const desc = item.data?.descricao || item.data?.patrimonio || item.id.slice(0, 8);
+
+  return `
+  <div class="item-pendencia" data-id="${item.id}">
+    <input type="checkbox" class="item-pendencia-check" data-id="${item.id}"
+      onchange="_atualizarBotaoEnviar()" ${item.estado === 'erro' ? '' : ''}>
+    <div class="item-pendencia-info">
+      <div class="item-pendencia-tipo">${icone} ${item.action}</div>
+      <div class="item-pendencia-desc">${escHTML(desc)}</div>
+      <div class="item-pendencia-hora">${hora}</div>
+      ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:12px;text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
+    </div>
+    <button onclick="cancelarItemFila('${item.id}')" class="btn-icone" title="Cancelar" style="color:var(--cor-texto-suave);font-size:14px">✕</button>
+  </div>`;
+}
+
+function _atualizarBotaoEnviar() {
+  const checks = document.querySelectorAll('.item-pendencia-check:checked');
+  const btn = document.getElementById('btn-enviar-selecionados');
+  if (btn) {
+    btn.textContent = checks.length > 0 ? `Enviar ${checks.length} selecionado${checks.length > 1 ? 's' : ''}` : 'Enviar selecionados';
+    btn.disabled = checks.length === 0;
+  }
+}
+
+function marcarTodos() {
+  document.querySelectorAll('.item-pendencia-check').forEach(c => c.checked = true);
+  _atualizarBotaoEnviar();
+}
+
+async function enviarSelecionados() {
+  if (_enviando) return;
+  const ids = [...document.querySelectorAll('.item-pendencia-check:checked')].map(c => c.dataset.id);
+  if (ids.length === 0) return;
+  await _processarEnvio(ids);
+}
+
+async function tentarNovamente(id) {
+  await _processarEnvio([id]);
+}
+
+async function _processarEnvio(ids) {
+  _enviando = true;
+  _atualizarStatusConexao('enviando');
+
+  const todos = await filaListar();
+  const itensParaEnviar = ids
+    .map(id => todos.find(i => i.id === id))
+    .filter(Boolean);
+
+  if (itensParaEnviar.length === 0) {
+    _enviando = false;
+    return;
+  }
+
+  // Preparar payload (sem fotos/docs ainda — serão enviados por arquivo separado)
+  const payload = itensParaEnviar.map(i => ({
+    id:     i.id,
+    action: i.action,
+    data:   i.data,
+  }));
+
+  try {
+    const res = await enviarFila(payload);
+    let erros = 0;
+
+    for (const resultado of (res.resultados || [])) {
+      if (resultado.ok) {
+        // Enviar arquivos pendentes
+        const item = itensParaEnviar.find(i => i.id === resultado.id);
+        if (item) await _enviarArquivosFila(item, resultado);
+        await filaRemover(resultado.id);
+      } else {
+        await filaAtualizar(resultado.id, { estado: 'erro', erro: resultado.erro });
+        erros++;
+      }
+    }
+
+    if (erros === 0) {
+      mostrarToast(`${payload.length} item(s) enviado(s) com sucesso`, 'ok');
+      _atualizarStatusConexao('ok');
+    } else {
+      mostrarToast(`${erros} item(s) com erro — veja a lista`, 'erro');
+      _atualizarStatusConexao('erro');
+    }
+  } catch (err) {
+    mostrarToast('Erro de conexão: ' + err.message, 'erro');
+    _atualizarStatusConexao('erro');
+    for (const item of itensParaEnviar) {
+      await filaAtualizar(item.id, { estado: 'erro', erro: err.message });
+    }
+  }
+
+  _enviando = false;
+  await renderizarPendencias();
+  await _atualizarBadgePendencias();
+}
+
+async function _enviarArquivosFila(item, resultado) {
+  const pastaId = resultado.pasta_drive;
+  if (!pastaId) return;
+
+  for (const foto of (item.fotos || [])) {
+    try {
+      await uploadArquivo({
+        pasta_id: pastaId, nome_arquivo: foto.nome,
+        tipo_mime: 'image/jpeg', base64: foto.base64,
+        bem_id: resultado.id || item.bem_id, tipo_doc: 'foto',
+        legenda: foto.legenda, ordem: foto.ordem,
+      });
+    } catch (e) {
+      console.warn('Erro ao enviar foto:', e);
+    }
+  }
+
+  for (const doc of (item.docs || [])) {
+    try {
+      await uploadArquivo({
+        pasta_id: pastaId, nome_arquivo: doc.nome,
+        tipo_mime: 'application/pdf', base64: doc.base64,
+        bem_id: resultado.id || item.bem_id, tipo_doc: 'documento',
+        subtipo: doc.tipo, paginas: doc.paginas,
+      });
+    } catch (e) {
+      console.warn('Erro ao enviar doc:', e);
+    }
+  }
+}
+
+async function cancelarItemFila(id) {
+  const todos = await filaListar();
+  const item = todos.find(i => i.id === id);
+  if (!item) return;
+
+  // Verificar itens posteriores do mesmo bem
+  const posteriores = todos.filter(i =>
+    i.bem_id === item.bem_id && i.id !== id &&
+    i.quando > item.quando && i.estado === 'pendente'
+  );
+
+  if (posteriores.length > 0) {
+    const ok = confirm(`Este item tem ${posteriores.length} operação(ões) posterior(es) do mesmo bem. Cancelar todas?`);
+    if (!ok) return;
+    for (const p of posteriores) await filaRemover(p.id);
+  }
+
+  await filaRemover(id);
+  await renderizarPendencias();
+  await _atualizarBadgePendencias();
+}
+
+async function _atualizarBadgePendencias() {
+  const itens = await filaListar();
+  const n = itens.length;
+  ['badge-pendencias', 'badge-pendencias-lateral'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (n > 0) { el.textContent = n; el.classList.remove('oculto'); }
+    else el.classList.add('oculto');
+  });
+
+  // Aviso de itens antigos na tela inicial
+  const hoje = new Date().toISOString().slice(0, 10);
+  const antigos = itens.filter(i => i.quando.slice(0, 10) < hoje);
+  const alertas = document.getElementById('alertas-inicio');
+  if (alertas) {
+    const alerta = document.getElementById('alerta-fila-antiga');
+    if (antigos.length > 0) {
+      if (!alerta) alertas.insertAdjacentHTML('afterbegin',
+        `<div id="alerta-fila-antiga" class="alerta-aviso" onclick="navegar('pendencias')">
+          ⚠️ Há ${antigos.length} item(s) de dias anteriores aguardando envio
+        </div>`);
+    } else if (alerta) alerta.remove();
+  }
+}
+
+// ── HELPERS ───────────────────────────────────────────────────
+
+function _mostrar(id) { document.getElementById(id)?.classList.remove('oculto'); }
+function _esconder(id) { document.getElementById(id)?.classList.add('oculto'); }
+
+function _atualizarStatusConexao(estado) {
+  const el = document.getElementById('status-conexao');
+  if (!el) return;
+  el.className = `status-conexao ${estado}`;
+  el.classList.remove('oculto');
+  if (estado === 'ok') setTimeout(() => el.classList.add('oculto'), 2000);
+}
+
+function formatarData(iso) {
+  const [ano, mes, dia] = iso.split('-');
+  return `${dia}/${mes}/${ano}`;
+}

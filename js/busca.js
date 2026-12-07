@@ -1,0 +1,218 @@
+// patrimonio-sc — Busca de bens (regra 3.1.1)
+// Busca nos 4 últimos dígitos com prioridade: começo > meio > fim
+
+let _bensCached = [];
+let _fotosCached = [];
+let _locaisCached = [];
+let _setoresCached = [];
+let _timeoutBusca = null;
+
+async function carregarCacheBusca() {
+  _bensCached    = (await cacheLer('bens'))    || [];
+  _fotosCached   = (await cacheLer('fotos'))   || [];
+  _locaisCached  = (await cacheLer('locais'))  || [];
+  _setoresCached = (await cacheLer('setores')) || [];
+}
+
+function buscar(texto) {
+  clearTimeout(_timeoutBusca);
+  _timeoutBusca = setTimeout(() => _executarBusca(texto), 120);
+}
+
+function _executarBusca(texto) {
+  texto = texto.trim();
+  const container = document.getElementById('resultados-busca');
+  if (!container) return;
+
+  const filtroStatus = document.getElementById('filtro-status')?.value || 'ATIVO';
+  const filtroSetor  = document.getElementById('filtro-setor')?.value  || '';
+  const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
+  const filtroEstado = document.getElementById('filtro-estado')?.value || '';
+  const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
+
+  if (!texto) {
+    container.innerHTML = '<p class="texto-suave texto-centro">Digite para buscar ou escaneie uma plaqueta</p>';
+    return;
+  }
+
+  let resultados = filtrarBens(_bensCached, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  resultados = ordenarPorBusca(resultados, texto);
+
+  if (resultados.length === 0) {
+    container.innerHTML = '<p class="texto-suave texto-centro">Nenhum patrimônio encontrado</p>';
+    return;
+  }
+
+  const primeiros20 = resultados.slice(0, 20);
+  container.innerHTML = primeiros20.map(b => cardBemHTML(b, texto)).join('');
+
+  if (resultados.length > 20) {
+    container.insertAdjacentHTML('beforeend',
+      `<button class="btn-secundario w100" onclick="carregarMaisResultados('${encodeURIComponent(texto)}', 20)">
+        Ver mais ${resultados.length - 20} resultados
+      </button>`
+    );
+  }
+}
+
+function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare }) {
+  return bens.filter(b => {
+    if (filtroStatus && b.status !== filtroStatus) return false;
+    if (filtroSetor  && b.setor_id !== filtroSetor) return false;
+    if (filtroGrupo  && b.grupo_id !== filtroGrupo) return false;
+    if (filtroEstado && b.estado_conservacao !== filtroEstado) return false;
+    if (filtroWare   && b.lancado_wareline)  return false;
+    return true;
+  });
+}
+
+function ordenarPorBusca(bens, texto) {
+  texto = normalizar(texto);
+  const soDigitos = /^\d+$/.test(texto);
+
+  // Regra 3.1.1: se só zeros ou duplo zero sem mais nada, não mostrar
+  if (texto === '0' || texto === '00') return [];
+
+  if (soDigitos) {
+    const comecaComDuplo0 = texto.startsWith('00');
+
+    if (comecaComDuplo0) {
+      // Texto começa com 00: buscar pelo início do número completo de 6 dígitos
+      // A partir do 3º dígito
+      if (texto.length < 3) return [];
+      return bens
+        .filter(b => String(b.patrimonio).startsWith(texto) || String(b.patrimonio_alternativo).startsWith(texto))
+        .sort((a, b) => Number(a.patrimonio) - Number(b.patrimonio));
+    }
+
+    // Buscar nos 4 últimos dígitos
+    const grupos = { comeco: [], meio: [], fim: [] };
+    for (const b of bens) {
+      const p  = String(b.patrimonio || '').padStart(6, '0');
+      const pa = String(b.patrimonio_alternativo || '').padStart(6, '0');
+      const ult4p  = p.slice(-4);
+      const ult4pa = pa.slice(-4);
+
+      const posP  = _classificarDigitos(ult4p, texto);
+      const posPa = _classificarDigitos(ult4pa, texto);
+      const melhor = _melhorPosicao(posP, posPa);
+      if (melhor) grupos[melhor].push(b);
+    }
+
+    return [
+      ...grupos.comeco.sort((a, b) => Number(a.patrimonio) - Number(b.patrimonio)),
+      ...grupos.meio  .sort((a, b) => Number(a.patrimonio) - Number(b.patrimonio)),
+      ...grupos.fim   .sort((a, b) => Number(a.patrimonio) - Number(b.patrimonio)),
+    ];
+  }
+
+  // Busca por texto (descrição, grupo, local…)
+  const palavras = texto.split(/\s+/);
+  return bens
+    .filter(b => {
+      const haystack = normalizar([
+        b.patrimonio, b.patrimonio_alternativo, b.descricao,
+        b.grupo_id, b.subgrupo_id, b.setor_id, b.local_id
+      ].join(' '));
+      return palavras.every(p => haystack.includes(p));
+    })
+    .sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+}
+
+function _classificarDigitos(ult4, texto) {
+  if (!ult4 || !texto) return null;
+  if (ult4 === texto.padStart(4, '0')) return 'comeco'; // exato
+  if (ult4.startsWith(texto)) return 'comeco';
+  if (ult4.includes(texto) && !ult4.startsWith(texto) && !ult4.endsWith(texto)) return 'meio';
+  if (ult4.endsWith(texto)) return 'fim';
+  if (ult4.includes(texto)) return 'meio';
+  return null;
+}
+
+const _prioridade = { comeco: 0, meio: 1, fim: 2 };
+function _melhorPosicao(a, b) {
+  if (!a && !b) return null;
+  if (!a) return b;
+  if (!b) return a;
+  return _prioridade[a] <= _prioridade[b] ? a : b;
+}
+
+function normalizar(str) {
+  return String(str || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+// ── HTML DO CARD DE BEM ───────────────────────────────────────
+
+function cardBemHTML(bem, textoBusca) {
+  const foto = _fotoParaBem(bem.id);
+  const local = _nomeLocal(bem.local_id, bem.setor_id);
+  const numFormatado = destacar(String(bem.patrimonio || ''), textoBusca);
+
+  return `
+  <button class="card-bem" onclick="abrirBem('${bem.id}')">
+    ${foto
+      ? `<img class="card-bem-foto" src="${foto}" alt="Foto" loading="lazy">`
+      : `<div class="card-bem-foto" style="display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--cor-fundo-alt)">📦</div>`
+    }
+    <div class="card-bem-info">
+      <div class="card-bem-numero">${numFormatado}</div>
+      <div class="card-bem-desc">${escHTML(bem.descricao || '—')}</div>
+      <div class="card-bem-local">${escHTML(local)}</div>
+    </div>
+    <div style="font-size:11px;opacity:0.5;padding-left:4px">${chipStatus(bem.status)}</div>
+  </button>`;
+}
+
+function destacar(texto, busca) {
+  if (!busca || !/^\d+$/.test(busca)) return escHTML(texto);
+  const idx = texto.indexOf(busca);
+  if (idx === -1) return escHTML(texto);
+  return escHTML(texto.slice(0, idx))
+    + `<mark class="destaque">${escHTML(busca)}</mark>`
+    + escHTML(texto.slice(idx + busca.length));
+}
+
+function chipStatus(status) {
+  const mapa = {
+    'ATIVO': '✓', 'RASCUNHO': 'Rascunho',
+    'FORA DO HOSPITAL': 'Fora', 'BAIXADO': 'Baixado',
+  };
+  return mapa[status] || status;
+}
+
+function _fotoParaBem(bemId) {
+  const f = _fotosCached.find(f => f.bem_id === bemId && f.link_original);
+  return f ? f.link_original : null;
+}
+
+function _nomeLocal(localId, setorId) {
+  const local  = _locaisCached.find(l => l.id === localId);
+  const setor  = _setoresCached.find(s => s.id === setorId);
+  if (local && setor) return `${setor.nome} · ${local.nome}`;
+  if (local) return local.nome;
+  if (setor) return setor.nome;
+  return '';
+}
+
+function escHTML(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Reaplicar filtros sem nova busca (mudança de filtro)
+function aplicarFiltros() {
+  const campo = document.getElementById('campo-busca');
+  if (campo) buscar(campo.value);
+}
+
+function toggleFiltrosAvancados() {
+  const el = document.getElementById('filtros-avancados');
+  if (el) el.classList.toggle('oculto');
+}
+
+function abrirCameraParaBusca() {
+  abrirCamera({ modo: 'busca', onLeitura: (num) => {
+    const campo = document.getElementById('campo-busca');
+    if (campo) { campo.value = num; buscar(num); }
+    fecharCamera();
+  }});
+}
