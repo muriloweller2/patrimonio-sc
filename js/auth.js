@@ -32,7 +32,7 @@ function login() {
 
   const params = new URLSearchParams({
     client_id:     APP_CONFIG.GOOGLE_CLIENT_ID,
-    redirect_uri:  window.location.origin + '/',
+    redirect_uri:  window.location.origin + window.location.pathname.replace(/[^/]*$/, ''),
     response_type: 'id_token',
     scope:         'openid email profile',
     nonce:         crypto.randomUUID(),
