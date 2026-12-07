@@ -1,0 +1,160 @@
+/* patrimonio-sc — Tema claro e escuro */
+
+/* ── TEMA CLARO ──────────────────────────────────────── */
+.tema-claro {
+  --cor-fundo:        #FAFAF9;
+  --cor-fundo-alt:    #F5F5F3;
+  --cor-cartao:       #FFFFFF;
+  --cor-borda:        #E5E7EB;
+  --cor-texto:        #111827;
+  --cor-texto-suave:  #6B7280;
+  --cor-primario:     #0F6E56;
+  --cor-primario-txt: #FFFFFF;
+  --cor-nav:          #FFFFFF;
+  --cor-nav-ativo:    #0F6E56;
+  --cor-shadow:       rgba(0,0,0,0.06);
+  --cor-input-foco:   #0F6E56;
+  --cor-data-vencida: #FEF3C7;
+  --cor-toast-ok:     #D1FAE5;
+  --cor-toast-ok-txt: #065F46;
+  --cor-toast-erro:   #FEE2E2;
+  --cor-toast-erro-txt: #991B1B;
+  --cor-toast-info:   #EFF6FF;
+  --cor-toast-info-txt: #1E40AF;
+}
+
+/* ── TEMA ESCURO ─────────────────────────────────────── */
+.tema-escuro {
+  --cor-fundo:        #111827;
+  --cor-fundo-alt:    #1F2937;
+  --cor-cartao:       #1F2937;
+  --cor-borda:        #374151;
+  --cor-texto:        #F9FAFB;
+  --cor-texto-suave:  #9CA3AF;
+  --cor-primario:     #10B981;
+  --cor-primario-txt: #FFFFFF;
+  --cor-nav:          #1F2937;
+  --cor-nav-ativo:    #10B981;
+  --cor-shadow:       rgba(0,0,0,0.3);
+  --cor-input-foco:   #10B981;
+  --cor-data-vencida: #451A03;
+  --cor-toast-ok:     #064E3B;
+  --cor-toast-ok-txt: #A7F3D0;
+  --cor-toast-erro:   #450A0A;
+  --cor-toast-erro-txt: #FCA5A5;
+  --cor-toast-info:   #1E3A5F;
+  --cor-toast-info-txt: #BAE6FD;
+}
+
+/* ── APLICAÇÃO DAS VARIÁVEIS ─────────────────────────── */
+body {
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+}
+
+/* Login */
+.btn-login-google {
+  background: var(--cor-cartao);
+  color: var(--cor-texto);
+  border-color: var(--cor-borda);
+}
+.login-logo p { color: var(--cor-texto-suave); }
+
+/* Nav inferior */
+.nav-inferior {
+  background: var(--cor-nav);
+  border-color: var(--cor-borda);
+}
+.nav-btn { color: var(--cor-texto-suave); }
+.nav-btn.ativo, .nav-btn:hover { color: var(--cor-nav-ativo); }
+.nav-btn-acao {
+  background: var(--cor-primario);
+  color: var(--cor-primario-txt);
+}
+
+/* Menu lateral */
+.menu-lateral {
+  background: var(--cor-nav);
+  border-color: var(--cor-borda);
+}
+.menu-lateral-topo { color: var(--cor-texto); }
+.menu-item {
+  color: var(--cor-texto);
+}
+.menu-item:hover, .menu-item.ativo {
+  background: var(--cor-fundo-alt);
+  color: var(--cor-primario);
+}
+.menu-lateral-usuario { border-color: var(--cor-borda); color: var(--cor-texto-suave); }
+.btn-sair { border-color: var(--cor-borda); color: var(--cor-texto); }
+.menu-lista-item { color: var(--cor-texto); }
+.menu-lista-item:hover { background: var(--cor-fundo-alt); }
+
+/* Cards */
+.card-resumo {
+  background: var(--cor-cartao);
+  border-color: var(--cor-borda);
+  box-shadow: 0 1px 4px var(--cor-shadow);
+}
+.card-alerta { border-color: #FCD34D !important; }
+
+/* Botões */
+.btn-primario { background: var(--cor-primario); color: var(--cor-primario-txt); }
+.btn-secundario { border-color: var(--cor-borda); color: var(--cor-texto); }
+.btn-secundario:hover { background: var(--cor-fundo-alt); }
+.btn-icone { color: var(--cor-texto-suave); }
+.btn-icone:hover { background: var(--cor-fundo-alt); }
+.btn-sair { border-color: var(--cor-borda); color: var(--cor-texto-suave); }
+
+/* Busca */
+.campo-busca {
+  background: var(--cor-cartao);
+  border-color: var(--cor-borda);
+  color: var(--cor-texto);
+}
+.campo-busca:focus { border-color: var(--cor-input-foco); }
+.btn-camera-busca { background: var(--cor-cartao); border-color: var(--cor-borda); color: var(--cor-texto); }
+.filtros-busca select, .btn-filtro {
+  background: var(--cor-cartao);
+  border-color: var(--cor-borda);
+  color: var(--cor-texto);
+}
+.filtros-avancados { background: var(--cor-fundo-alt); border-color: var(--cor-borda); }
+
+/* Card bem */
+.card-bem {
+  background: var(--cor-cartao);
+  border-color: var(--cor-borda);
+}
+.card-bem:hover { background: var(--cor-fundo-alt); }
+.card-bem-desc { color: var(--cor-texto); }
+.card-bem-local { color: var(--cor-texto-suave); }
+
+/* Pendências */
+.item-pendencia { background: var(--cor-cartao); border-color: var(--cor-borda); }
+
+/* Modal */
+.modal { background: var(--cor-cartao); box-shadow: 0 -4px 24px var(--cor-shadow); }
+
+/* Formulários */
+.campo-input {
+  background: var(--cor-cartao);
+  border-color: var(--cor-borda);
+  color: var(--cor-texto);
+}
+.campo-input:focus { border-color: var(--cor-input-foco); }
+.campo-grupo label { color: var(--cor-texto); }
+
+/* Toast */
+.toast.ok  { background: var(--cor-toast-ok);   color: var(--cor-toast-ok-txt); }
+.toast.erro { background: var(--cor-toast-erro); color: var(--cor-toast-erro-txt); }
+.toast.info { background: var(--cor-toast-info); color: var(--cor-toast-info-txt); }
+
+/* Texto suave real */
+.texto-suave { color: var(--cor-texto-suave) !important; opacity: 1 !important; }
+
+/* Secão título */
+.secao-titulo { color: var(--cor-texto-suave); }
+
+/* Overlay */
+.overlay { background: rgba(0,0,0,0.5); }

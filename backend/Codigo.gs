@@ -1,0 +1,969 @@
+// patrimonio-sc — Backend Google Apps Script
+// Etapa 1: criação da planilha + importação dos bens atuais
+// Versão: 2026-12-07a
+
+// ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
+
+const CONFIG = {
+  SPREADSHEET_ID: '', // Preencher após criar a planilha
+  DRIVE_ROOT_FOLDER: 'Patrimônio SC', // Pasta raiz no Drive
+};
+
+// ─── INICIALIZAÇÃO DA PLANILHA ────────────────────────────────────────────────
+
+// Executar UMA VEZ para criar todas as abas.
+// Vai no menu: Executar > criarPlanilha
+function criarPlanilha() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  const abas = [
+    {
+      nome: 'Bens',
+      colunas: [
+        'id','patrimonio','patrimonio_alternativo','descricao',
+        'grupo_id','subgrupo_id','setor_id','local_id',
+        'estado_conservacao','status',
+        'marca','modelo','numero_serie','valor','observacoes',
+        'lancado_wareline','pasta_drive',
+        'criado_em','criado_por'
+      ]
+    },
+    {
+      nome: 'Fotos',
+      colunas: ['id','bem_id','link_original','link_editada','legenda','ordem','criado_em','criado_por']
+    },
+    {
+      nome: 'Documentos',
+      colunas: ['id','bem_id','tipo','link','paginas','criado_em','criado_por']
+    },
+    {
+      nome: 'Movimentacoes',
+      colunas: ['id','bem_id','tipo','detalhes','data_hora','usuario','criado_em','criado_por']
+    },
+    {
+      nome: 'Setores',
+      colunas: ['id','nome','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Locais',
+      colunas: ['id','setor_id','nome','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Grupos',
+      colunas: ['id','nome','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Subgrupos',
+      colunas: ['id','grupo_id','nome','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Empresas',
+      colunas: ['id','nome','cnpj','telefone','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Transportadoras',
+      colunas: ['id','nome','telefone','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'ResponsaveisFinanceiro',
+      colunas: ['id','nome','cargo','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Retiradas',
+      colunas: [
+        'id','codigo','destino_empresa_id','motivo','previsao_retorno',
+        'retirado_por_nome','retirado_por_documento','transportadora_id',
+        'status','link_termo','pasta_drive','criado_em','criado_por'
+      ]
+    },
+    {
+      nome: 'RetiradaItens',
+      colunas: ['id','retirada_id','bem_id','retornou_em','criado_em','criado_por']
+    },
+    {
+      nome: 'Assinaturas',
+      colunas: [
+        'id','termo_tipo','termo_id','papel','nome','documento',
+        'assinado_em','link_unico','expira_em','usado','criado_em','criado_por'
+      ]
+    },
+    {
+      nome: 'Inventarios',
+      colunas: ['id','nome','escopo','inicio','fim','status','totais','criado_em','criado_por']
+    },
+    {
+      nome: 'InventarioItens',
+      colunas: [
+        'id','inventario_id','bem_id','patrimonio_lido','resultado',
+        'local_esperado_id','local_encontrado_id','data_hora','usuario','observacao',
+        'criado_em','criado_por'
+      ]
+    },
+    {
+      nome: 'Usuarios',
+      colunas: ['email','nome','perfil','ativo','criado_em','criado_por']
+    },
+    {
+      nome: 'Componentes',
+      colunas: ['id','bem_id','nome','observacao','criado_em','criado_por']
+    },
+    {
+      nome: 'Etiquetas',
+      colunas: ['id','bem_id','componente_id','copias','impresso_em','impresso_por','tamanho','impressora','criado_em','criado_por']
+    },
+    {
+      nome: 'Config',
+      colunas: ['chave','valor','atualizado_em']
+    },
+  ];
+
+  // Remove aba padrão "Página1" se existir e estiver vazia
+  const abasPadrão = ss.getSheets().filter(s => s.getName() === 'Página1' || s.getName() === 'Sheet1');
+
+  for (const def of abas) {
+    let aba = ss.getSheetByName(def.nome);
+    if (!aba) {
+      aba = ss.insertSheet(def.nome);
+      Logger.log(`Criada aba: ${def.nome}`);
+    } else {
+      Logger.log(`Aba já existe (mantida): ${def.nome}`);
+    }
+    // Escreve cabeçalho apenas se a aba estiver vazia
+    if (aba.getLastRow() === 0) {
+      aba.appendRow(def.colunas);
+      aba.getRange(1, 1, 1, def.colunas.length)
+        .setFontWeight('bold')
+        .setBackground('#0F6E56')
+        .setFontColor('#FFFFFF');
+      aba.setFrozenRows(1);
+    }
+  }
+
+  // Remove abas padrão após criar as nossas
+  for (const aba of abasPadrão) {
+    if (ss.getSheets().length > 1) {
+      ss.deleteSheet(aba);
+    }
+  }
+
+  // Config inicial
+  const abaConfig = ss.getSheetByName('Config');
+  if (abaConfig.getLastRow() <= 1) {
+    const agora = new Date().toISOString();
+    abaConfig.appendRow(['versao_app', '1.0.0', agora]);
+    abaConfig.appendRow(['nome_hospital', 'Irmandade Santa Casa de Presidente Venceslau', agora]);
+    abaConfig.appendRow(['sigla_hospital', 'ISC', agora]);
+    abaConfig.appendRow(['envio_dados_moveis', 'Sim', agora]);
+    abaConfig.appendRow(['incluir_responsavel_patrimonio_no_termo', 'Nao', agora]);
+    abaConfig.appendRow(['tema', 'Automatico', agora]);
+    abaConfig.appendRow(['prazo_assinatura_horas', '48', agora]);
+    abaConfig.appendRow(['bem_sai_fora_hospital', 'confirmacao_usuario', agora]);
+  }
+
+  SpreadsheetApp.getUi().alert(
+    '✅ Planilha criada!\n\n' +
+    'Abas criadas: ' + abas.map(a => a.nome).join(', ') + '\n\n' +
+    'Próximo passo: copie o ID desta planilha e cole em CONFIG.SPREADSHEET_ID no Codigo.gs.'
+  );
+}
+
+// ─── PROTEÇÃO DOS CABEÇALHOS ──────────────────────────────────────────────────
+
+function protegerCabecalhos() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const eu = Session.getActiveUser().getEmail();
+
+  for (const aba of ss.getSheets()) {
+    const prot = aba.getRange(1, 1, 1, aba.getLastColumn()).protect();
+    prot.setDescription('Cabeçalho — não editar');
+    prot.addEditor(eu);
+    prot.removeEditors(prot.getEditors().filter(e => e.getEmail() !== eu));
+    if (prot.canDomainEdit()) prot.setDomainEdit(false);
+  }
+  SpreadsheetApp.getUi().alert('Cabeçalhos protegidos.');
+}
+
+// ─── ROTAS DA API (doPost) ────────────────────────────────────────────────────
+
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents);
+    const { action, token, data } = body;
+
+    // Autenticação por token de identidade Google
+    const email = verificarToken(token);
+    if (!email) return resposta({ ok: false, erro: 'Não autorizado' });
+
+    if (!usuarioAutorizado(email)) return resposta({ ok: false, erro: 'Email não autorizado' });
+
+    switch (action) {
+
+      // ── Leitura geral (carga inicial do app) ──
+      case 'carregarTudo':       return resposta(carregarTudo(email));
+
+      // ── Cadastros (envio automático) ──
+      case 'salvarSetor':        return resposta(salvarItem('Setores', data, email));
+      case 'salvarLocal':        return resposta(salvarItem('Locais', data, email));
+      case 'salvarGrupo':        return resposta(salvarItem('Grupos', data, email));
+      case 'salvarSubgrupo':     return resposta(salvarItem('Subgrupos', data, email));
+      case 'salvarEmpresa':      return resposta(salvarItem('Empresas', data, email));
+      case 'salvarTransportadora': return resposta(salvarItem('Transportadoras', data, email));
+      case 'salvarResponsavelFinanceiro': return resposta(salvarItem('ResponsaveisFinanceiro', data, email));
+
+      // ── Fila de pendências (envio manual) ──
+      case 'enviarFila':         return resposta(processarFila(data, email));
+
+      // ── Retiradas (código sequencial do servidor) ──
+      case 'gerarCodigoRetirada': return resposta(gerarCodigoRetirada(email));
+
+      // ── Link de assinatura ──
+      case 'gerarLinkAssinatura': return resposta(gerarLinkAssinatura(data, email));
+      case 'registrarAssinatura': return resposta(registrarAssinatura(data));
+
+      // ── Upload de arquivo para Drive ──
+      case 'uploadArquivo':      return resposta(uploadArquivo(data, email));
+
+      default:
+        return resposta({ ok: false, erro: `Ação desconhecida: ${action}` });
+    }
+  } catch (err) {
+    return resposta({ ok: false, erro: err.message, stack: err.stack });
+  }
+}
+
+function resposta(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ─── AUTENTICAÇÃO ─────────────────────────────────────────────────────────────
+
+function verificarToken(token) {
+  // Verifica o token de identidade Google (JWT emitido pelo Google Sign-In)
+  try {
+    const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`;
+    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return null;
+    const info = JSON.parse(resp.getContentText());
+    // Verificar que o token foi emitido para este script
+    if (info.aud !== obterClientId()) return null;
+    return info.email;
+  } catch (e) {
+    return null;
+  }
+}
+
+function obterClientId() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaConfig = ss.getSheetByName('Config');
+  const rows = abaConfig.getDataRange().getValues();
+  for (const row of rows) {
+    if (row[0] === 'google_client_id') return row[1];
+  }
+  return '';
+}
+
+function usuarioAutorizado(email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Usuarios');
+  const rows = aba.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i][0] === email && rows[i][3] === true) return true;
+  }
+  return false;
+}
+
+// ─── CARGA INICIAL ────────────────────────────────────────────────────────────
+
+function carregarTudo(email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+
+  const lerAba = (nome) => {
+    const aba = ss.getSheetByName(nome);
+    if (!aba || aba.getLastRow() <= 1) return [];
+    const [header, ...rows] = aba.getDataRange().getValues();
+    return rows.map(r => {
+      const obj = {};
+      header.forEach((k, i) => obj[k] = r[i]);
+      return obj;
+    });
+  };
+
+  return {
+    ok: true,
+    bens: lerAba('Bens'),
+    setores: lerAba('Setores'),
+    locais: lerAba('Locais'),
+    grupos: lerAba('Grupos'),
+    subgrupos: lerAba('Subgrupos'),
+    empresas: lerAba('Empresas'),
+    transportadoras: lerAba('Transportadoras'),
+    responsaveisFinanceiro: lerAba('ResponsaveisFinanceiro'),
+    usuarios: lerAba('Usuarios'),
+    config: lerAba('Config'),
+    retiradas: lerAba('Retiradas'),
+    retiradaItens: lerAba('RetiradaItens'),
+    inventarios: lerAba('Inventarios'),
+    fotos: lerAba('Fotos'),
+    movimentacoes: lerAba('Movimentacoes'),
+    carregadoEm: new Date().toISOString(),
+  };
+}
+
+// ─── SALVAR ITEM DE CADASTRO ──────────────────────────────────────────────────
+
+function salvarItem(nomeAba, dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName(nomeAba);
+  const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+
+  const agora = new Date().toISOString();
+  dados.criado_em = dados.criado_em || agora;
+  dados.criado_por = email;
+
+  // Verificar duplicidade por id
+  if (dados.id) {
+    const ids = aba.getLastRow() > 1
+      ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getValues().flat()
+      : [];
+    if (ids.includes(dados.id)) {
+      return { ok: true, duplicado: true, mensagem: 'Item já existe (ignorado)' };
+    }
+  } else {
+    dados.id = Utilities.getUuid();
+  }
+
+  const linha = header.map(k => dados[k] !== undefined ? dados[k] : '');
+  aba.appendRow(linha);
+  return { ok: true, id: dados.id };
+}
+
+// ─── PROCESSAR FILA DE PENDÊNCIAS ─────────────────────────────────────────────
+
+function processarFila(itens, email) {
+  const resultados = [];
+  for (const item of itens) {
+    try {
+      let res;
+      switch (item.action) {
+        case 'INCORPORACAO':   res = salvarIncorporacao(item.data, email); break;
+        case 'ALTERACAO':      res = salvarAlteracao(item.data, email); break;
+        case 'TRANSFERENCIA':  res = salvarTransferencia(item.data, email); break;
+        case 'RETIRADA':       res = salvarRetirada(item.data, email); break;
+        case 'RETORNO':        res = salvarRetorno(item.data, email); break;
+        case 'BAIXA':          res = salvarBaixa(item.data, email); break;
+        case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
+        case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
+        default:
+          res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
+      }
+      resultados.push({ id: item.id, ...res });
+    } catch (err) {
+      resultados.push({ id: item.id, ok: false, erro: err.message });
+    }
+  }
+  return { ok: true, resultados };
+}
+
+// ─── INCORPORAÇÃO ─────────────────────────────────────────────────────────────
+
+function salvarIncorporacao(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+
+  // Validações
+  const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.id);
+  if (erroNum) return { ok: false, erro: erroNum };
+
+  const agora = new Date().toISOString();
+  const id = dados.id || Utilities.getUuid();
+
+  // Criar pasta no Drive
+  const nomePasta = `${dados.patrimonio} - ${dados.descricao}`;
+  const pastaId = criarPastaBem(nomePasta);
+
+  const bem = {
+    id,
+    patrimonio: dados.patrimonio,
+    patrimonio_alternativo: dados.patrimonio_alternativo || '',
+    descricao: dados.descricao,
+    grupo_id: dados.grupo_id,
+    subgrupo_id: dados.subgrupo_id,
+    setor_id: dados.setor_id,
+    local_id: dados.local_id,
+    estado_conservacao: dados.estado_conservacao,
+    status: 'ATIVO',
+    marca: dados.marca || '',
+    modelo: dados.modelo || '',
+    numero_serie: dados.numero_serie || '',
+    valor: dados.valor || '',
+    observacoes: dados.observacoes || '',
+    lancado_wareline: false,
+    pasta_drive: pastaId,
+    criado_em: dados.data || agora,
+    criado_por: email,
+  };
+
+  const linha = header.map(k => bem[k] !== undefined ? bem[k] : '');
+  abaBens.appendRow(linha);
+
+  // Registrar movimentação
+  registrarMovimentacao({
+    bem_id: id,
+    tipo: 'INCORPORACAO',
+    detalhes: JSON.stringify({ patrimonio: dados.patrimonio, local_id: dados.local_id }),
+    data_hora: dados.data || agora,
+  }, email);
+
+  return { ok: true, id, pasta_drive: pastaId };
+}
+
+// ─── ALTERAÇÃO ────────────────────────────────────────────────────────────────
+
+function salvarAlteracao(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const { rowIndex, bem } = encontrarBem(dados.bem_id);
+  if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+  if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem baixado não pode ser alterado' };
+
+  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+  const alteracoes = {};
+  const camposEditaveis = [
+    'descricao','grupo_id','subgrupo_id','estado_conservacao',
+    'marca','modelo','numero_serie','valor','observacoes','lancado_wareline'
+  ];
+
+  for (const campo of camposEditaveis) {
+    if (dados[campo] !== undefined && dados[campo] !== bem[campo]) {
+      alteracoes[campo] = { antes: bem[campo], depois: dados[campo] };
+      const col = header.indexOf(campo) + 1;
+      abaBens.getRange(rowIndex, col).setValue(dados[campo]);
+    }
+  }
+
+  // Número de patrimônio (exige justificativa)
+  if (dados.patrimonio && dados.patrimonio !== bem.patrimonio) {
+    if (!dados.justificativa_numero) {
+      return { ok: false, erro: 'Alterar o número de patrimônio exige justificativa' };
+    }
+    const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.bem_id);
+    if (erroNum) return { ok: false, erro: erroNum };
+    alteracoes.patrimonio = { antes: bem.patrimonio, depois: dados.patrimonio };
+    const col = header.indexOf('patrimonio') + 1;
+    abaBens.getRange(rowIndex, col).setValue(dados.patrimonio);
+  }
+
+  registrarMovimentacao({
+    bem_id: dados.bem_id,
+    tipo: 'ALTERACAO',
+    detalhes: JSON.stringify(alteracoes),
+    data_hora: dados.data || new Date().toISOString(),
+  }, email);
+
+  return { ok: true };
+}
+
+// ─── TRANSFERÊNCIA ────────────────────────────────────────────────────────────
+
+function salvarTransferencia(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const { rowIndex, bem } = encontrarBem(dados.bem_id);
+  if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+  if (bem.status === 'FORA DO HOSPITAL') return { ok: false, erro: 'Bem está fora do hospital' };
+  if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem baixado não pode ser transferido' };
+  if (bem.local_id === dados.local_destino_id) return { ok: false, erro: 'Bem já está neste local' };
+
+  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+  const colSetor = header.indexOf('setor_id') + 1;
+  const colLocal = header.indexOf('local_id') + 1;
+  abaBens.getRange(rowIndex, colSetor).setValue(dados.setor_destino_id);
+  abaBens.getRange(rowIndex, colLocal).setValue(dados.local_destino_id);
+
+  registrarMovimentacao({
+    bem_id: dados.bem_id,
+    tipo: 'TRANSFERENCIA',
+    detalhes: JSON.stringify({
+      setor_origem_id: bem.setor_id,
+      local_origem_id: bem.local_id,
+      setor_destino_id: dados.setor_destino_id,
+      local_destino_id: dados.local_destino_id,
+      motivo: dados.motivo || '',
+    }),
+    data_hora: dados.data || new Date().toISOString(),
+  }, email);
+
+  return { ok: true };
+}
+
+// ─── RETIRADA ─────────────────────────────────────────────────────────────────
+
+function salvarRetirada(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaRetiradas = ss.getSheetByName('Retiradas');
+  const abaItens = ss.getSheetByName('RetiradaItens');
+  const headerRet = abaRetiradas.getRange(1, 1, 1, abaRetiradas.getLastColumn()).getValues()[0];
+  const headerItens = abaItens.getRange(1, 1, 1, abaItens.getLastColumn()).getValues()[0];
+  const abaBens = ss.getSheetByName('Bens');
+  const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+
+  const agora = new Date().toISOString();
+  const id = dados.id || Utilities.getUuid();
+
+  // Pasta Drive
+  const pastaRet = criarPastaRetirada(dados.codigo, dados.destino_empresa_nome);
+
+  const retirada = {
+    id,
+    codigo: dados.codigo,
+    destino_empresa_id: dados.destino_empresa_id,
+    motivo: dados.motivo,
+    previsao_retorno: dados.previsao_retorno || '',
+    retirado_por_nome: dados.retirado_por_nome,
+    retirado_por_documento: dados.retirado_por_documento || '',
+    transportadora_id: dados.transportadora_id || '',
+    status: 'FORA',
+    link_termo: dados.link_termo || '',
+    pasta_drive: pastaRet,
+    criado_em: dados.data || agora,
+    criado_por: email,
+  };
+
+  const linhaRet = headerRet.map(k => retirada[k] !== undefined ? retirada[k] : '');
+  abaRetiradas.appendRow(linhaRet);
+
+  // Itens da retirada + status dos bens
+  for (const bemId of dados.bens_ids) {
+    const itemId = Utilities.getUuid();
+    const linhaItem = headerItens.map(k => {
+      if (k === 'id') return itemId;
+      if (k === 'retirada_id') return id;
+      if (k === 'bem_id') return bemId;
+      if (k === 'retornou_em') return '';
+      if (k === 'criado_em') return agora;
+      if (k === 'criado_por') return email;
+      return '';
+    });
+    abaItens.appendRow(linhaItem);
+
+    // Atualizar status do bem
+    const { rowIndex } = encontrarBem(bemId);
+    if (rowIndex) {
+      const colStatus = headerBens.indexOf('status') + 1;
+      abaBens.getRange(rowIndex, colStatus).setValue('FORA DO HOSPITAL');
+      registrarMovimentacao({ bem_id: bemId, tipo: 'RETIRADA', detalhes: JSON.stringify({ retirada_id: id }), data_hora: dados.data || agora }, email);
+    }
+  }
+
+  return { ok: true, id, pasta_drive: pastaRet };
+}
+
+// ─── RETORNO ──────────────────────────────────────────────────────────────────
+
+function salvarRetorno(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const abaItens = ss.getSheetByName('RetiradaItens');
+  const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+  const headerItens = abaItens.getRange(1, 1, 1, abaItens.getLastColumn()).getValues()[0];
+  const agora = new Date().toISOString();
+
+  for (const bemId of dados.bens_ids) {
+    // Marcar retorno no RetiradaItens
+    const rows = abaItens.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      const colBemId = headerItens.indexOf('bem_id');
+      const colRetornou = headerItens.indexOf('retornou_em');
+      const colRetiradaId = headerItens.indexOf('retirada_id');
+      if (row[colBemId] === bemId && row[colRetiradaId] === dados.retirada_id && !row[colRetornou]) {
+        abaItens.getRange(i + 1, colRetornou + 1).setValue(dados.data || agora);
+        break;
+      }
+    }
+
+    // Atualizar status do bem
+    const { rowIndex } = encontrarBem(bemId);
+    if (rowIndex) {
+      const colStatus = headerBens.indexOf('status') + 1;
+      abaBens.getRange(rowIndex, colStatus).setValue('ATIVO');
+      registrarMovimentacao({ bem_id: bemId, tipo: 'RETORNO', detalhes: JSON.stringify({ retirada_id: dados.retirada_id, observacoes: dados.observacoes || '' }), data_hora: dados.data || agora }, email);
+    }
+  }
+
+  return { ok: true };
+}
+
+// ─── BAIXA ────────────────────────────────────────────────────────────────────
+
+function salvarBaixa(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+  const { rowIndex, bem } = encontrarBem(dados.bem_id);
+  if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+  if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem já baixado' };
+
+  const colStatus = headerBens.indexOf('status') + 1;
+  abaBens.getRange(rowIndex, colStatus).setValue('BAIXADO');
+
+  registrarMovimentacao({
+    bem_id: dados.bem_id,
+    tipo: 'BAIXA',
+    detalhes: JSON.stringify({ motivo: dados.motivo, documento: dados.documento || '' }),
+    data_hora: dados.data || new Date().toISOString(),
+  }, email);
+
+  return { ok: true };
+}
+
+// ─── RASCUNHO ─────────────────────────────────────────────────────────────────
+
+function salvarRascunho(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const abaBens = ss.getSheetByName('Bens');
+  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+
+  const agora = new Date().toISOString();
+  const id = dados.id || Utilities.getUuid();
+
+  // Se já existe (atualização de rascunho), atualizar a linha
+  const { rowIndex, bem: bemExistente } = encontrarBem(id);
+  if (bemExistente) {
+    if (bemExistente.status !== 'RASCUNHO') return { ok: false, erro: 'Bem não está em rascunho' };
+    const camposAtualizaveis = ['descricao','grupo_id','subgrupo_id','setor_id','local_id','estado_conservacao','marca','modelo','numero_serie','valor','observacoes','status','patrimonio'];
+    for (const campo of camposAtualizaveis) {
+      if (dados[campo] !== undefined) {
+        const col = header.indexOf(campo) + 1;
+        if (col > 0) abaBens.getRange(rowIndex, col).setValue(dados[campo]);
+      }
+    }
+    if (dados.status === 'ATIVO') {
+      registrarMovimentacao({ bem_id: id, tipo: 'INCORPORACAO', detalhes: JSON.stringify({ origem: 'rascunho' }), data_hora: agora }, email);
+    }
+    return { ok: true, id };
+  }
+
+  const bem = {
+    id,
+    patrimonio: dados.patrimonio || '',
+    patrimonio_alternativo: dados.patrimonio_alternativo || '',
+    descricao: dados.descricao || '',
+    grupo_id: dados.grupo_id || '',
+    subgrupo_id: dados.subgrupo_id || '',
+    setor_id: dados.setor_id || '',
+    local_id: dados.local_id || '',
+    estado_conservacao: dados.estado_conservacao || '',
+    status: 'RASCUNHO',
+    marca: '', modelo: '', numero_serie: '', valor: '', observacoes: '',
+    lancado_wareline: false,
+    pasta_drive: '',
+    criado_em: dados.data || agora,
+    criado_por: email,
+  };
+
+  const linha = header.map(k => bem[k] !== undefined ? bem[k] : '');
+  abaBens.appendRow(linha);
+  return { ok: true, id };
+}
+
+// ─── INVENTÁRIO ───────────────────────────────────────────────────────────────
+
+function salvarInventarioItem(dados, email) {
+  return salvarItem('InventarioItens', dados, email);
+}
+
+// ─── CÓDIGO DE RETIRADA (sequencial por dia, do servidor) ────────────────────
+
+function gerarCodigoRetirada(email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Retiradas');
+  const hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyMMdd');
+  const prefixo = `RET-${hoje}-`;
+
+  if (aba.getLastRow() <= 1) return { ok: true, codigo: `${prefixo}1` };
+
+  const codigos = aba.getRange(2, 2, aba.getLastRow() - 1, 1).getValues().flat();
+  const sequencias = codigos
+    .filter(c => String(c).startsWith(prefixo))
+    .map(c => parseInt(String(c).replace(prefixo, '')) || 0);
+
+  const proximo = sequencias.length > 0 ? Math.max(...sequencias) + 1 : 1;
+  return { ok: true, codigo: `${prefixo}${proximo}` };
+}
+
+// ─── LINK DE ASSINATURA ───────────────────────────────────────────────────────
+
+function gerarLinkAssinatura(dados, email) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Config');
+  const rows = aba.getDataRange().getValues();
+  let prazoHoras = 48;
+  for (const row of rows) {
+    if (row[0] === 'prazo_assinatura_horas') prazoHoras = parseInt(row[1]) || 48;
+  }
+
+  const id = Utilities.getUuid();
+  const expira = new Date(Date.now() + prazoHoras * 3600 * 1000).toISOString();
+  const urlApp = obterUrlApp();
+  const link = `${urlApp}?assinar=${id}`;
+
+  salvarItem('Assinaturas', {
+    id,
+    termo_tipo: dados.termo_tipo,
+    termo_id: dados.termo_id,
+    papel: dados.papel,
+    nome: dados.nome,
+    documento: dados.documento || '',
+    assinado_em: '',
+    link_unico: link,
+    expira_em: expira,
+    usado: false,
+  }, email);
+
+  return { ok: true, link, id, expira_em: expira };
+}
+
+function registrarAssinatura(dados) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Assinaturas');
+  const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const rows = aba.getDataRange().getValues();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const id = row[header.indexOf('id')];
+    if (id !== dados.assinatura_id) continue;
+
+    const expira = new Date(row[header.indexOf('expira_em')]);
+    if (new Date() > expira) return { ok: false, erro: 'Link expirado' };
+    if (row[header.indexOf('usado')]) return { ok: false, erro: 'Link já utilizado' };
+
+    aba.getRange(i + 1, header.indexOf('assinado_em') + 1).setValue(new Date().toISOString());
+    aba.getRange(i + 1, header.indexOf('usado') + 1).setValue(true);
+    return { ok: true, nome: row[header.indexOf('nome')], papel: row[header.indexOf('papel')] };
+  }
+  return { ok: false, erro: 'Assinatura não encontrada' };
+}
+
+function obterUrlApp() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Config');
+  const rows = aba.getDataRange().getValues();
+  for (const row of rows) {
+    if (row[0] === 'url_app') return row[1];
+  }
+  return '';
+}
+
+// ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────
+
+function uploadArquivo(dados, email) {
+  const { pasta_id, nome_arquivo, tipo_mime, base64, bem_id, tipo_doc } = dados;
+
+  let pasta;
+  try {
+    pasta = DriveApp.getFolderById(pasta_id);
+  } catch (e) {
+    return { ok: false, erro: 'Pasta não encontrada no Drive' };
+  }
+
+  const bytes = Utilities.base64Decode(base64);
+  const blob = Utilities.newBlob(bytes, tipo_mime, nome_arquivo);
+  const arquivo = pasta.createFile(blob);
+  arquivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  const link = arquivo.getUrl();
+
+  if (bem_id && tipo_doc === 'foto') {
+    salvarItem('Fotos', {
+      bem_id,
+      link_original: link,
+      link_editada: '',
+      legenda: dados.legenda || '',
+      ordem: dados.ordem || 0,
+    }, email);
+  } else if (bem_id && tipo_doc === 'documento') {
+    salvarItem('Documentos', {
+      bem_id,
+      tipo: dados.subtipo || 'outro',
+      link,
+      paginas: dados.paginas || 1,
+    }, email);
+  }
+
+  return { ok: true, link, arquivo_id: arquivo.getId() };
+}
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+
+function encontrarBem(bemId) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Bens');
+  if (aba.getLastRow() <= 1) return { rowIndex: null, bem: null };
+
+  const [header, ...rows] = aba.getDataRange().getValues();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row[header.indexOf('id')] === bemId) {
+      const bem = {};
+      header.forEach((k, j) => bem[k] = row[j]);
+      return { rowIndex: i + 2, bem };
+    }
+  }
+  return { rowIndex: null, bem: null };
+}
+
+function validarNumeroPatrimonio(numero, exemptId) {
+  if (!numero || String(numero).length !== 6 || !/^\d{6}$/.test(String(numero))) {
+    return 'Número de patrimônio deve ter exatamente 6 dígitos numéricos';
+  }
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const aba = ss.getSheetByName('Bens');
+  if (aba.getLastRow() <= 1) return null;
+
+  const [header, ...rows] = aba.getDataRange().getValues();
+  const colPatrimonio = header.indexOf('patrimonio');
+  const colAlt = header.indexOf('patrimonio_alternativo');
+  const colId = header.indexOf('id');
+  const colStatus = header.indexOf('status');
+
+  for (const row of rows) {
+    if (row[colId] === exemptId) continue;
+    if (row[colPatrimonio] === numero || row[colAlt] === numero) {
+      if (row[colStatus] === 'BAIXADO') {
+        return `Número ${numero} pertence a um bem baixado e não pode ser reutilizado`;
+      }
+      return `Número ${numero} já existe: ${row[header.indexOf('descricao')]}`;
+    }
+  }
+  return null;
+}
+
+function registrarMovimentacao(dados, email) {
+  salvarItem('Movimentacoes', {
+    bem_id: dados.bem_id,
+    tipo: dados.tipo,
+    detalhes: dados.detalhes || '',
+    data_hora: dados.data_hora || new Date().toISOString(),
+  }, email);
+}
+
+function criarPastaBem(nomePasta) {
+  try {
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    const pasta = obterOuCriarPasta('Bens', raiz);
+    const pastaBem = pasta.createFolder(nomePasta);
+    pastaBem.createFolder('fotos');
+    pastaBem.createFolder('documentos');
+    return pastaBem.getId();
+  } catch (e) {
+    Logger.log('Erro ao criar pasta: ' + e.message);
+    return '';
+  }
+}
+
+function criarPastaRetirada(codigo, nomeEmpresa) {
+  try {
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    const pasta = obterOuCriarPasta('Retiradas', raiz);
+    const ano = new Date().getFullYear().toString();
+    const mes = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'MM');
+    const pastaAno = obterOuCriarPasta(ano, pasta);
+    const pastaMes = obterOuCriarPasta(mes, pastaAno);
+    const nomePasta = `${codigo} · ${nomeEmpresa}`;
+    const pastaRet = pastaMes.createFolder(nomePasta);
+    return pastaRet.getId();
+  } catch (e) {
+    Logger.log('Erro ao criar pasta de retirada: ' + e.message);
+    return '';
+  }
+}
+
+function obterOuCriarPasta(nome, pai) {
+  const iterador = pai
+    ? pai.getFoldersByName(nome)
+    : DriveApp.getFoldersByName(nome);
+  if (iterador.hasNext()) return iterador.next();
+  return pai ? pai.createFolder(nome) : DriveApp.createFolder(nome);
+}
+
+// ─── IMPORTAÇÃO DA PLANILHA ANTIGA ───────────────────────────────────────────
+
+function analisarImportacao() {
+  const ui = SpreadsheetApp.getUi();
+  const resp = ui.prompt(
+    'Importação — Planilha Antiga',
+    'Cole o ID da planilha antiga (Controle_Patrimonial) ou deixe em branco se já importou o arquivo:',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (resp.getSelectedButton() !== ui.Button.OK) return;
+
+  const idAntiga = resp.getResponseText().trim();
+  if (!idAntiga) {
+    ui.alert('Por favor, forneça o ID da planilha antiga.');
+    return;
+  }
+
+  try {
+    const ssAntiga = SpreadsheetApp.openById(idAntiga);
+    const abaAntiga = ssAntiga.getSheetByName('Bens') || ssAntiga.getSheets()[0];
+    const [headerAntigo, ...rows] = abaAntiga.getDataRange().getValues();
+
+    const relatorio = {
+      total: rows.length,
+      semNumero: [],
+      numerosRepetidos: [],
+      locaisNovos: new Set(),
+      problemas: [],
+    };
+
+    const numerosVistos = {};
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const linha = i + 2;
+      const obj = {};
+      headerAntigo.forEach((k, j) => obj[k.toLowerCase().replace(/\s+/g, '_')] = row[j]);
+
+      const num = String(obj['patrimônio'] || obj['patrimonio'] || '').trim();
+      if (!num || !/^\d{6}$/.test(num)) {
+        relatorio.semNumero.push({ linha, num, desc: obj['descricao'] || '' });
+      } else if (numerosVistos[num]) {
+        relatorio.numerosRepetidos.push({ num, linhas: [numerosVistos[num], linha] });
+      } else {
+        numerosVistos[num] = linha;
+      }
+
+      const local = String(obj['localização'] || obj['local'] || obj['setor'] || '').trim();
+      if (local) relatorio.locaisNovos.add(local);
+    }
+
+    const msgRelatorio =
+      `Total de bens: ${relatorio.total}\n` +
+      `Sem número válido: ${relatorio.semNumero.length}\n` +
+      `Números repetidos: ${relatorio.numerosRepetidos.length} grupos\n` +
+      `Locais encontrados: ${relatorio.locaisNovos.size} (precisam ser mapeados)\n\n` +
+      `Revise o relatório no log e confirme a importação com confirmarImportacao().`;
+
+    Logger.log('=== RELATÓRIO DE IMPORTAÇÃO ===');
+    Logger.log(JSON.stringify(relatorio, (k, v) => v instanceof Set ? [...v] : v, 2));
+    ui.alert('Relatório de importação:\n\n' + msgRelatorio);
+  } catch (e) {
+    ui.alert('Erro ao abrir a planilha antiga: ' + e.message);
+  }
+}
+
+// ─── MENU PERSONALIZADO ───────────────────────────────────────────────────────
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('⚙️ Patrimônio SC')
+    .addItem('1. Criar abas da planilha', 'criarPlanilha')
+    .addItem('2. Proteger cabeçalhos', 'protegerCabecalhos')
+    .addSeparator()
+    .addItem('3. Analisar importação (planilha antiga)', 'analisarImportacao')
+    .addToUi();
+}

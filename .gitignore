@@ -1,0 +1,19 @@
+# Segredos — nunca no repositório
+backend/.clasp.json
+frontend/js/config.js
+
+# Node
+node_modules/
+.npm
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Referências (arquivos do usuário)
+referencia/
+
+# Temporários
+*.log
+*.tmp

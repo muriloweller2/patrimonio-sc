@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0F6E56">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Patrimônio SC</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/tema.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="tema-claro">
+
+  <!-- Indicador de conexão -->
+  <div id="status-conexao" class="status-conexao oculto"></div>
+
+  <!-- Tela de login -->
+  <div id="tela-login" class="tela tela-login">
+    <div class="login-conteudo">
+      <div class="login-logo">
+        <div class="logo-icone">🏥</div>
+        <h1>Patrimônio SC</h1>
+        <p>Irmandade Santa Casa de Presidente Venceslau</p>
+      </div>
+      <button id="btn-login-google" class="btn-login-google" onclick="login()">
+        <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+        Entrar com Google
+      </button>
+      <p id="login-erro" class="login-erro oculto"></p>
+    </div>
+  </div>
+
+  <!-- App principal (oculto até login) -->
+  <div id="app" class="oculto">
+
+    <!-- Barra de navegação inferior (mobile) -->
+    <nav id="nav-inferior" class="nav-inferior">
+      <button class="nav-btn ativo" data-tela="inicio" onclick="navegar('inicio')">
+        <span class="nav-icone">🏠</span>
+        <span>Início</span>
+      </button>
+      <button class="nav-btn" data-tela="busca" onclick="navegar('busca')">
+        <span class="nav-icone">🔍</span>
+        <span>Buscar</span>
+      </button>
+      <button class="nav-btn nav-btn-acao" data-tela="acao" onclick="abrirMenuAcao()">
+        <span class="nav-icone">＋</span>
+      </button>
+      <button class="nav-btn" data-tela="pendencias" onclick="navegar('pendencias')">
+        <span class="nav-icone">📤</span>
+        <span>Enviar</span>
+        <span id="badge-pendencias" class="badge oculto">0</span>
+      </button>
+      <button class="nav-btn" data-tela="mais" onclick="navegar('mais')">
+        <span class="nav-icone">☰</span>
+        <span>Mais</span>
+      </button>
+    </nav>
+
+    <!-- Menu lateral (desktop ≥1000px) -->
+    <aside id="menu-lateral" class="menu-lateral">
+      <div class="menu-lateral-topo">
+        <span class="menu-logo">🏥 Patrimônio SC</span>
+      </div>
+      <nav class="menu-lateral-nav">
+        <a href="#" onclick="navegar('inicio')" class="menu-item ativo" data-tela="inicio">🏠 Início</a>
+        <a href="#" onclick="navegar('busca')" class="menu-item" data-tela="busca">🔍 Buscar bens</a>
+        <hr>
+        <span class="menu-secao">Operações</span>
+        <a href="#" onclick="iniciarIncorporacao()" class="menu-item">➕ Incorporar</a>
+        <a href="#" onclick="iniciarLevantamento()" class="menu-item">📋 Levantamento</a>
+        <a href="#" onclick="iniciarTransferencia()" class="menu-item">🔄 Transferir</a>
+        <a href="#" onclick="iniciarRetirada()" class="menu-item">🚚 Retirar</a>
+        <a href="#" onclick="navegar('fora-hospital')" class="menu-item" data-tela="fora-hospital">📦 Fora do hospital</a>
+        <hr>
+        <span class="menu-secao">Gestão</span>
+        <a href="#" onclick="navegar('inventario')" class="menu-item" data-tela="inventario">📊 Inventário</a>
+        <a href="#" onclick="navegar('wareline')" class="menu-item" data-tela="wareline">📋 Wareline</a>
+        <a href="#" onclick="navegar('cadastros')" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
+        <hr>
+        <a href="#" onclick="navegar('pendencias')" class="menu-item" data-tela="pendencias">
+          📤 Pendências <span id="badge-pendencias-lateral" class="badge-inline oculto"></span>
+        </a>
+        <a href="#" onclick="navegar('ajustes')" class="menu-item" data-tela="ajustes">⚙️ Ajustes</a>
+      </nav>
+      <div class="menu-lateral-usuario">
+        <span id="nome-usuario-lateral">...</span>
+        <button onclick="logout()" class="btn-sair">Sair</button>
+      </div>
+    </aside>
+
+    <!-- Conteúdo principal -->
+    <main id="conteudo-principal" class="conteudo-principal">
+
+      <!-- Tela: Início -->
+      <section id="tela-inicio" class="tela-app ativa">
+        <div class="pagina-cabecalho">
+          <div>
+            <h2 id="saudacao">Olá!</h2>
+            <p id="data-hoje" class="texto-suave"></p>
+          </div>
+          <div class="cabecalho-acoes">
+            <button onclick="sincronizar()" class="btn-icone" title="Sincronizar">🔄</button>
+          </div>
+        </div>
+
+        <!-- Alertas -->
+        <div id="alertas-inicio"></div>
+
+        <!-- Cartões de resumo -->
+        <div class="cards-resumo">
+          <div class="card-resumo">
+            <span class="card-numero" id="total-bens">—</span>
+            <span class="card-label">Bens ativos</span>
+          </div>
+          <div class="card-resumo card-alerta" id="card-fora" onclick="navegar('fora-hospital')">
+            <span class="card-numero" id="total-fora">—</span>
+            <span class="card-label">Fora do hospital</span>
+          </div>
+          <div class="card-resumo" id="card-rascunhos" onclick="navegar('rascunhos')">
+            <span class="card-numero" id="total-rascunhos">—</span>
+            <span class="card-label">Rascunhos</span>
+          </div>
+          <div class="card-resumo" id="card-wareline" onclick="navegar('wareline')">
+            <span class="card-numero" id="total-wareline">—</span>
+            <span class="card-label">Pendentes Wareline</span>
+          </div>
+        </div>
+
+        <!-- Ações rápidas -->
+        <h3 class="secao-titulo">Ações rápidas</h3>
+        <div class="acoes-rapidas">
+          <button class="btn-acao btn-incorporar" onclick="iniciarIncorporacao()">
+            <span class="btn-acao-icone">➕</span>
+            <span>Incorporar bem</span>
+          </button>
+          <button class="btn-acao btn-levantamento" onclick="iniciarLevantamento()">
+            <span class="btn-acao-icone">📋</span>
+            <span>Levantamento rápido</span>
+          </button>
+          <button class="btn-acao btn-transferir" onclick="iniciarTransferencia()">
+            <span class="btn-acao-icone">🔄</span>
+            <span>Transferir</span>
+          </button>
+          <button class="btn-acao btn-retirar" onclick="iniciarRetirada()">
+            <span class="btn-acao-icone">🚚</span>
+            <span>Retirar para manutenção</span>
+          </button>
+        </div>
+
+        <!-- Pendências na fila -->
+        <div id="secao-pendencias-inicio" class="oculto">
+          <h3 class="secao-titulo">Aguardando envio</h3>
+          <div id="resumo-pendencias-inicio"></div>
+          <button class="btn-secundario" onclick="navegar('pendencias')">Ver pendências →</button>
+        </div>
+      </section>
+
+      <!-- Tela: Busca -->
+      <section id="tela-busca" class="tela-app">
+        <div class="pagina-cabecalho">
+          <h2>Buscar bens</h2>
+        </div>
+        <div class="busca-container">
+          <div class="campo-busca-wrapper">
+            <input type="search" id="campo-busca" class="campo-busca" placeholder="Número, descrição, setor..." autocomplete="off" oninput="buscar(this.value)">
+            <button class="btn-camera-busca" onclick="abrirCameraParaBusca()" title="Escanear plaqueta">📷</button>
+          </div>
+          <div class="filtros-busca">
+            <select id="filtro-status" onchange="aplicarFiltros()">
+              <option value="ATIVO">Ativos</option>
+              <option value="BAIXADO">Baixados</option>
+              <option value="">Todos</option>
+            </select>
+            <button class="btn-filtro" onclick="toggleFiltrosAvancados()">Filtros ▾</button>
+          </div>
+          <div id="filtros-avancados" class="filtros-avancados oculto">
+            <select id="filtro-setor" onchange="aplicarFiltros()"><option value="">Todos os setores</option></select>
+            <select id="filtro-grupo" onchange="aplicarFiltros()"><option value="">Todos os grupos</option></select>
+            <select id="filtro-estado" onchange="aplicarFiltros()">
+              <option value="">Qualquer estado</option>
+              <option value="ÓTIMO">Ótimo</option>
+              <option value="BOM">Bom</option>
+              <option value="REGULAR">Regular</option>
+              <option value="RUIM">Ruim</option>
+              <option value="PÉSSIMO">Péssimo</option>
+            </select>
+            <label class="filtro-check">
+              <input type="checkbox" id="filtro-wareline" onchange="aplicarFiltros()"> Pendentes Wareline
+            </label>
+          </div>
+        </div>
+        <div id="resultados-busca" class="resultados-busca">
+          <p class="texto-suave texto-centro">Digite para buscar ou escaneie uma plaqueta</p>
+        </div>
+      </section>
+
+      <!-- Tela: Pendências -->
+      <section id="tela-pendencias" class="tela-app">
+        <div class="pagina-cabecalho">
+          <h2>Pendências</h2>
+          <button class="btn-secundario" onclick="marcarTodos()" id="btn-marcar-todos">Marcar todos</button>
+        </div>
+        <div class="pendencias-acoes">
+          <button class="btn-primario btn-enviar-fila" id="btn-enviar-selecionados" onclick="enviarSelecionados()">
+            Enviar selecionados
+          </button>
+        </div>
+        <div id="lista-pendencias" class="lista-pendencias">
+          <p class="texto-suave texto-centro">Nenhuma pendência</p>
+        </div>
+      </section>
+
+      <!-- Tela: Mais / Menu -->
+      <section id="tela-mais" class="tela-app">
+        <div class="pagina-cabecalho"><h2>Menu</h2></div>
+        <div class="menu-lista">
+          <button class="menu-lista-item" onclick="navegar('inventario')">📊 Inventário</button>
+          <button class="menu-lista-item" onclick="navegar('wareline')">📋 Wareline — O que lançar</button>
+          <button class="menu-lista-item" onclick="navegar('fora-hospital')">📦 Fora do hospital</button>
+          <button class="menu-lista-item" onclick="navegar('rascunhos')">📝 Rascunhos</button>
+          <button class="menu-lista-item" onclick="navegar('cadastros')">🗂️ Cadastros</button>
+          <hr>
+          <button class="menu-lista-item" onclick="navegar('ajustes')">⚙️ Ajustes</button>
+          <button class="menu-lista-item" onclick="logout()">🚪 Sair</button>
+        </div>
+      </section>
+
+      <!-- Outras telas carregadas dinamicamente -->
+      <section id="tela-incorporacao" class="tela-app"></section>
+      <section id="tela-bem-detalhe" class="tela-app"></section>
+      <section id="tela-levantamento" class="tela-app"></section>
+      <section id="tela-transferencia" class="tela-app"></section>
+      <section id="tela-retirada" class="tela-app"></section>
+      <section id="tela-fora-hospital" class="tela-app"></section>
+      <section id="tela-inventario" class="tela-app"></section>
+      <section id="tela-wareline" class="tela-app"></section>
+      <section id="tela-cadastros" class="tela-app"></section>
+      <section id="tela-rascunhos" class="tela-app"></section>
+      <section id="tela-ajustes" class="tela-app"></section>
+
+    </main>
+  </div>
+
+  <!-- Modal / overlay genérico -->
+  <div id="overlay" class="overlay oculto" onclick="fecharOverlay()"></div>
+  <div id="modal" class="modal oculto"></div>
+
+  <!-- Toast de notificação -->
+  <div id="toast" class="toast oculto"></div>
+
+  <!-- Scripts -->
+  <script src="js/config.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/busca.js"></script>
+  <script src="js/fila.js"></script>
+  <script src="js/app.js"></script>
+
+  <!-- Service Worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(console.error);
+    }
+  </script>
+</body>
+</html>
