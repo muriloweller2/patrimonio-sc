@@ -46,6 +46,15 @@ async function iniciarApp() {
   navegar('inicio');
 }
 
+function _atualizarStatusConexao(estado) {
+  const bar = document.getElementById('status-conexao');
+  if (!bar) return;
+  bar.className = `status-conexao status-${estado}`;
+  const textos = { ok: '', erro: 'Erro de conexão', enviando: 'Sincronizando...' };
+  bar.textContent = textos[estado] || '';
+  bar.style.display = estado === 'ok' ? 'none' : 'block';
+}
+
 function mostrarTelaLogin() {
   document.getElementById('tela-login')?.classList.remove('oculto');
   document.getElementById('app')?.classList.add('oculto');
@@ -206,9 +215,40 @@ async function _htmlFichaBem(bem) {
 
 // ── TELA: INCORPORAÇÃO ────────────────────────────────────────
 
-function iniciarIncorporacao() {
+function iniciarIncorporacao(dadosIniciais, filaIdRascunho) {
   navegar('incorporacao');
-  document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao();
+  document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao(dadosIniciais, filaIdRascunho);
+  fotosInit('inc-fotos-lista');
+  if (dadosIniciais) _preencherFormInc(dadosIniciais);
+}
+
+async function _preencherFormInc(d) {
+  if (d.patrimonio) { const el = document.getElementById('inc-patrimonio'); if (el) el.value = d.patrimonio; }
+  if (d.descricao)  { const el = document.getElementById('inc-descricao'); if (el) el.value = d.descricao; }
+  if (d.grupo_id) {
+    document.getElementById('inc-grupo-id').value = d.grupo_id;
+    const grupos = (await cacheLer('grupos')) || [];
+    const g = grupos.find(x => x.id === d.grupo_id);
+    if (g) document.getElementById('inc-grupo').value = g.nome;
+  }
+  if (d.subgrupo_id) {
+    document.getElementById('inc-subgrupo-id').value = d.subgrupo_id;
+    const subs = (await cacheLer('subgrupos')) || [];
+    const s = subs.find(x => x.id === d.subgrupo_id);
+    if (s) document.getElementById('inc-subgrupo').value = s.nome;
+  }
+  if (d.setor_id) {
+    document.getElementById('inc-setor-id').value = d.setor_id;
+    const setores = (await cacheLer('setores')) || [];
+    const s = setores.find(x => x.id === d.setor_id);
+    if (s) document.getElementById('inc-setor').value = s.nome;
+  }
+  if (d.local_id) {
+    document.getElementById('inc-local-id').value = d.local_id;
+    const locais = (await cacheLer('locais')) || [];
+    const l = locais.find(x => x.id === d.local_id);
+    if (l) document.getElementById('inc-local').value = l.nome;
+  }
 }
 
 function _htmlFormIncorporacao() {
@@ -342,7 +382,7 @@ async function salvarIncorporacao() {
   if (!localId)   { mostrarToast('Selecione o local', 'erro'); return; }
   if (!estado)    { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
 
-  const fotos = window._fotosIncorporacao || [];
+  const fotos = obterFotosForm();
   if (fotos.length === 0) { mostrarToast('Adicione pelo menos uma foto', 'erro'); return; }
 
   const dados = {
@@ -363,25 +403,13 @@ async function salvarIncorporacao() {
   };
 
   await enfileirar('INCORPORACAO', dados, { fotos });
-  window._fotosIncorporacao = [];
+  fotosInit('inc-fotos-lista');
   navegar('inicio');
 }
 
 // ── HELPERS DE FORMULÁRIO ─────────────────────────────────────
 
-function selecionarEstado(estado, btn) {
-  document.querySelectorAll('.btn-estado').forEach(b => b.classList.remove('selecionado'));
-  btn.classList.add('selecionado');
-  const hidden = document.getElementById('inc-estado');
-  if (hidden) hidden.value = estado;
-}
-
-function verificarDataRetroativa(input, btnId) {
-  const hoje = new Date().toISOString().slice(0, 10);
-  const btn = document.getElementById(btnId);
-  if (btn && input.value < hoje) btn.style.background = '#e0a100';
-  else if (btn) btn.style.background = '';
-}
+// selecionarEstado e verificarDataRetroativa definidos em operacoes.js (com suporte a hiddenId)
 
 function validarPatrimonioInput(input) {
   input.value = input.value.replace(/\D/g, '').slice(0, 6);
@@ -435,19 +463,14 @@ async function criarCadastro(tipo, nome) {
   }
 }
 
-// ── STUB: funções chamadas mas implementadas nas próximas etapas ──
+// abrirCameraIncorporacao, abrirCamera, fecharCamera → camera.js
+// tirarFotoIncorporacao → fotos.js
+// editarBem, iniciarTransferencia, confirmarBaixa → operacoes.js
+// iniciarRetirada, registrarRetorno, iniciarForaHospital → retirada.js
+// iniciarLevantamento, iniciarRascunhos → levantamento.js
+// iniciarCadastros → cadastros.js
 
-function abrirCameraIncorporacao(campo) { mostrarToast('Leitor de câmera — Etapa 4', 'info'); }
-function abrirCamera(opts)              { mostrarToast('Leitor de câmera — Etapa 4', 'info'); }
-function fecharCamera()                 {}
-function tirarFotoIncorporacao()        { mostrarToast('Fotos — Etapa 3', 'info'); }
-function editarBem(id)                  { mostrarToast('Alteração — Etapa 6', 'info'); }
-function iniciarTransferencia(id)       { mostrarToast('Transferência — Etapa 6', 'info'); }
-function iniciarRetirada(id)            { mostrarToast('Retirada — Etapa 7', 'info'); }
-function registrarRetorno(id)           { mostrarToast('Retorno — Etapa 7', 'info'); }
-function confirmarBaixa(id)             { mostrarToast('Baixa — Etapa 6', 'info'); }
-function iniciarLevantamento()          { mostrarToast('Levantamento rápido — Etapa 5', 'info'); }
-function abrirMenuAcao()               { abrirBotaoFlutuante(); }
+function abrirMenuAcao() { abrirBotaoFlutuante(); }
 function verFoto(url)                  { window.open(url, '_blank'); }
 function carregarMaisResultados()      { mostrarToast('Em breve', 'info'); }
 

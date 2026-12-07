@@ -366,6 +366,100 @@ body {
   cursor: pointer; backdrop-filter: blur(2px);
 }
 
+/* ── LEVANTAMENTO: BOTÕES RÁPIDOS DE SUBGRUPO ────────── */
+.botoes-subgrupos-rapidos {
+  display: flex; flex-wrap: wrap; gap: 8px;
+}
+.btn-subgrupo-rapido {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 8px 12px; border-radius: 10px; border: 1.5px solid var(--cor-borda);
+  background: var(--cor-fundo); font-size: 13px; font-weight: 500;
+  cursor: pointer; min-width: 80px; gap: 2px; transition: background 0.15s, border-color 0.15s;
+}
+.btn-subgrupo-rapido small { font-size: 10px; opacity: .55; }
+.btn-subgrupo-rapido.selecionado { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+.btn-subgrupo-rapido.selecionado small { color: rgba(255,255,255,.75); }
+.btn-subgrupo-outro { opacity: .6; font-style: italic; }
+
+/* ── BADGES E CONTADORES ─────────────────────────────── */
+.badge-contador {
+  font-size: 13px; font-weight: 600; padding: 4px 10px;
+  border-radius: 12px; background: var(--cor-fundo-alt); white-space: nowrap;
+}
+.lev-bem-atual-box { margin-bottom: 16px; }
+
+/* ── TABS DE CADASTROS ───────────────────────────────── */
+.cad-tabs {
+  display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 4px;
+  scrollbar-width: none;
+}
+.cad-tabs::-webkit-scrollbar { display: none; }
+.tab-btn {
+  padding: 7px 14px; border-radius: 20px; border: 1.5px solid var(--cor-borda);
+  font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  background: var(--cor-fundo); flex-shrink: 0; transition: background 0.15s;
+}
+.tab-btn.tab-ativo { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+
+/* ── SUGESTÕES DE CADASTRO ───────────────────────────── */
+.lista-sugestoes {
+  position: relative; z-index: 50;
+  border: 1px solid var(--cor-borda); border-top: none; border-radius: 0 0 8px 8px;
+  max-height: 220px; overflow-y: auto;
+  background: var(--cor-fundo);
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+}
+.lista-sugestoes:empty { display: none; }
+.sugestao-item {
+  padding: 10px 14px; cursor: pointer; font-size: 14px;
+  border-bottom: 1px solid var(--cor-borda);
+  display: flex; align-items: center; gap: 6px;
+}
+.sugestao-item:last-child { border-bottom: none; }
+.sugestao-item:hover { background: var(--cor-fundo-alt); }
+.sugestao-novo { color: var(--cor-primaria); font-style: italic; }
+
+/* ── CHIPS DE BOTÃO (motivo, prazo) ──────────────────── */
+.btn-chip {
+  padding: 7px 14px; border-radius: 20px; border: 1.5px solid var(--cor-borda);
+  font-size: 13px; cursor: pointer; background: var(--cor-fundo); flex-shrink: 0;
+  transition: background 0.15s;
+}
+.btn-chip.ativo { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+
+/* ── PRAZO CHIPS ─────────────────────────────────────── */
+.prazo-chip { font-size: 12px; padding: 3px 10px; border-radius: 10px; font-weight: 500; }
+.prazo-ok   { background: #d4f5e9; color: #0a5c3c; }
+.prazo-hoje { background: #fff3cd; color: #856404; }
+.prazo-atrasado { background: #fde8e8; color: #9c1414; }
+
+/* ── ALERTAS ─────────────────────────────────────────── */
+.alerta-erro {
+  padding: 12px 16px; border-radius: 10px; background: #fde8e8; color: #9c1414;
+  font-size: 14px; font-weight: 500; cursor: pointer; margin-bottom: 12px;
+}
+
+/* ── MENU LISTA (tela Mais) ──────────────────────────── */
+.menu-lista { display: flex; flex-direction: column; gap: 2px; }
+.menu-lista-item {
+  padding: 14px 16px; border-radius: 10px; border: none; text-align: left;
+  font-size: 15px; cursor: pointer; background: none; width: 100%;
+  transition: background 0.15s;
+}
+.menu-lista-item:hover { background: var(--cor-fundo-alt); }
+.menu-lista hr { margin: 8px 0; opacity: .2; }
+
+/* ── BOTÕES DE OPERAÇÃO (baixa, transferir, retirar) ─── */
+.btn-baixa { background: #c0392b !important; border-color: #c0392b !important; }
+.btn-transferir { background: #2471a3 !important; border-color: #2471a3 !important; }
+.btn-retirar { background: #d35400 !important; border-color: #d35400 !important; }
+.btn-levantamento { background: #7d3c98 !important; border-color: #7d3c98 !important; }
+
+/* ── CAMPO LABEL ─────────────────────────────────────── */
+.campo-label {
+  display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; opacity: .8;
+}
+
 @media (min-width: 1000px) {
   .cards-resumo { grid-template-columns: repeat(4, 1fr); }
   .acoes-rapidas { grid-template-columns: repeat(4, 1fr); }

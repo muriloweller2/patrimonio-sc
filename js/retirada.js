@@ -1,0 +1,313 @@
+// patrimonio-sc — Retirada para manutenção e retorno (Etapa 7 / spec 5.7, 5.8)
+
+const _ret = { bens: [], empresaId: null, empresaNome: '' };
+
+// ── RETIRADA ─────────────────────────────────────────────────────
+
+async function iniciarRetirada(id) {
+  _ret.bens = [];
+  _ret.empresaId = null; _ret.empresaNome = '';
+  if (id) {
+    const bens = (await cacheLer('bens')) || [];
+    const bem = bens.find(b => b.id === id);
+    if (bem) _ret.bens.push(bem);
+  }
+  navegar('retirada');
+  document.getElementById('tela-retirada').innerHTML = _htmlFormRetirada();
+  setTimeout(_retRenderizarBens, 50);
+}
+
+function _htmlFormRetirada() {
+  return `
+    <div class="pagina-cabecalho">
+      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <h2>Retirar para manutenção</h2>
+    </div>
+
+    <h3 class="secao-titulo">Bens a retirar</h3>
+    <div id="ret-lista-bens" style="margin-bottom:12px"></div>
+    <div style="display:flex;gap:8px;margin-bottom:20px">
+      <button class="btn-secundario" style="flex:1" onclick="_retAdicionarBem()">📷 Escanear bem</button>
+      <button class="btn-secundario" style="flex:1" onclick="_retAdicionarManual()">⌨ Digitar</button>
+    </div>
+
+    <div class="campo-grupo">
+      <label class="campo-label">Empresa destino *</label>
+      <input type="text" id="ret-empresa" class="campo-input" placeholder="Buscar empresa..." autocomplete="off"
+        oninput="buscaCadastroGenerico('empresa',this.value,'ret-empresa-lista',(id,nome)=>{_ret.empresaId=id;_ret.empresaNome=nome;document.getElementById('ret-empresa').value=nome;document.getElementById('ret-empresa-id').value=id;document.getElementById('ret-empresa-lista').innerHTML=''})">
+      <input type="hidden" id="ret-empresa-id">
+      <div id="ret-empresa-lista" class="lista-sugestoes"></div>
+    </div>
+
+    <div class="campo-grupo">
+      <label class="campo-label">Motivo *</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        ${['Conserto','Manutenção','Manutenção preventiva','Calibração','Outro'].map(m =>
+          `<button class="btn-chip btn-motivo-ret" onclick="_retSelecionarMotivo('${m}',this)">${m}</button>`
+        ).join('')}
+      </div>
+      <input type="hidden" id="ret-motivo-tipo">
+      <input id="ret-motivo-det" type="text" class="campo-input" placeholder="Detalhe (obrigatório para Outro)" style="display:none;margin-top:8px">
+    </div>
+
+    <div class="campo-grupo">
+      <label class="campo-label">Previsão de retorno *</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        ${['7 dias','15 dias','30 dias','Sem previsão'].map(p =>
+          `<button class="btn-chip btn-prazo-ret" onclick="_retSelecionarPrazo('${p}',this)">${p}</button>`
+        ).join('')}
+        <button class="btn-chip btn-prazo-ret" onclick="_retSelecionarPrazo('data',this)">Data...</button>
+      </div>
+      <input type="hidden" id="ret-previsao">
+      <input id="ret-data-custom" type="date" class="campo-input" style="display:none;margin-top:8px"
+        min="${new Date().toISOString().slice(0,10)}"
+        onchange="document.getElementById('ret-previsao').value=this.value">
+      <div id="ret-previsao-info" style="font-size:13px;opacity:.6;margin-top:4px"></div>
+    </div>
+
+    <div class="campo-grupo">
+      <label class="campo-label">Quem está retirando *</label>
+      <input type="text" id="ret-retirou-nome" class="campo-input" placeholder="Nome completo">
+    </div>
+    <div class="campo-grupo">
+      <label class="campo-label">Documento (RG, CPF, crachá)</label>
+      <input type="text" id="ret-retirou-doc" class="campo-input" placeholder="Opcional">
+    </div>
+
+    <div class="campo-grupo">
+      <label class="campo-label">Data da retirada</label>
+      <input type="date" id="ret-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
+        onchange="verificarDataRetroativa(this,'btn-ret')">
+    </div>
+
+    <button id="btn-ret" class="btn-primario btn-retirar w100" onclick="_salvarRetirada()">
+      Registrar retirada
+    </button>
+    <div style="height:20px"></div>
+  `;
+}
+
+function _retRenderizarBens() {
+  const lista = document.getElementById('ret-lista-bens');
+  if (!lista) return;
+  if (_ret.bens.length === 0) {
+    lista.innerHTML = `<div style="padding:14px;border-radius:8px;border:1px dashed var(--cor-borda);text-align:center;opacity:.6">Nenhum bem adicionado</div>`;
+    return;
+  }
+  lista.innerHTML = _ret.bens.map((b, i) =>
+    `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
+      <div style="flex:1">
+        <div style="font-weight:700">${escHTML(b.patrimonio)}</div>
+        <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
+      </div>
+      <button onclick="_retRemoverBem(${i})" style="border:none;background:none;cursor:pointer;color:#d9483b;font-size:18px;padding:4px">✕</button>
+    </div>`
+  ).join('');
+}
+
+function _retRemoverBem(i) { _ret.bens.splice(i, 1); _retRenderizarBens(); }
+
+function _retAdicionarBem() {
+  abrirCamera({
+    modo: 'plaqueta',
+    onLeitura: async (num) => {
+      const bens = (await cacheLer('bens')) || [];
+      const bem = bens.find(b => b.patrimonio === num || b.patrimonio_alternativo === num);
+      if (!bem) { mostrarToast(`Patrimônio ${num} não cadastrado`, 'erro'); return; }
+      if (bem.status === 'FORA DO HOSPITAL') { mostrarToast('Bem já está fora do hospital', 'erro'); return; }
+      if (bem.status === 'BAIXADO') { mostrarToast('Bem baixado não pode ser retirado', 'erro'); return; }
+      if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Bem já adicionado', 'info'); return; }
+      _ret.bens.push(bem);
+      _retRenderizarBens();
+    },
+  });
+}
+
+function _retAdicionarManual() {
+  abrirModal(`
+    <h3 style="margin-bottom:16px">Adicionar bem</h3>
+    <div class="campo-grupo">
+      <input id="ret-num-man" type="text" class="campo-input" maxlength="6" inputmode="numeric"
+        placeholder="000000" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)"
+        onkeydown="if(event.key==='Enter')_retManualOk()">
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-primario btn-retirar" style="flex:1" onclick="_retManualOk()">Adicionar</button>
+    </div>
+  `);
+  setTimeout(() => document.getElementById('ret-num-man')?.focus(), 80);
+}
+
+async function _retManualOk() {
+  const v = document.getElementById('ret-num-man')?.value;
+  if (!v || !/^\d{6}$/.test(v)) { mostrarToast('Digite 6 dígitos', 'erro'); return; }
+  const bens = (await cacheLer('bens')) || [];
+  const bem = bens.find(b => b.patrimonio === v || b.patrimonio_alternativo === v);
+  if (!bem) { mostrarToast(`Patrimônio ${v} não cadastrado`, 'erro'); return; }
+  if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Já adicionado', 'info'); fecharModal(); return; }
+  _ret.bens.push(bem);
+  fecharModal();
+  _retRenderizarBens();
+}
+
+function _retSelecionarMotivo(motivo, btn) {
+  document.querySelectorAll('.btn-motivo-ret').forEach(b => b.classList.remove('ativo'));
+  btn.classList.add('ativo');
+  document.getElementById('ret-motivo-tipo').value = motivo;
+  const det = document.getElementById('ret-motivo-det');
+  if (det) det.style.display = motivo === 'Outro' ? 'block' : 'none';
+}
+
+function _retSelecionarPrazo(prazo, btn) {
+  document.querySelectorAll('.btn-prazo-ret').forEach(b => b.classList.remove('ativo'));
+  btn.classList.add('ativo');
+  const dataCustom = document.getElementById('ret-data-custom');
+  const info = document.getElementById('ret-previsao-info');
+  if (prazo === 'data') {
+    if (dataCustom) dataCustom.style.display = 'block';
+    if (info) info.textContent = '';
+    return;
+  }
+  if (dataCustom) dataCustom.style.display = 'none';
+  if (prazo === 'Sem previsão') {
+    document.getElementById('ret-previsao').value = '';
+    if (info) info.textContent = 'Sem data de retorno definida';
+    return;
+  }
+  const dias = parseInt(prazo);
+  const data = new Date();
+  data.setDate(data.getDate() + dias);
+  const isoData = data.toISOString().slice(0, 10);
+  document.getElementById('ret-previsao').value = isoData;
+  if (info) info.textContent = `Previsto para: ${data.toLocaleDateString('pt-BR')}`;
+}
+
+async function _salvarRetirada() {
+  if (_ret.bens.length === 0) { mostrarToast('Adicione pelo menos um bem', 'erro'); return; }
+  const empresaId = document.getElementById('ret-empresa-id')?.value;
+  const motivo = document.getElementById('ret-motivo-tipo')?.value;
+  const motivoDet = document.getElementById('ret-motivo-det')?.value.trim();
+  const nomePessoa = document.getElementById('ret-retirou-nome')?.value.trim();
+  if (!empresaId) { mostrarToast('Informe a empresa destino', 'erro'); return; }
+  if (!motivo) { mostrarToast('Selecione o motivo', 'erro'); return; }
+  if (motivo === 'Outro' && !motivoDet) { mostrarToast('Informe o detalhe do motivo', 'erro'); return; }
+  if (!nomePessoa) { mostrarToast('Informe quem está retirando', 'erro'); return; }
+
+  await enfileirar('RETIRADA', {
+    id: crypto.randomUUID(),
+    destino_empresa_id: empresaId,
+    destino_empresa_nome: _ret.empresaNome,
+    motivo: motivo + (motivoDet ? ': ' + motivoDet : ''),
+    previsao_retorno: document.getElementById('ret-previsao')?.value || null,
+    retirado_por_nome: nomePessoa,
+    retirado_por_documento: document.getElementById('ret-retirou-doc')?.value.trim() || '',
+    bens_ids: _ret.bens.map(b => b.id),
+    data: document.getElementById('ret-data')?.value || new Date().toISOString().slice(0, 10),
+  });
+  _ret.bens = [];
+  mostrarToast('Retirada registrada ✓', 'ok');
+  navegar('inicio');
+}
+
+// ── TELA FORA DO HOSPITAL ────────────────────────────────────────
+
+async function iniciarForaHospital() {
+  navegar('fora-hospital');
+  document.getElementById('tela-fora-hospital').innerHTML = await _htmlForaHospital();
+}
+
+async function _htmlForaHospital() {
+  const bens = (await cacheLer('bens')) || [];
+  const setores = (await cacheLer('setores')) || [];
+  const locais = (await cacheLer('locais')) || [];
+  const fora = bens.filter(b => b.status === 'FORA DO HOSPITAL');
+
+  if (fora.length === 0) {
+    return `
+      <div class="pagina-cabecalho">
+        <button onclick="navegar('mais')" class="btn-icone">←</button>
+        <h2>Fora do hospital</h2>
+      </div>
+      <p class="texto-suave texto-centro" style="padding:40px">Nenhum bem fora do hospital no momento</p>
+    `;
+  }
+
+  const hoje = new Date().toISOString().slice(0, 10);
+
+  return `
+    <div class="pagina-cabecalho">
+      <button onclick="navegar('mais')" class="btn-icone">←</button>
+      <h2>Fora do hospital (${fora.length})</h2>
+    </div>
+    ${fora.map(b => {
+      const s = setores.find(x => x.id === b.setor_id);
+      const l = locais.find(x => x.id === b.local_id);
+      const previsao = b.previsao_retorno;
+      let prazoClass = '';
+      let prazoTxt = previsao ? new Date(previsao + 'T00:00:00').toLocaleDateString('pt-BR') : 'Sem previsão';
+      if (previsao) {
+        if (previsao < hoje) { prazoClass = 'prazo-atrasado'; prazoTxt = `Atrasado — ${prazoTxt}`; }
+        else if (previsao === hoje) { prazoClass = 'prazo-hoje'; prazoTxt = `Vence hoje — ${prazoTxt}`; }
+        else prazoClass = 'prazo-ok';
+      }
+      return `
+        <div style="padding:14px;border-radius:12px;border:1px solid var(--cor-borda);margin-bottom:10px">
+          <div style="display:flex;align-items:flex-start;gap:10px">
+            <div style="flex:1">
+              <div style="font-weight:700;font-size:16px">${escHTML(b.patrimonio)}</div>
+              <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
+              <div style="font-size:12px;opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
+              ${prazoTxt ? `<span class="prazo-chip ${prazoClass}" style="margin-top:6px;display:inline-block">${escHTML(prazoTxt)}</span>` : ''}
+            </div>
+            <button class="btn-primario btn-incorporar" style="font-size:13px;padding:6px 12px;white-space:nowrap" onclick="registrarRetorno('${b.id}')">
+              Registrar retorno
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('')}
+  `;
+}
+
+// ── RETORNO ──────────────────────────────────────────────────────
+
+async function registrarRetorno(id) {
+  const bens = (await cacheLer('bens')) || [];
+  const bem = bens.find(b => b.id === id);
+  if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
+
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3>Registrar retorno</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <div style="padding:12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:16px">
+      <div style="font-weight:700">${escHTML(bem.patrimonio)}</div>
+      <div style="font-size:13px;opacity:.7">${escHTML(bem.descricao || '—')}</div>
+    </div>
+    <div class="campo-grupo">
+      <label class="campo-label">Data do retorno</label>
+      <input type="date" id="ret-data-retorno" class="campo-input" value="${new Date().toISOString().slice(0,10)}">
+    </div>
+    <div class="campo-grupo">
+      <label class="campo-label">Observações (opcional)</label>
+      <textarea id="ret-obs-retorno" class="campo-input" rows="2" placeholder="Estado ao retornar, etc."></textarea>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_confirmarRetorno('${id}')">Registrar</button>
+    </div>
+  `);
+}
+
+async function _confirmarRetorno(bemId) {
+  await enfileirar('RETORNO', {
+    bem_id: bemId,
+    data: document.getElementById('ret-data-retorno')?.value || new Date().toISOString().slice(0, 10),
+    observacoes: document.getElementById('ret-obs-retorno')?.value.trim() || '',
+  });
+  fecharModal();
+  mostrarToast('Retorno registrado ✓', 'ok');
+  navegar('inicio');
+}
