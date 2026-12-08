@@ -32,6 +32,7 @@ async function abrirEditorImagem(fonte, opcoes = {}) {
   _ed.base = _edAplicarOps(_ed.orig, _ed.ops);
   _edCriarUI();
   _edAjustarTela();
+  if (opcoes.iniciarRecorte) _edCropIniciar(0.03);
 }
 
 async function _edCarregar(fonte) {
@@ -578,10 +579,10 @@ function _edGirar() {
   _edAjustarTela();
 }
 
-function _edCropIniciar() {
+function _edCropIniciar(margem = 0.1) {
   _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0; _edAplicarVista();
   const W = _ed.base.width, H = _ed.base.height;
-  _ed.crop = { x: W * 0.1, y: H * 0.1, w: W * 0.8, h: H * 0.8 };
+  _ed.crop = { x: W * margem, y: H * margem, w: W * (1 - 2 * margem), h: H * (1 - 2 * margem) };
   _ed.cropProp = 0;
   document.getElementById('ed-barra-main').style.display = 'none';
   document.getElementById('ed-barra-crop').style.display = 'flex';
@@ -677,6 +678,8 @@ function _edCancelar() {
 }
 
 async function _edConcluir() {
+  // recorte ajustado mas sem tocar em "✓ Recortar": aplica assim mesmo
+  if (_ed.crop) _edCropAplicar();
   const final = document.createElement('canvas');
   final.width = _ed.base.width; final.height = _ed.base.height;
   const ctx = final.getContext('2d');

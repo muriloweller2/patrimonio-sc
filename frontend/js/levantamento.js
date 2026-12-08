@@ -136,7 +136,7 @@ function _levAtualizarBemAtual() {
   if (!div) return;
   if (_levAtual.patrimonio || _levAtual.fotos.length) {
     div.innerHTML = `<div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--cor-fundo-alt)">
-      ${_levAtual.fotos.length ? `<img src="${_levAtual.fotos[_levAtual.fotos.length-1].url_local}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
+      ${_levAtual.fotos.length ? `<img src="${(_levAtual.fotos[_levAtual.fotos.length-1].url_editada || _levAtual.fotos[_levAtual.fotos.length-1].url_local)}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
       <div style="flex:1;min-width:0">
         <div style="font-size:22px;font-weight:700">${escHTML(_levAtual.patrimonio || '—')}</div>
         ${_levAtual.subgrupoNome ? `<div style="font-size:13px;opacity:.7">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
@@ -165,24 +165,18 @@ function _levAtualizarSalvarBtn() {
 
 // Fotos do bem atual (câmera nativa, melhor qualidade)
 function _levLiberarFotos() {
-  (_levAtual.fotos || []).forEach(f => f.url_local && URL.revokeObjectURL(f.url_local));
+  (_levAtual.fotos || []).forEach(f => { f.url_local && URL.revokeObjectURL(f.url_local); f.url_editada && URL.revokeObjectURL(f.url_editada); });
 }
 
 function _levTirarFoto() {
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = 'image/*'; input.capture = 'environment';
-  input.style.display = 'none';
-  document.body.appendChild(input);
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    input.remove();
-    if (!file) return;
+  escolherImagens(true, async ([file]) => {
     try {
-      _levAtual.fotos.push(await _novaFoto(file));
+      const f = await _novaFoto(file);
+      _levAtual.fotos.push(f);
+      await recortarFotoNova(f, `Foto ${_levAtual.fotos.length}`);
       _levAtualizarBemAtual(); _levAtualizarSalvarBtn();
     } catch (e) { mostrarToast('Erro na foto: ' + e.message, 'erro'); }
-  };
-  input.click();
+  });
 }
 
 // Escaneamento
@@ -296,7 +290,7 @@ async function _levSalvar() {
     status: 'RASCUNHO',
     data: new Date().toISOString().slice(0, 10),
   };
-  const fotos = _levAtual.fotos.map(({ url_local, url_editada, estado, ...f }, i) => ({ ...f, ordem: i, marcacoes: '' }));
+  const fotos = _levAtual.fotos.map(({ url_local, url_editada, estado, ...f }, i) => ({ ...f, ordem: i, marcacoes: estado ? JSON.stringify(estado) : '' }));
   await enfileirar('RASCUNHO', dados, { fotos });
   _lev.bens.push({ patrimonio: dados.patrimonio, subgrupo: _levAtual.subgrupoNome });
   // Limpar estado

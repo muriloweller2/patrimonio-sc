@@ -70,25 +70,47 @@ function tirarFotoIncorporacao() {
   `);
 }
 
-function _abrirSeletorFoto(camera) {
+// Abre a câmera NATIVA (traseira) ou a galeria; devolve os arquivos escolhidos
+function escolherImagens(camera, aoEscolher) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
-  if (camera) input.capture = 'environment';
+  if (camera) input.setAttribute('capture', 'environment'); // traseira
   else input.multiple = true;
   input.style.display = 'none';
   document.body.appendChild(input);
-  input.onchange = async () => {
+  input.onchange = () => {
     const files = [...(input.files || [])];
     input.remove();
+    if (files.length) aoEscolher(files);
+  };
+  input.click();
+}
+
+// Logo depois de tirar a foto: abre o recorte. Cancelar mantém a foto inteira.
+function recortarFotoNova(f, titulo) {
+  return new Promise(ok => {
+    abrirEditorImagem(f.url_local, {
+      titulo: titulo || 'Ajuste o recorte',
+      iniciarRecorte: true,
+      onConcluir: async (canvas, estado) => { await _aplicarEdicaoFoto(f, canvas, estado); ok(); },
+      onCancelar: () => ok(),
+    }).catch(e => { mostrarToast('Erro ao abrir o editor: ' + e.message, 'erro'); ok(); });
+  });
+}
+
+function _abrirSeletorFoto(camera) {
+  escolherImagens(camera, async (files) => {
     for (const file of files) {
       try {
-        _fotosForm.push(await _novaFoto(file));
+        const f = await _novaFoto(file);
+        _fotosForm.push(f);
+        _renderFotos();
+        if (camera) { await recortarFotoNova(f, `Foto ${_fotosForm.length}`); _renderFotos(); }
       } catch (e) { mostrarToast('Erro na foto: ' + e.message, 'erro'); }
     }
     _renderFotos();
-  };
-  input.click();
+  });
 }
 
 // Reduz para 2560 px, JPEG 0,85
@@ -273,19 +295,14 @@ function obterDocsForm() { return _docsForm.map(d => _docParaFila(d)); }
 
 function anexarFotoBem(bemId) {
   _fotosForm = []; _fotosContainerId = '';
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = 'image/*'; input.capture = 'environment';
-  input.style.display = 'none';
-  document.body.appendChild(input);
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    input.remove();
-    if (!file) return;
-    const foto = await _novaFoto(file);
-    _fotosForm = [foto];
-    _modalAnexoFoto(bemId);
-  };
-  input.click();
+  escolherImagens(true, async ([file]) => {
+    try {
+      const foto = await _novaFoto(file);
+      _fotosForm = [foto];
+      await recortarFotoNova(foto, 'Nova foto do bem');
+      _modalAnexoFoto(bemId);
+    } catch (e) { mostrarToast('Erro na foto: ' + e.message, 'erro'); }
+  });
 }
 
 function _modalAnexoFoto(bemId) {
