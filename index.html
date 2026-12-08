@@ -165,12 +165,14 @@
       <section id="tela-busca" class="tela-app">
         <div class="pagina-cabecalho">
           <h2>Buscar bens</h2>
+          <button class="btn-mais-busca" onclick="abrirMenuNovoBusca()" title="Adicionar">＋</button>
         </div>
         <div class="busca-container">
           <div class="campo-busca-wrapper">
             <input type="search" id="campo-busca" class="campo-busca" placeholder="Número, descrição, setor..." autocomplete="off" oninput="buscar(this.value)">
             <button class="btn-camera-busca" onclick="abrirCameraParaBusca()" title="Escanear plaqueta">📷</button>
           </div>
+          <div class="chips-buscar-em" id="chips-buscar-em"></div>
           <div class="filtros-busca">
             <select id="filtro-status" onchange="aplicarFiltros()">
               <option value="ATIVO">Ativos</option>

@@ -202,13 +202,13 @@ function doPost(e) {
       case 'carregarTudo':       return resposta(carregarTudo(email));
 
       // ── Cadastros (envio automático) ──
-      case 'salvarSetor':        return resposta(salvarItem('Setores', data, email));
-      case 'salvarLocal':        return resposta(salvarItem('Locais', data, email));
-      case 'salvarGrupo':        return resposta(salvarItem('Grupos', data, email));
-      case 'salvarSubgrupo':     return resposta(salvarItem('Subgrupos', data, email));
-      case 'salvarEmpresa':      return resposta(salvarItem('Empresas', data, email));
-      case 'salvarTransportadora': return resposta(salvarItem('Transportadoras', data, email));
-      case 'salvarResponsavelFinanceiro': return resposta(salvarItem('ResponsaveisFinanceiro', data, email));
+      case 'salvarSetor':        return resposta(salvarCadastroItem('Setores', data, email));
+      case 'salvarLocal':        return resposta(salvarCadastroItem('Locais', data, email));
+      case 'salvarGrupo':        return resposta(salvarCadastroItem('Grupos', data, email));
+      case 'salvarSubgrupo':     return resposta(salvarCadastroItem('Subgrupos', data, email));
+      case 'salvarEmpresa':      return resposta(salvarCadastroItem('Empresas', data, email));
+      case 'salvarTransportadora': return resposta(salvarCadastroItem('Transportadoras', data, email));
+      case 'salvarResponsavelFinanceiro': return resposta(salvarCadastroItem('ResponsaveisFinanceiro', data, email));
 
       // ── Fila de pendências (envio manual) ──
       case 'enviarFila':         return resposta(processarFila(data, email));
@@ -348,6 +348,48 @@ function salvarItem(nomeAba, dados, email) {
   const linha = header.map(k => dados[k] !== undefined ? dados[k] : '');
   aba.appendRow(linha);
   return { ok: true, id: dados.id };
+}
+
+// ─── CADASTROS: cria ou atualiza, sem nomes repetidos ─────────────────────────
+
+function _normNome(t) {
+  return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function salvarCadastroItem(nomeAba, dados, email) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+    const valores = aba.getDataRange().getValues();
+    const header = valores[0];
+    const iId = header.indexOf('id'), iNome = header.indexOf('nome'), iAtivo = header.indexOf('ativo');
+    const ativo = v => !(v === false || String(v).toUpperCase() === 'FALSE');
+    const nome = String(dados.nome || '').trim().replace(/\s+/g, ' ');
+    if (!nome) return { ok: false, erro: 'Nome obrigatório' };
+    const desativando = dados.ativo === false;
+
+    if (!desativando) {
+      for (let r = 1; r < valores.length; r++) {
+        if (valores[r][iId] !== dados.id && ativo(valores[r][iAtivo]) && _normNome(valores[r][iNome]) === _normNome(nome)) {
+          return { ok: false, erro: `Já existe "${valores[r][iNome]}" com esse nome` };
+        }
+      }
+    }
+    // já existe esse id → atualiza (renomear, desativar, trocar pai)
+    for (let r = 1; r < valores.length; r++) {
+      if (valores[r][iId] === dados.id) {
+        ['nome', 'ativo', 'setor_id', 'grupo_id'].forEach(k => {
+          const c = header.indexOf(k);
+          if (c >= 0 && dados[k] !== undefined) aba.getRange(r + 1, c + 1).setValue(k === 'nome' ? nome : dados[k]);
+        });
+        return { ok: true, id: dados.id, atualizado: true };
+      }
+    }
+    return salvarItem(nomeAba, { ...dados, nome }, email);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ─── PROCESSAR FILA DE PENDÊNCIAS ─────────────────────────────────────────────

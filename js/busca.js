@@ -99,7 +99,7 @@ function ordenarPorBusca(bens, texto) {
   // Regra 3.1.1: se só zeros ou duplo zero sem mais nada, não mostrar
   if (texto === '0' || texto === '00') return [];
 
-  if (soDigitos) {
+  if (soDigitos && _buscarEm().bem) {
     const comecaComDuplo0 = texto.startsWith('00');
 
     if (comecaComDuplo0) {
@@ -132,19 +132,18 @@ function ordenarPorBusca(bens, texto) {
     ];
   }
 
-  // Busca por texto (descrição, grupo, local…) — usa nomes, não IDs
+  // Busca por texto — só nos campos marcados em "Buscar em"
   const palavras = texto.split(/\s+/);
+  const em = _buscarEm();
   return bens
     .filter(b => {
-      const grupo = _gruposCached.find(g => g.id === b.grupo_id);
-      const sub   = _subgruposCached.find(s => s.id === b.subgrupo_id);
-      const setor = _setoresCached.find(s => s.id === b.setor_id);
-      const local = _locaisCached.find(l => l.id === b.local_id);
-      const haystack = normalizar([
-        b.patrimonio, b.patrimonio_alternativo, b.descricao,
-        b.marca, b.modelo, b.numero_serie,
-        grupo?.nome, sub?.nome, setor?.nome, local?.nome,
-      ].join(' '));
+      const partes = [];
+      if (em.bem) partes.push(b.patrimonio, b.patrimonio_alternativo, b.descricao, b.marca, b.modelo, b.numero_serie);
+      if (em.grupo) partes.push(_gruposCached.find(g => g.id === b.grupo_id)?.nome);
+      if (em.subgrupo) partes.push(_subgruposCached.find(s => s.id === b.subgrupo_id)?.nome);
+      if (em.setor) partes.push(_setoresCached.find(s => s.id === b.setor_id)?.nome);
+      if (em.local) partes.push(_locaisCached.find(l => l.id === b.local_id)?.nome);
+      const haystack = normalizar(partes.join(' '));
       return palavras.every(p => haystack.includes(p));
     })
     .sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
@@ -269,4 +268,59 @@ function abrirCameraParaBusca() {
     if (campo) { campo.value = num; buscar(num); }
     fecharCamera();
   }});
+}
+
+// ── "Buscar em": escolher onde o texto é procurado ──────────────
+
+const _BUSCAR_EM = [['bem', 'Bem'], ['grupo', 'Grupo'], ['subgrupo', 'Subgrupo'], ['setor', 'Setor'], ['local', 'Local']];
+
+function _buscarEm() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem('busca_em') || 'null'); } catch {}
+  if (!v || !Object.values(v).some(Boolean)) v = { bem: true, grupo: true, subgrupo: true, setor: true, local: true };
+  return v;
+}
+
+function renderChipsBuscarEm() {
+  const el = document.getElementById('chips-buscar-em');
+  if (!el) return;
+  const em = _buscarEm();
+  const todos = _BUSCAR_EM.every(([k]) => em[k]);
+  el.innerHTML = `<span class="chips-rotulo">Buscar em:</span>` +
+    `<button class="chip-buscar ${todos ? 'ativo' : ''}" onclick="toggleBuscarEm('todos')">Tudo</button>` +
+    _BUSCAR_EM.map(([k, n]) => `<button class="chip-buscar ${em[k] && !todos ? 'ativo' : ''}" onclick="toggleBuscarEm('${k}')">${em[k] && !todos ? '✓ ' : ''}${n}</button>`).join('');
+}
+
+function toggleBuscarEm(k) {
+  let em = _buscarEm();
+  const todos = _BUSCAR_EM.every(([c]) => em[c]);
+  if (k === 'todos') em = Object.fromEntries(_BUSCAR_EM.map(([c]) => [c, true]));
+  else if (todos) em = Object.fromEntries(_BUSCAR_EM.map(([c]) => [c, c === k])); // de "Tudo" → só este
+  else em[k] = !em[k];
+  localStorage.setItem('busca_em', JSON.stringify(em));
+  renderChipsBuscarEm();
+  aplicarFiltros();
+}
+
+document.addEventListener('DOMContentLoaded', renderChipsBuscarEm);
+
+// ── Botão ＋ da busca ───────────────────────────────────────────
+
+function abrirMenuNovoBusca() {
+  const txt = (document.getElementById('campo-busca')?.value || '').trim().replace(/'/g, '');
+  const nomeIni = /^\d+$/.test(txt) ? '' : txt;
+  const novo = (tipo) => `fecharModal();setTimeout(()=>abrirNovoCadastro('${tipo}','${escHTML(nomeIni)}',()=>aplicarFiltros()),50)`;
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3>Adicionar</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="btn-primario btn-incorporar" onclick="fecharModal();iniciarIncorporacao()">📦 Novo bem (incorporação)</button>
+      <button class="btn-secundario" onclick="${novo('grupo')}">🗂️ Novo grupo</button>
+      <button class="btn-secundario" onclick="${novo('subgrupo')}">📁 Novo subgrupo</button>
+      <button class="btn-secundario" onclick="${novo('setor')}">🏥 Novo setor</button>
+      <button class="btn-secundario" onclick="${novo('local')}">📍 Novo local</button>
+    </div>
+  `);
 }

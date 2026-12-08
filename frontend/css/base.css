@@ -545,3 +545,18 @@ body {
 .editor-esp span { display: block; width: 28px; background: currentColor; border-radius: 4px; }
 .editor-esp.ativo { background: #fff; color: #000; }
 .editor-dica { text-align: center; font-size: 12px; opacity: .7; padding: 0 12px 4px; }
+
+/* ── BUSCA: "Buscar em" e botão ＋ ───────────────────── */
+.chips-buscar-em { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.chips-rotulo { font-size: 12px; opacity: .65; margin-right: 2px; }
+.chip-buscar {
+  padding: 5px 12px; border-radius: 16px; border: 1px solid var(--cor-borda);
+  background: transparent; color: inherit; font-size: 13px; cursor: pointer;
+}
+.chip-buscar.ativo { background: #0F6E56; border-color: #0F6E56; color: #fff; }
+.btn-mais-busca {
+  margin-left: auto; width: 40px; height: 40px; border-radius: 50%; border: none;
+  background: #0F6E56; color: #fff; font-size: 22px; cursor: pointer;
+}
+.lista-sugestoes:not(:empty) { max-height: 260px; overflow-y: auto; }
+.sugestao-novo-form { padding: 10px; border-radius: 8px; background: var(--cor-fundo-alt); }

@@ -130,37 +130,13 @@ function _cadNovo() {
 }
 
 async function _cadSalvarNovo() {
-  const nome = document.getElementById('cad-novo-nome')?.value.trim();
-  if (!nome) { mostrarToast('Informe o nome', 'erro'); return; }
-
-  // Verificar parecido (spec 3.2)
-  const chave = _cadChaves[_cadTab];
-  const itens = (await cacheLer(chave)) || [];
-  const normNome = normalizar(nome);
-  const parecido = itens.find(i => i.ativo !== false && normalizar(i.nome) === normNome);
-  if (parecido) {
-    if (!confirm(`Já existe "${parecido.nome}". Deseja criar outro mesmo assim?`)) {
-      fecharModal();
-      return;
-    }
-  }
-
-  const id = crypto.randomUUID();
-  const dados = { id, nome, ativo: true };
-  if (_cadTab === 'locais') dados.setor_id = document.getElementById('cad-novo-setor-id')?.value || '';
-  if (_cadTab === 'subgrupos') dados.grupo_id = document.getElementById('cad-novo-grupo-id')?.value || '';
-
-  try {
-    await salvarCadastro(_cadTipos[_cadTab], dados);
-    // Atualizar cache local imediatamente
-    itens.push(dados);
-    await cacheSalvar(chave, itens);
-    fecharModal();
-    mostrarToast(`"${nome}" criado`, 'ok');
-    _renderCadTab();
-  } catch (e) {
-    mostrarToast('Erro: ' + e.message, 'erro');
-  }
+  const tipo = _cadTipos[_cadTab];
+  const nome = document.getElementById('cad-novo-nome')?.value;
+  const pai = document.getElementById('cad-novo-setor-id')?.value || document.getElementById('cad-novo-grupo-id')?.value || '';
+  const item = await salvarNovoCadastro(tipo, nome, pai);
+  if (!item || item._existente) return;
+  fecharModal();
+  _renderCadTab();
 }
 
 function _cadRenomear(id, nomeAtual) {
@@ -189,9 +165,12 @@ async function _cadSalvarRenome(id) {
   const itens = (await cacheLer(chave)) || [];
   const item = itens.find(i => i.id === id);
   if (!item) { mostrarToast('Item não encontrado', 'erro'); return; }
+  const dup = await cadastroDuplicado(_cadTipos[_cadTab], nome, id);
+  if (dup) { mostrarToast(`Já existe "${dup.nome}"`, 'erro'); return; }
+  try { await salvarCadastro(_cadTipos[_cadTab], { ...item, nome }); }
+  catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
   item.nome = nome;
   await cacheSalvar(chave, itens);
-  try { await salvarCadastro(_cadTipos[_cadTab], item); } catch {}
   fecharModal();
   mostrarToast(`Renomeado para "${nome}"`, 'ok');
   _renderCadTab();
@@ -203,53 +182,147 @@ async function _cadDesativar(id, nome) {
   const itens = (await cacheLer(chave)) || [];
   const item = itens.find(i => i.id === id);
   if (!item) return;
+  try { await salvarCadastro(_cadTipos[_cadTab], { ...item, ativo: false }); }
+  catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
   item.ativo = false;
   await cacheSalvar(chave, itens);
   mostrarToast(`"${nome}" desativado`, 'ok');
   _renderCadTab();
 }
 
-// ── Helper global: busca genérica de cadastros ──────────────────
+// ── Helpers globais de cadastros ────────────────────────────────
+
+const _CAD_CHAVE = {
+  grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais',
+  empresa: 'empresas', transportadora: 'transportadoras', responsavelFinanceiro: 'responsaveisFinanceiro',
+};
+const _CAD_ROTULO = { grupo: 'grupo', subgrupo: 'subgrupo', setor: 'setor', local: 'local', empresa: 'empresa', transportadora: 'transportadora', responsavelFinanceiro: 'responsável' };
+// cadastro "pai": subgrupo pertence a um grupo, local pertence a um setor
+const _CAD_PAI = { subgrupo: { tipo: 'grupo', campo: 'grupo_id' }, local: { tipo: 'setor', campo: 'setor_id' } };
+
+// Já existe item ativo com o mesmo nome (ignora maiúsculas e acentos)?
+async function cadastroDuplicado(tipo, nome, ignorarId) {
+  const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
+  const n = normalizar(nome).replace(/\s+/g, ' ').trim();
+  return itens.find(i => i.ativo !== false && i.ativo !== 'FALSE' && i.id !== ignorarId &&
+    normalizar(i.nome).replace(/\s+/g, ' ').trim() === n) || null;
+}
+
+// Cria um cadastro (bloqueia nome repetido). Devolve o item criado, o existente ou null.
+async function salvarNovoCadastro(tipo, nome, paiId) {
+  nome = String(nome || '').trim().replace(/\s+/g, ' ');
+  if (!nome) { mostrarToast('Informe o nome', 'erro'); return null; }
+  const dup = await cadastroDuplicado(tipo, nome);
+  if (dup) { mostrarToast(`Já existe ${_CAD_ROTULO[tipo]} "${dup.nome}"`, 'erro'); return { ...dup, _existente: true }; }
+  const dados = { id: crypto.randomUUID(), nome, ativo: true };
+  if (_CAD_PAI[tipo] && paiId) dados[_CAD_PAI[tipo].campo] = paiId;
+  try {
+    await salvarCadastro(tipo, dados);
+  } catch (e) {
+    mostrarToast('Erro ao salvar: ' + e.message, 'erro');
+    return null;
+  }
+  const chave = _CAD_CHAVE[tipo];
+  const itens = (await cacheLer(chave)) || [];
+  itens.push(dados);
+  await cacheSalvar(chave, itens);
+  if (typeof carregarCacheBusca === 'function') carregarCacheBusca();
+  mostrarToast(`${_CAD_ROTULO[tipo][0].toUpperCase() + _CAD_ROTULO[tipo].slice(1)} "${nome}" criado ✓`, 'ok');
+  return dados;
+}
+
+// Modal de novo cadastro (usado pela busca e pela tela de cadastros)
+async function abrirNovoCadastro(tipo, nomeInicial = '', onCriado) {
+  const pai = _CAD_PAI[tipo];
+  let opcoesPai = '';
+  if (pai) {
+    const itens = ((await cacheLer(_CAD_CHAVE[pai.tipo])) || []).filter(i => i.ativo !== false)
+      .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+    opcoesPai = `<div class="campo-grupo">
+      <label class="campo-label">${pai.tipo === 'grupo' ? 'Grupo' : 'Setor'} (opcional)</label>
+      <select id="novo-cad-pai" class="campo-input"><option value="">—</option>
+        ${itens.map(i => `<option value="${i.id}">${escHTML(i.nome)}</option>`).join('')}
+      </select></div>`;
+  }
+  window._novoCadCb = onCriado;
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3>Novo ${_CAD_ROTULO[tipo]}</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <div class="campo-grupo">
+      <label class="campo-label">Nome *</label>
+      <input id="novo-cad-nome" type="text" class="campo-input" value="${escHTML(nomeInicial)}"
+        oninput="_novoCadAviso('${tipo}')" onkeydown="if(event.key==='Enter')_novoCadSalvar('${tipo}')">
+      <div id="novo-cad-aviso" style="font-size:12px;color:#d9483b;margin-top:4px"></div>
+    </div>
+    ${opcoesPai}
+    <div style="display:flex;gap:8px">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_novoCadSalvar('${tipo}')">Salvar</button>
+    </div>
+  `);
+  setTimeout(() => { document.getElementById('novo-cad-nome')?.focus(); _novoCadAviso(tipo); }, 80);
+}
+
+async function _novoCadAviso(tipo) {
+  const nome = document.getElementById('novo-cad-nome')?.value || '';
+  const el = document.getElementById('novo-cad-aviso');
+  if (!el) return;
+  const dup = nome.trim() ? await cadastroDuplicado(tipo, nome) : null;
+  el.textContent = dup ? `⚠️ Já existe "${dup.nome}" — não é possível repetir o nome` : '';
+}
+
+async function _novoCadSalvar(tipo) {
+  const nome = document.getElementById('novo-cad-nome')?.value;
+  const pai = document.getElementById('novo-cad-pai')?.value || '';
+  const item = await salvarNovoCadastro(tipo, nome, pai);
+  if (!item || item._existente) return;
+  fecharModal();
+  window._novoCadCb?.(item);
+}
+
+// ── Busca genérica nos campos (setor, local, grupo, subgrupo...) ─
+// Ao tocar no campo: mostra a lista toda + "＋ Novo". Ao digitar: filtra.
 
 const _buscaCallbacks = {};
 const _buscaItens = {};
+const _buscaTipos = {};
 
 async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
   const lista = document.getElementById(listaId);
   if (!lista) return;
   _buscaCallbacks[listaId] = onSelect;
-  if (!texto.trim()) { lista.innerHTML = ''; return; }
+  _buscaTipos[listaId] = tipo;
 
-  const chaves = {
-    grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais',
-    empresa: 'empresas', transportadora: 'transportadoras',
-  };
-  const itens = (await cacheLer(chaves[tipo])) || [];
+  const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
   const grupos = tipo === 'subgrupo' ? (await cacheLer('grupos')) || [] : [];
   const setores = tipo === 'local' ? (await cacheLer('setores')) || [] : [];
-  const norm = normalizar(texto);
-  const encontrados = itens.filter(i => i.ativo !== false && normalizar(i.nome).includes(norm)).slice(0, 12);
+  const norm = normalizar(texto.trim());
+  const encontrados = itens
+    .filter(i => i.ativo !== false && (!norm || normalizar(i.nome).includes(norm)))
+    .sort((a, b) => {
+      // começa com o texto primeiro, depois alfabético
+      const ia = normalizar(a.nome).startsWith(norm) ? 0 : 1, ib = normalizar(b.nome).startsWith(norm) ? 0 : 1;
+      return ia - ib || normalizar(a.nome).localeCompare(normalizar(b.nome));
+    })
+    .slice(0, norm ? 30 : 100);
 
   _buscaItens[listaId] = encontrados.map(i => {
-    if (tipo === 'subgrupo' && i.grupo_id) {
-      const g = grupos.find(g => g.id === i.grupo_id);
-      return { ...i, _grupoNome: g?.nome || '' };
-    }
-    if (tipo === 'local' && i.setor_id) {
-      const s = setores.find(s => s.id === i.setor_id);
-      return { ...i, _setorNome: s?.nome || '' };
-    }
+    if (tipo === 'subgrupo' && i.grupo_id) return { ...i, _grupoNome: grupos.find(g => g.id === i.grupo_id)?.nome || '' };
+    if (tipo === 'local' && i.setor_id) return { ...i, _setorNome: setores.find(s => s.id === i.setor_id)?.nome || '' };
     return i;
   });
+  const exato = texto.trim() && encontrados.some(i => normalizar(i.nome).trim() === norm);
+  const rot = _CAD_ROTULO[tipo] || tipo;
+  const botaoNovo = `<div class="sugestao-item sugestao-novo" onclick="_buscaNovoInline('${listaId}')">＋ ${texto.trim() && !exato ? `Adicionar "${escHTML(texto.trim())}" como novo ${rot}` : `Novo ${rot}`}</div>`;
 
-  lista.innerHTML = _buscaItens[listaId].map((item, idx) => {
+  lista.innerHTML = botaoNovo + _buscaItens[listaId].map((item, idx) => {
     let extra = '';
-    if (tipo === 'subgrupo' && item._grupoNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._grupoNome)}</span>`;
-    if (tipo === 'local' && item._setorNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._setorNome)}</span>`;
+    if (item._grupoNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._grupoNome)}</span>`;
+    if (item._setorNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._setorNome)}</span>`;
     return `<div class="sugestao-item" onclick="_buscaCbIdx('${listaId}',${idx})">${escHTML(item.nome)}${extra}</div>`;
-  }).join('') + (encontrados.length === 0
-    ? `<div class="sugestao-item sugestao-novo" onclick="criarCadastroGenerico('${tipo}','${escHTML(texto).replace(/'/g,"&#39;")}','${listaId}')">+ Adicionar "${escHTML(texto)}" como novo ${tipo}</div>`
-    : '');
+  }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhum ${rot} encontrado</div>` : '');
 }
 
 function _buscaCbIdx(listaId, idx) {
@@ -260,22 +333,80 @@ function _buscaCbIdx(listaId, idx) {
   if (cb && item) cb(item.id, item.nome, item);
 }
 
-async function criarCadastroGenerico(tipo, nome, listaId) {
-  const id = crypto.randomUUID();
-  const dados = { id, nome, ativo: true };
-  const chaves = {
-    grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais',
-    empresa: 'empresas', transportadora: 'transportadoras',
-  };
-  const chave = chaves[tipo];
-  if (!chave) return;
-  const itens = (await cacheLer(chave)) || [];
-  itens.push(dados);
-  await cacheSalvar(chave, itens);
-  try { await salvarCadastro(tipo, dados); } catch {}
-  const cb = _buscaCallbacks[listaId];
+// Formulário de novo cadastro DENTRO da lista (funciona até dentro de outro modal)
+async function _buscaNovoInline(listaId) {
+  const lista = document.getElementById(listaId);
+  const tipo = _buscaTipos[listaId];
+  if (!lista || !tipo) return;
+  const campo = lista.parentElement?.querySelector('input[type="text"],input:not([type])');
+  const texto = campo?.value.trim() || '';
+  const pai = _CAD_PAI[tipo];
+  let selPai = '';
+  if (pai) {
+    const itens = ((await cacheLer(_CAD_CHAVE[pai.tipo])) || []).filter(i => i.ativo !== false)
+      .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+    selPai = `<select id="${listaId}-novo-pai" class="campo-input" style="margin-top:6px">
+      <option value="">${pai.tipo === 'grupo' ? 'Grupo' : 'Setor'} (opcional)</option>
+      ${itens.map(i => `<option value="${i.id}">${escHTML(i.nome)}</option>`).join('')}</select>`;
+  }
+  lista.innerHTML = `<div class="sugestao-novo-form" onclick="event.stopPropagation()">
+    <div style="font-weight:600;margin-bottom:6px">Novo ${_CAD_ROTULO[tipo]}</div>
+    <input id="${listaId}-novo-nome" type="text" class="campo-input" value="${escHTML(texto)}" placeholder="Nome"
+      oninput="_buscaNovoAviso('${listaId}')" onkeydown="if(event.key==='Enter')_buscaNovoSalvar('${listaId}')">
+    <div id="${listaId}-novo-aviso" style="font-size:12px;color:#d9483b;margin-top:4px"></div>
+    ${selPai}
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn-secundario" style="flex:1" onclick="document.getElementById('${listaId}').innerHTML=''">Cancelar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_buscaNovoSalvar('${listaId}')">Salvar</button>
+    </div></div>`;
+  setTimeout(() => { document.getElementById(`${listaId}-novo-nome`)?.focus(); _buscaNovoAviso(listaId); }, 50);
+}
+
+async function _buscaNovoAviso(listaId) {
+  const nome = document.getElementById(`${listaId}-novo-nome`)?.value || '';
+  const el = document.getElementById(`${listaId}-novo-aviso`);
+  const dup = nome.trim() ? await cadastroDuplicado(_buscaTipos[listaId], nome) : null;
+  if (el) el.innerHTML = dup ? `⚠️ Já existe "${escHTML(dup.nome)}" — <a href="#" onclick="event.preventDefault();_buscaUsarExistente('${listaId}','${dup.id}')">usar este</a>` : '';
+}
+
+async function _buscaUsarExistente(listaId, id) {
+  const item = ((await cacheLer(_CAD_CHAVE[_buscaTipos[listaId]])) || []).find(i => i.id === id);
   const lista = document.getElementById(listaId);
   if (lista) lista.innerHTML = '';
-  if (cb) cb(id, nome, dados);
-  mostrarToast(`"${nome}" criado`, 'ok');
+  if (item) _buscaCallbacks[listaId]?.(item.id, item.nome, item);
 }
+
+async function _buscaNovoSalvar(listaId) {
+  const tipo = _buscaTipos[listaId];
+  const nome = document.getElementById(`${listaId}-novo-nome`)?.value;
+  const pai = document.getElementById(`${listaId}-novo-pai`)?.value || '';
+  const item = await salvarNovoCadastro(tipo, nome, pai);
+  if (!item || item._existente) { _buscaNovoAviso(listaId); return; }
+  const lista = document.getElementById(listaId);
+  if (lista) lista.innerHTML = '';
+  _buscaCallbacks[listaId]?.(item.id, item.nome, item);
+}
+
+// compatibilidade
+async function criarCadastroGenerico(tipo, nome, listaId) {
+  const item = await salvarNovoCadastro(tipo, nome);
+  if (!item) return;
+  const lista = document.getElementById(listaId);
+  if (lista) lista.innerHTML = '';
+  _buscaCallbacks[listaId]?.(item.id, item.nome, item);
+}
+
+// Ao tocar num campo de busca de cadastro, já mostra a lista; tocar fora fecha.
+document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (t.tagName === 'INPUT' && /buscaCadastro/.test(t.getAttribute('oninput') || '')) {
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+document.addEventListener('pointerdown', e => {
+  document.querySelectorAll('.lista-sugestoes').forEach(l => {
+    if (!l.innerHTML) return;
+    const grupo = l.closest('.campo-grupo') || l.parentElement;
+    if (grupo && !grupo.contains(e.target)) l.innerHTML = '';
+  });
+});

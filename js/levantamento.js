@@ -167,14 +167,7 @@ function _levAtualizarSalvarBtn() {
 function _levEscanear() {
   abrirCamera({
     modo: 'levantamento',
-    onLeitura: async (num) => {
-      const bens = (await cacheLer('bens')) || [];
-      const existe = bens.find(b => b.patrimonio === num || b.patrimonio_alternativo === num);
-      if (existe) mostrarToast(`${num} — ${existe.descricao || 'já cadastrado'}`, 'info');
-      _levAtual.patrimonio = num;
-      _levAtualizarBemAtual();
-      _levAtualizarSalvarBtn();
-    },
+    onLeitura: (num) => _levDefinirNumero(num),
   });
 }
 
@@ -198,9 +191,37 @@ function _levManualOk() {
   const v = document.getElementById('lev-num-man')?.value;
   if (!v || !/^\d{6}$/.test(v)) { mostrarToast('Digite 6 dígitos', 'erro'); return; }
   fecharModal();
-  _levAtual.patrimonio = v;
+  _levDefinirNumero(v);
+}
+
+// Só aceita o número se ainda não foi escaneado (bem cadastrado, rascunho ou pendência)
+async function _levDefinirNumero(num) {
+  const rep = await procurarPatrimonioRepetido(num);
+  if (rep) { _levAvisoRepetido(num, rep); return; }
+  _levAtual.patrimonio = num;
   _levAtualizarBemAtual();
   _levAtualizarSalvarBtn();
+}
+
+function _levAvisoRepetido(num, rep) {
+  if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  const quando = rep.quando ? new Date(rep.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  const ver = rep.onde === 'bem' ? `abrirBem('${rep.bem.id}')`
+    : rep.onde === 'fila' && rep.item.action === 'RASCUNHO' ? `_abrirRascunho('${rep.item.id}')` : `navegar('pendencias')`;
+  abrirModal(`
+    <div style="text-align:center">
+      <div style="font-size:40px">⚠️</div>
+      <h3 style="margin:6px 0">${escHTML(num)} já foi escaneado</h3>
+      <p style="opacity:.8;margin-bottom:4px">${escHTML(rep.texto)}</p>
+      ${rep.descricao ? `<p style="font-weight:600">${escHTML(rep.descricao)}</p>` : ''}
+      ${rep.local ? `<p style="font-size:13px;opacity:.7">📍 ${escHTML(rep.local)}</p>` : ''}
+      ${quando ? `<p style="font-size:12px;opacity:.6">${quando}</p>` : ''}
+    </div>
+    <div style="display:flex;gap:8px;margin-top:16px">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal();${ver}">Ver</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="fecharModal();_levEscanear()">📷 Escanear outro</button>
+    </div>
+  `);
 }
 
 // Classificação de subgrupo
@@ -303,7 +324,7 @@ async function _htmlRascunhos() {
   const locais = (await cacheLer('locais')) || [];
   const grupos = {};
   rascunhos.forEach(r => {
-    const lid = r.dados?.local_id || '';
+    const lid = r.data?.local_id || '';
     if (!grupos[lid]) grupos[lid] = [];
     grupos[lid].push(r);
   });
@@ -318,8 +339,8 @@ async function _htmlRascunhos() {
           <div style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;border:1px solid var(--cor-borda);margin-bottom:8px;cursor:pointer"
             onclick="_abrirRascunho('${r.id}')">
             <div style="flex:1">
-              <div style="font-weight:600">${escHTML(r.dados?.patrimonio || '—')}</div>
-              <div style="font-size:13px;opacity:.6">${escHTML(r.dados?.descricao || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</div>
+              <div style="font-weight:600">${escHTML(r.data?.patrimonio || '—')}</div>
+              <div style="font-size:13px;opacity:.6">${escHTML(r.data?.descricao || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</div>
             </div>
             <span style="font-size:13px;opacity:.5">→</span>
           </div>
@@ -342,5 +363,32 @@ async function _abrirRascunho(filaId) {
   if (!item) { mostrarToast('Rascunho não encontrado', 'erro'); return; }
   // Para finalizar o rascunho, abre a incorporação com dados preenchidos
   navegar('incorporacao');
-  await iniciarIncorporacao(item.dados, filaId);
+  await iniciarIncorporacao(item.data, filaId);
+}
+
+// Procura um número em: bens cadastrados (inclui rascunhos já enviados) e fila do aparelho
+async function procurarPatrimonioRepetido(num, ignorarFilaId) {
+  num = String(num);
+  const locais = (await cacheLer('locais')) || [], setores = (await cacheLer('setores')) || [];
+  const nomeLocal = (lid) => {
+    const l = locais.find(x => x.id === lid); if (!l) return '';
+    const st = setores.find(x => x.id === l.setor_id);
+    return st ? `${st.nome} · ${l.nome}` : l.nome;
+  };
+  const fila = (await filaListar()) || [];
+  const item = fila.find(i => i.id !== ignorarFilaId && ['RASCUNHO', 'INCORPORACAO'].includes(i.action) &&
+    (String(i.data?.patrimonio) === num || String(i.data?.patrimonio_alternativo) === num));
+  if (item) return {
+    onde: 'fila', item, quando: item.quando,
+    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (ainda não enviado)' : 'Incorporação aguardando envio',
+    descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
+  };
+  const bens = (await cacheLer('bens')) || [];
+  const bem = bens.find(b => b.status !== 'BAIXADO' && (String(b.patrimonio) === num || String(b.patrimonio_alternativo) === num));
+  if (bem) return {
+    onde: 'bem', bem, quando: bem.criado_em,
+    texto: bem.status === 'RASCUNHO' ? 'Já está salvo como rascunho' : `Já cadastrado (${bem.status || 'ATIVO'})`,
+    descricao: bem.descricao || '', local: nomeLocal(bem.local_id),
+  };
+  return null;
 }

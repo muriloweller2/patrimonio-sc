@@ -439,22 +439,20 @@ function validarPatrimonioInput(input) {
   input.value = input.value.replace(/\D/g, '').slice(0, 6);
 }
 
-async function buscaCadastro(tipo, texto, listaId) {
-  const lista = document.getElementById(listaId);
-  if (!lista) return;
-  if (!texto.trim()) { lista.innerHTML = ''; return; }
-
-  const chaves = { grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais' };
-  const itens = (await cacheLer(chaves[tipo])) || [];
-  const norm = normalizar(texto);
-  const encontrados = itens.filter(i => i.ativo !== false && normalizar(i.nome).includes(norm));
-
-  lista.innerHTML = encontrados.slice(0, 10).map(i =>
-    `<div class="sugestao-item" onclick="selecionarCadastro('${tipo}', '${i.id}', '${escHTML(i.nome)}')">${escHTML(i.nome)}</div>`
-  ).join('') +
-  `<div class="sugestao-item sugestao-novo" onclick="criarCadastro('${tipo}', '${escHTML(texto)}')">
-    + Adicionar "${escHTML(texto)}" como novo ${tipo}
-  </div>`;
+// Campos da incorporação usam a busca genérica (lista ao tocar + botão ＋ Novo)
+function buscaCadastro(tipo, texto, listaId) {
+  return buscaCadastroGenerico(tipo, texto, listaId, (id, nome, item) => {
+    selecionarCadastro(tipo, id, nome);
+    // escolheu subgrupo/local com pai → preenche grupo/setor se vazio
+    if (tipo === 'subgrupo' && item?.grupo_id && !document.getElementById('inc-grupo-id')?.value) {
+      const g = (_gruposCached || []).find(x => x.id === item.grupo_id);
+      if (g) selecionarCadastro('grupo', g.id, g.nome);
+    }
+    if (tipo === 'local' && item?.setor_id && !document.getElementById('inc-setor-id')?.value) {
+      const st = (_setoresCached || []).find(x => x.id === item.setor_id);
+      if (st) selecionarCadastro('setor', st.id, st.nome);
+    }
+  });
 }
 
 function selecionarCadastro(tipo, id, nome) {
@@ -471,20 +469,8 @@ function selecionarCadastro(tipo, id, nome) {
 }
 
 async function criarCadastro(tipo, nome) {
-  const id = crypto.randomUUID();
-  const dados = { id, nome, ativo: true };
-  try {
-    await salvarCadastro(tipo, dados);
-    // Atualizar cache local
-    const chaves = { grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais' };
-    const itens = (await cacheLer(chaves[tipo])) || [];
-    itens.push(dados);
-    await cacheSalvar(chaves[tipo], itens);
-    selecionarCadastro(tipo, id, nome);
-    mostrarToast(`"${nome}" criado`, 'ok');
-  } catch (e) {
-    mostrarToast('Erro ao criar: ' + e.message, 'erro');
-  }
+  const item = await salvarNovoCadastro(tipo, nome);
+  if (item) selecionarCadastro(tipo, item.id, item.nome);
 }
 
 // abrirCameraIncorporacao, abrirCamera, fecharCamera → camera.js
