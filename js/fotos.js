@@ -70,8 +70,12 @@ function tirarFotoIncorporacao() {
   `);
 }
 
-// Abre a câmera NATIVA (traseira) ou a galeria; devolve os arquivos escolhidos
+// Câmera: a do app (traseira, a mesma do leitor de plaquetas). Senão, galeria.
 function escolherImagens(camera, aoEscolher) {
+  if (camera && navigator.mediaDevices?.getUserMedia) {
+    abrirCamera({ modo: 'foto', onFoto: f => aoEscolher([f]), onFalha: () => escolherImagens(false, aoEscolher) });
+    return;
+  }
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';

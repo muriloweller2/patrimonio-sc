@@ -14,18 +14,24 @@ const _cam = {
 async function abrirCamera(opcoes = {}) {
   if (_cam.ativa) { fecharCamera(); return; }
   _cam.ativa = true; _cam.opcoes = opcoes;
+  const foto = opcoes.modo === 'foto';
+  // zoom guardado à parte: plaqueta começa em 2×, foto do bem em 1×
+  if (foto) { _cam.zoomLeitura = _cam.zoom; _cam.zoom = 1; }
+  else if (_cam.zoomLeitura) { _cam.zoom = _cam.zoomLeitura; _cam.zoomLeitura = 0; }
   _cam.leituras = {}; _cam.confirmandoOCR = false; _cam.numOCR = null; _cam.congelada = false;
   _cam.ultimaOCR = Date.now(); _cam.lanterna = false;
-  if (window._carregarTesseract) window._carregarTesseract();
+  if (!foto && window._carregarTesseract) window._carregarTesseract();
 
   _criarUICamera();
+  if (foto) _camModoFoto();
   try {
     await _camIniciarStream(_cam.deviceId);
-    _camLoop();
+    if (!foto) _camLoop();
   } catch {
     fecharCamera();
     mostrarToast('Câmera indisponível', 'info');
-    setTimeout(() => _camAbrirDigitar(), 300);
+    if (foto) opcoes.onFalha?.();
+    else setTimeout(() => _camAbrirDigitar(), 300);
   }
 }
 
@@ -694,4 +700,37 @@ function abrirCameraIncorporacao(campo) {
       }
     },
   });
+}
+
+
+// ── Modo foto do bem: mesma câmera traseira, sem leitura de número ──
+
+function _camModoFoto() {
+  _camSetTxt('Foto do bem');
+  document.getElementById('cam-moldura')?.style.setProperty('display', 'none');
+  document.getElementById('cam-btn-digitar')?.remove();
+  const bt = document.querySelector('#cam-controles .camera-btn-foto');
+  if (bt) { bt.setAttribute('onclick', '_camTirarFotoBem()'); bt.title = 'Tirar foto'; }
+}
+
+async function _camTirarFotoBem() {
+  if (_cam.congelada) return;
+  _cam.congelada = true;
+  _camSetTxt('📷 Capturando...');
+  const foto = await _camCapturarMaxima();
+  let blob = null;
+  if (foto) {
+    if (foto.url.startsWith('blob:')) blob = await fetch(foto.url).then(r => r.blob()).catch(() => null);
+    if (!blob) {
+      const c = document.createElement('canvas');
+      c.width = foto.w; c.height = foto.h;
+      c.getContext('2d').drawImage(foto.fonte, 0, 0);
+      blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92));
+    }
+    if (foto.url.startsWith('blob:')) URL.revokeObjectURL(foto.url);
+  }
+  const cb = _cam.opcoes.onFoto;
+  fecharCamera();
+  if (!blob) { mostrarToast('Não foi possível capturar', 'erro'); return; }
+  cb?.(new File([blob], `foto_${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' }));
 }

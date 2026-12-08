@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-07a
+// Versão: 2026-12-08a
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -383,6 +383,7 @@ function salvarCadastroItem(nomeAba, dados, email) {
           const c = header.indexOf(k);
           if (c >= 0 && dados[k] !== undefined) aba.getRange(r + 1, c + 1).setValue(k === 'nome' ? nome : dados[k]);
         });
+        if (['Setores', 'Locais', 'Grupos', 'Subgrupos'].includes(nomeAba)) _atualizarVisaoSeguro();
         return { ok: true, id: dados.id, atualizado: true };
       }
     }
@@ -395,7 +396,7 @@ function salvarCadastroItem(nomeAba, dados, email) {
 // ─── PROCESSAR FILA DE PENDÊNCIAS ─────────────────────────────────────────────
 
 function processarFila(itens, email) {
-  const resultados = [];
+  const resultados = [], mexidos = [];
   for (const item of itens) {
     try {
       let res;
@@ -413,10 +414,12 @@ function processarFila(itens, email) {
           res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
       }
       resultados.push({ id: item.id, ...res });
+      if (res && res.ok) mexidos.push(item.data && (item.data.bem_id || item.data.id), res.id);
     } catch (err) {
       resultados.push({ id: item.id, ok: false, erro: err.message });
     }
   }
+  _atualizarVisaoSeguro(mexidos);
   return { ok: true, resultados };
 }
 
@@ -857,6 +860,7 @@ function uploadArquivo(dados, email) {
       if (!atual) return { ok: false, erro: 'Foto não encontrada' };
       if (atual.link_editada) moverParaLixeira(atual.link_editada);
       atualizarLinhaPorId('Fotos', dados.foto_id, { link_editada: linkEditada, marcacoes: dados.marcacoes || '' });
+      _atualizarVisaoSeguro([atual.bem_id]);
       return { ok: true, link: linkEditada };
     }
 
@@ -868,6 +872,7 @@ function uploadArquivo(dados, email) {
         legenda: dados.legenda || '', ordem: dados.ordem || 0,
         marcacoes: dados.marcacoes || '',
       }, email);
+      _atualizarVisaoSeguro([bem_id]);
     }
     return { ok: true, link, arquivo_id: arquivo.getId() };
   }
@@ -888,6 +893,7 @@ function uploadArquivo(dados, email) {
     }, email);
     // nova versão de um documento: a antiga fica guardada, marcada como substituída
     if (dados.substitui && novo.id) atualizarLinhaPorId('Documentos', dados.substitui, { substituido_por: novo.id });
+    _atualizarVisaoSeguro([bem_id]);
   }
   return { ok: true, link, arquivo_id: arquivo.getId() };
 }
@@ -1116,6 +1122,265 @@ function analisarImportacao() {
   }
 }
 
+// ─── VISÃO LEGÍVEL DA PLANILHA ────────────────────────────────────────────────
+// Os *_id continuam sendo a ligação real (renomear não quebra nada), mas ficam
+// ocultos. Ao lado aparecem os nomes e os links FOTO / DOCUMENTO.
+
+const VISAO = {
+  Bens: { apos: 'descricao', cols: ['FOTOS', 'DOCUMENTOS'], apos2: 'local_id', cols2: ['SETOR', 'LOCAL', 'GRUPO', 'SUBGRUPO'],
+          ocultar: ['id', 'grupo_id', 'subgrupo_id', 'setor_id', 'local_id', 'pasta_drive'] },
+  Locais: { apos: 'setor_id', cols: ['SETOR'], ocultar: ['id', 'setor_id'] },
+  Subgrupos: { apos: 'grupo_id', cols: ['GRUPO'], ocultar: ['id', 'grupo_id'] },
+};
+
+function _abaSS(nome) { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nome); }
+
+function _lerObjs(nome) {
+  const aba = _abaSS(nome);
+  if (!aba || aba.getLastRow() <= 1) return [];
+  const [h, ...rows] = aba.getDataRange().getValues();
+  return rows.map(r => { const o = {}; h.forEach((k, i) => o[k] = r[i]); return o; });
+}
+
+function _mapaNomes(nome) {
+  const m = {}; _lerObjs(nome).forEach(o => m[o.id] = o.nome); return m;
+}
+
+// Insere as colunas de visão (se faltarem) logo depois da coluna indicada
+function _garantirColunasVisao(aba, apos, cols) {
+  let header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const faltam = cols.filter(c => !header.includes(c));
+  if (!faltam.length) return;
+  const pos = header.indexOf(apos) + 1 || header.length;
+  aba.insertColumnsAfter(pos, faltam.length);
+  aba.getRange(1, pos + 1, 1, faltam.length).setValues([faltam])
+    .setFontWeight('bold').setBackground('#e8f0fe');
+}
+
+function _ocultarColunas(aba, nomes) {
+  const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  nomes.forEach(n => { const c = header.indexOf(n); if (c >= 0) aba.hideColumns(c + 1); });
+}
+
+// Texto com vários links numa célula: "FOTO 1 · FOTO 2"
+function _richLinks(rotulo, links) {
+  if (!links.length) return SpreadsheetApp.newRichTextValue().setText('').build();
+  const partes = links.map((l, i) => links.length > 1 ? `${rotulo} ${i + 1}` : rotulo);
+  const texto = partes.join('  ·  ');
+  const b = SpreadsheetApp.newRichTextValue().setText(texto);
+  let p = 0;
+  partes.forEach((t, i) => { b.setLinkUrl(p, p + t.length, links[i]); p += t.length + 5; });
+  return b.build();
+}
+
+// bemIds: atualiza só essas linhas (sem: todas)
+function atualizarVisaoPlanilha(bemIds) {
+  const filtro = bemIds ? new Set(bemIds.filter(Boolean)) : null;
+  if (filtro && !filtro.size) return;
+
+  // Bens
+  const abaBens = _abaSS('Bens');
+  _garantirColunasVisao(abaBens, VISAO.Bens.apos, VISAO.Bens.cols);
+  _garantirColunasVisao(abaBens, VISAO.Bens.apos2, VISAO.Bens.cols2);
+  if (!filtro) _ocultarColunas(abaBens, VISAO.Bens.ocultar);
+
+  if (abaBens.getLastRow() > 1) {
+    const setores = _mapaNomes('Setores'), locais = _mapaNomes('Locais');
+    const grupos = _mapaNomes('Grupos'), subgrupos = _mapaNomes('Subgrupos');
+    const fotos = {}, docs = {};
+    _lerObjs('Fotos').sort((a, b) => (a.ordem || 0) - (b.ordem || 0)).forEach(f => {
+      const l = f.link_editada || f.link_original;
+      if (l) (fotos[f.bem_id] = fotos[f.bem_id] || []).push(l);
+    });
+    _lerObjs('Documentos').forEach(d => {
+      if (d.link && !d.substituido_por) (docs[d.bem_id] = docs[d.bem_id] || []).push(d.link);
+    });
+
+    const valores = abaBens.getDataRange().getValues();
+    const h = valores[0];
+    const c = n => h.indexOf(n);
+    const n = valores.length - 1;
+    const nomes = [], ricosF = [], ricosD = [];
+    for (let r = 1; r <= n; r++) {
+      const b = valores[r];
+      nomes.push([setores[b[c('setor_id')]] || '', locais[b[c('local_id')]] || '',
+                  grupos[b[c('grupo_id')]] || '', subgrupos[b[c('subgrupo_id')]] || '']);
+      ricosF.push([_richLinks('FOTO', fotos[b[c('id')]] || [])]);
+      ricosD.push([_richLinks('DOCUMENTO', docs[b[c('id')]] || [])]);
+    }
+    const escrever = (r0, qtd) => {
+      abaBens.getRange(r0 + 2, c('SETOR') + 1, qtd, 4).setValues(nomes.slice(r0, r0 + qtd));
+      abaBens.getRange(r0 + 2, c('FOTOS') + 1, qtd, 1).setRichTextValues(ricosF.slice(r0, r0 + qtd));
+      abaBens.getRange(r0 + 2, c('DOCUMENTOS') + 1, qtd, 1).setRichTextValues(ricosD.slice(r0, r0 + qtd));
+    };
+    if (!filtro) escrever(0, n);
+    else for (let r = 1; r <= n; r++) if (filtro.has(valores[r][c('id')])) escrever(r - 1, 1);
+  }
+  if (filtro) return;
+
+  // Locais e Subgrupos: nome do pai
+  [['Locais', 'setor_id', 'Setores'], ['Subgrupos', 'grupo_id', 'Grupos']].forEach(([nome, chave, pai]) => {
+    const aba = _abaSS(nome), v = VISAO[nome];
+    if (!aba) return;
+    _garantirColunasVisao(aba, v.apos, v.cols);
+    _ocultarColunas(aba, v.ocultar);
+    if (aba.getLastRow() <= 1) return;
+    const nomesPai = _mapaNomes(pai);
+    const vals = aba.getDataRange().getValues();
+    const h = vals[0];
+    aba.getRange(2, h.indexOf(v.cols[0]) + 1, vals.length - 1, 1)
+      .setValues(vals.slice(1).map(r => [nomesPai[r[h.indexOf(chave)]] || '']));
+  });
+}
+
+function _atualizarVisaoSeguro(bemIds) {
+  try { atualizarVisaoPlanilha(bemIds); } catch (e) { Logger.log('Visão: ' + e.message); }
+}
+
+function menuAtualizarVisao() {
+  atualizarVisaoPlanilha();
+  SpreadsheetApp.getUi().alert('Planilha atualizada: nomes, FOTOS e DOCUMENTOS.');
+}
+
+function menuAtivarAtualizacaoAutomatica() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'atualizarVisaoPlanilha')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('atualizarVisaoPlanilha').timeBased().everyHours(1).create();
+  SpreadsheetApp.getUi().alert('Pronto: a planilha se atualiza sozinha a cada hora.');
+}
+
+// ─── EXCLUSÃO (só pela planilha) ──────────────────────────────────────────────
+
+// O que cada cadastro bloqueia: [aba, coluna] que apontam para ele
+const USOS_CADASTRO = {
+  Setores: [['Bens', 'setor_id'], ['Locais', 'setor_id']],
+  Locais: [['Bens', 'local_id']],
+  Grupos: [['Bens', 'grupo_id'], ['Subgrupos', 'grupo_id']],
+  Subgrupos: [['Bens', 'subgrupo_id']],
+  Empresas: [['Retiradas', 'destino_empresa_id']],
+  Transportadoras: [['Retiradas', 'transportadora_id']],
+  ResponsaveisFinanceiro: [],
+};
+
+function _linhasSelecionadas(aba) {
+  const set = new Set();
+  aba.getActiveRangeList().getRanges().forEach(r => {
+    for (let i = r.getRow(); i < r.getRow() + r.getNumRows(); i++) if (i > 1 && i <= aba.getLastRow()) set.add(i);
+  });
+  return [...set].sort((a, b) => b - a); // de baixo para cima
+}
+
+function _apagarLinhasPorBem(nomeAba, bemIds, aoApagar) {
+  const aba = _abaSS(nomeAba);
+  if (!aba || aba.getLastRow() <= 1) return 0;
+  const vals = aba.getDataRange().getValues();
+  const h = vals[0], iB = h.indexOf('bem_id');
+  let n = 0;
+  for (let r = vals.length - 1; r >= 1; r--) {
+    if (bemIds.has(vals[r][iB])) {
+      if (aoApagar) { const o = {}; h.forEach((k, j) => o[k] = vals[r][j]); aoApagar(o); }
+      aba.deleteRow(r + 1); n++;
+    }
+  }
+  return n;
+}
+
+function _lixeiraBem(bem, fotosDocs) {
+  fotosDocs.forEach(l => moverParaLixeira(l));
+  if (bem.pasta_drive) { try { DriveApp.getFolderById(bem.pasta_drive).setTrashed(true); } catch (e) {} }
+}
+
+function excluirSelecionados() {
+  const ui = SpreadsheetApp.getUi();
+  const aba = SpreadsheetApp.getActiveSheet();
+  const nome = aba.getName();
+  const linhas = _linhasSelecionadas(aba);
+  if (!linhas.length) return ui.alert('Selecione a(s) linha(s) a excluir (não o cabeçalho).');
+
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const ler = r => { const v = aba.getRange(r, 1, 1, h.length).getValues()[0]; const o = {}; h.forEach((k, j) => o[k] = v[j]); return o; };
+  const itens = linhas.map(r => ({ r, o: ler(r) }));
+
+  // ── BENS: apaga também fotos, documentos e a pasta no Drive ──
+  if (nome === 'Bens') {
+    const lista = itens.slice(0, 8).map(i => `• ${i.o.patrimonio || '(sem nº)'} - ${i.o.descricao || ''}`).join('\n');
+    const resp = ui.alert('Excluir ' + itens.length + ' bem(ns)?',
+      lista + (itens.length > 8 ? `\n… e mais ${itens.length - 8}` : '') +
+      '\n\nVai apagar também as fotos, documentos, componentes, etiquetas e o histórico de movimentações.' +
+      '\nOs arquivos e a pasta do bem vão para a Lixeira do Drive (dá para recuperar por 30 dias).',
+      ui.ButtonSet.YES_NO);
+    if (resp !== ui.Button.YES) return;
+    const ids = new Set(itens.map(i => i.o.id));
+    const arquivos = {};
+    const junta = o => { (arquivos[o.bem_id] = arquivos[o.bem_id] || []).push(o.link_original, o.link_editada, o.link, o.link_projeto); };
+    _apagarLinhasPorBem('Fotos', ids, junta);
+    _apagarLinhasPorBem('Documentos', ids, junta);
+    ['Componentes', 'Etiquetas', 'Movimentacoes'].forEach(a => _apagarLinhasPorBem(a, ids));
+    itens.forEach(i => _lixeiraBem(i.o, (arquivos[i.o.id] || []).filter(Boolean)));
+    linhas.forEach(r => aba.deleteRow(r));
+    return ui.alert(`${itens.length} bem(ns) excluído(s).`);
+  }
+
+  // ── CADASTROS: só se ninguém usa ──
+  if (USOS_CADASTRO[nome]) {
+    const emUso = [];
+    USOS_CADASTRO[nome].forEach(([outra, col]) => {
+      const objs = _lerObjs(outra);
+      itens.forEach(i => {
+        const q = objs.filter(o => o[col] === i.o.id).length;
+        if (q) emUso.push(`• ${i.o.nome}: usado em ${q} linha(s) de ${outra}`);
+      });
+    });
+    if (emUso.length) {
+      return ui.alert('Não dá para excluir',
+        emUso.slice(0, 12).join('\n') + '\n\nTroque esses registros antes, ou só desative (coluna ativo = FALSE).',
+        ui.ButtonSet.OK);
+    }
+    const resp = ui.alert(`Excluir ${itens.length} item(ns) de ${nome}?`,
+      itens.slice(0, 10).map(i => '• ' + i.o.nome).join('\n'), ui.ButtonSet.YES_NO);
+    if (resp !== ui.Button.YES) return;
+    linhas.forEach(r => aba.deleteRow(r));
+    return ui.alert('Excluído.');
+  }
+
+  ui.alert('Por este menu só se excluem Bens e cadastros (Setores, Locais, Grupos, Subgrupos, Empresas, Transportadoras, Responsáveis).');
+}
+
+// Se alguém apagar a linha de um bem "na mão": manda para a Lixeira o que sobrou
+function limparOrfaos() {
+  const ui = SpreadsheetApp.getUi();
+  const bens = _lerObjs('Bens');
+  const ids = new Set(bens.map(b => b.id));
+  const pastas = new Set(bens.map(b => b.pasta_drive).filter(Boolean));
+
+  const orfFotos = _lerObjs('Fotos').filter(o => !ids.has(o.bem_id)).length;
+  const orfDocs = _lerObjs('Documentos').filter(o => !ids.has(o.bem_id)).length;
+  let pastasOrf = [];
+  try {
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    const it = obterOuCriarPasta('Bens', raiz).getFolders();
+    while (it.hasNext()) { const p = it.next(); if (!pastas.has(p.getId())) pastasOrf.push(p); }
+  } catch (e) {}
+
+  if (!orfFotos && !orfDocs && !pastasOrf.length) return ui.alert('Nada para limpar.');
+  const resp = ui.alert('Limpar sobras de bens apagados?',
+    `Pastas de bens sem linha na planilha: ${pastasOrf.length}\nFotos sem bem: ${orfFotos}\nDocumentos sem bem: ${orfDocs}` +
+    '\n\nTudo vai para a Lixeira do Drive (recuperável por 30 dias).', ui.ButtonSet.YES_NO);
+  if (resp !== ui.Button.YES) return;
+
+  const lixo = o => [o.link_original, o.link_editada, o.link, o.link_projeto].filter(Boolean).forEach(moverParaLixeira);
+  ['Fotos', 'Documentos'].forEach(nome => {
+    const aba = _abaSS(nome);
+    if (!aba || aba.getLastRow() <= 1) return;
+    const vals = aba.getDataRange().getValues(), h = vals[0], iB = h.indexOf('bem_id');
+    for (let r = vals.length - 1; r >= 1; r--) {
+      if (!ids.has(vals[r][iB])) { const o = {}; h.forEach((k, j) => o[k] = vals[r][j]); lixo(o); aba.deleteRow(r + 1); }
+    }
+  });
+  pastasOrf.forEach(p => { try { p.setTrashed(true); } catch (e) {} });
+  ui.alert('Limpeza feita.');
+}
+
 // ─── MENU PERSONALIZADO ───────────────────────────────────────────────────────
 
 function onOpen() {
@@ -1125,5 +1390,11 @@ function onOpen() {
     .addItem('2. Proteger cabeçalhos', 'protegerCabecalhos')
     .addSeparator()
     .addItem('3. Analisar importação (planilha antiga)', 'analisarImportacao')
+    .addSeparator()
+    .addItem('🔄 Atualizar nomes, FOTOS e DOCUMENTOS', 'menuAtualizarVisao')
+    .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
+    .addSeparator()
+    .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
+    .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
     .addToUi();
 }
