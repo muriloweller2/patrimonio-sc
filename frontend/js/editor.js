@@ -1,26 +1,37 @@
 // patrimonio-sc — Editor de marcações em imagem (5.11)
-// Texto, círculo, retângulo, linha, seta, marca-texto, recortar, girar 90°, desfazer.
-// A imagem original nunca é alterada: "Concluir" devolve um canvas novo.
+// As marcações são OBJETOS editáveis (não são "queimadas" na imagem até o fim).
+// Concluir devolve: canvas final + estado { w, h, ops, objs } para reabrir e continuar editando.
+// A imagem original nunca é alterada.
 
 const _ed = {
-  base: null, objs: [], pilha: [], ferr: 'seta', cor: '#e53935', tam: 4,
-  marcaTexto: false, opcoes: {}, esc: 1, arrastando: null, novo: null,
-  crop: null, cropProp: 0,
-  zoom: 1, panX: 0, panY: 0, ptrs: new Map(), pinca: null, sel: null, selUndo: false, panArr: null,
+  orig: null, base: null, ops: [], objs: [], pilha: [],
+  ferr: 'retangulo', cor: '#e53935', espN: 2, // espessura: 1 fino, 2 médio, 3 grosso
+  marcaTexto: false, opcoes: {}, esc: 1,
+  zoom: 1, panX: 0, panY: 0, ptrs: new Map(), pinca: null,
+  sel: null, acao: null, novo: null, crop: null, cropProp: 0, textoEditando: null,
 };
 const _ED_CORES = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#ffffff', '#000000'];
 const _ED_MAX = 3200;
+const _ED_ESP = { 1: 1, 2: 2.5, 3: 5 };      // multiplicador do traço
+const _ED_FONTE = { 1: 0.028, 2: 0.045, 3: 0.075 }; // fração da largura
 
-// fonte: Blob | URL | HTMLCanvasElement | ImageBitmap
+// fonte: Blob | URL | canvas | ImageBitmap
+// opcoes: { titulo, marcaTexto, estado, maxLado, onConcluir(canvas, estado), onCancelar() }
 async function abrirEditorImagem(fonte, opcoes = {}) {
-  _ed.opcoes = opcoes; _ed.objs = []; _ed.pilha = []; _ed.crop = null;
-  _ed.zoom = 1; _ed.panX = 0; _ed.panY = 0; _ed.ptrs = new Map(); _ed.pinca = null; _ed.sel = null;
+  Object.assign(_ed, {
+    opcoes, objs: [], ops: [], pilha: [], crop: null, sel: null, acao: null, novo: null,
+    zoom: 1, panX: 0, panY: 0, ptrs: new Map(), pinca: null,
+  });
   _ed.marcaTexto = !!opcoes.marcaTexto;
-  _ed.ferr = _ed.marcaTexto ? 'marca' : 'seta';
-  _ed.base = await _edCarregar(fonte);
+  _ed.ferr = _ed.marcaTexto ? 'marca' : 'retangulo';
+  _ed.orig = await _edCarregar(fonte);
+  if (opcoes.estado) {
+    const e = _edEscalarEstado(opcoes.estado, _ed.orig.width / (opcoes.estado.w || _ed.orig.width));
+    _ed.ops = e.ops; _ed.objs = e.objs;
+  }
+  _ed.base = _edAplicarOps(_ed.orig, _ed.ops);
   _edCriarUI();
   _edAjustarTela();
-  _edDesenhar();
 }
 
 async function _edCarregar(fonte) {
@@ -40,12 +51,57 @@ async function _edCarregar(fonte) {
   return c;
 }
 
+// ── Operações de recorte/rotação (aplicadas sobre a original) ────
+
+function _edAplicarOps(orig, ops) {
+  let c = orig;
+  for (const op of ops) {
+    const n = document.createElement('canvas');
+    if (op.t === 'rot') {
+      n.width = c.height; n.height = c.width;
+      const ctx = n.getContext('2d');
+      ctx.translate(n.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(c, 0, 0);
+    } else if (op.t === 'crop') {
+      n.width = Math.max(1, Math.round(op.w)); n.height = Math.max(1, Math.round(op.h));
+      n.getContext('2d').drawImage(c, op.x, op.y, op.w, op.h, 0, 0, n.width, n.height);
+    }
+    c = n;
+  }
+  return c;
+}
+
+function _edEscalarEstado(est, f) {
+  const ops = JSON.parse(JSON.stringify(est.ops || []));
+  const objs = JSON.parse(JSON.stringify(est.objs || []));
+  if (Math.abs(f - 1) > 0.001) {
+    ops.forEach(o => { if (o.t === 'crop') { o.x *= f; o.y *= f; o.w *= f; o.h *= f; } });
+    objs.forEach(o => { o.x1 *= f; o.y1 *= f; o.x2 *= f; o.y2 *= f; if (o.tam) o.tam *= f; if (o.esp) o.esp *= f; });
+  }
+  return { ops, objs };
+}
+
+// Desenha um estado salvo sobre uma imagem, sem abrir o editor (usado pelo scanner)
+function aplicarEstadoEdicao(fonteCanvas, estado) {
+  if (!estado) return fonteCanvas;
+  const f = fonteCanvas.width / (estado.w || fonteCanvas.width);
+  const e = _edEscalarEstado(estado, f);
+  const base = _edAplicarOps(fonteCanvas, e.ops);
+  const c = document.createElement('canvas');
+  c.width = base.width; c.height = base.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(base, 0, 0);
+  for (const o of e.objs) _edDesenharObj(ctx, o);
+  return c;
+}
+
+// ── Interface ────────────────────────────────────────────────────
+
 function _edCriarUI() {
   document.getElementById('ed-wrap')?.remove();
   const ferrs = [
     ...(_ed.marcaTexto ? [['marca', '🖍️', 'Marca-texto']] : []),
-    ['seta', '↗', 'Seta'], ['circulo', '◯', 'Círculo'], ['retangulo', '▭', 'Retângulo'],
-    ['linha', '╱', 'Linha'], ['texto', 'T', 'Texto'], ['mover', '✋', 'Mover'],
+    ['retangulo', '▭', 'Retângulo'], ['circulo', '◯', 'Círculo'], ['seta', '↗', 'Seta'],
+    ['linha', '╱', 'Linha'], ['texto', 'T', 'Texto'], ['mover', '✋', 'Selecionar / mover'],
   ];
   const wrap = document.createElement('div');
   wrap.id = 'ed-wrap';
@@ -53,10 +109,10 @@ function _edCriarUI() {
   wrap.innerHTML = `
     <div class="editor-topo">
       <button class="editor-btn" onclick="_edCancelar()">✕</button>
-      <span style="flex:1;text-align:center;font-weight:600">${escHTML(_ed.opcoes.titulo || 'Editar imagem')}</span>
-      <button class="editor-btn" onclick="_edZoomBotao(1.5)" title="Aproximar">＋</button>
-      <button class="editor-btn" onclick="_edZoomBotao(0)" title="Ajustar à tela">⤢</button>
+      <span style="flex:1;text-align:center;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(_ed.opcoes.titulo || 'Editar imagem')}</span>
       <button class="editor-btn" onclick="_edZoomBotao(1/1.5)" title="Afastar">－</button>
+      <button class="editor-btn" onclick="_edZoomBotao(0)" title="Ajustar à tela">⤢</button>
+      <button class="editor-btn" onclick="_edZoomBotao(1.5)" title="Aproximar">＋</button>
       <button class="editor-btn" onclick="_edDesfazer()" title="Desfazer">↶</button>
       <button class="editor-btn editor-btn-ok" onclick="_edConcluir()">Concluir</button>
     </div>
@@ -70,21 +126,29 @@ function _edCriarUI() {
     <div class="editor-barra" id="ed-barra-crop" style="display:none">
       ${[['Livre', 0], ['1:1', 1], ['4:3', 4 / 3], ['3:4', 3 / 4]].map(([n, p]) =>
         `<button class="editor-chip" data-p="${p}" onclick="_edCropProp(${p})">${n}</button>`).join('')}
-      <button class="editor-chip" onclick="_edCropCancelar()">Cancelar</button>
+      <button class="editor-chip" onclick="_edCropFechar()">Cancelar</button>
       <button class="editor-chip editor-btn-ok" onclick="_edCropAplicar()">✓ Recortar</button>
+    </div>
+    <div id="ed-barra-sel" class="editor-barra" style="display:none;background:rgba(0,229,255,.12)">
+      <span style="font-size:13px;opacity:.85">Selecionado:</span>
+      <button class="editor-chip" id="ed-btn-txt" onclick="_edEditarTextoSel()">✎ Editar texto</button>
+      <button class="editor-chip" onclick="_edDuplicarSel()">⧉ Duplicar</button>
+      <button class="editor-chip" style="background:#d9483b;border-color:#d9483b" onclick="_edApagarSel()">🗑 Apagar</button>
+      <button class="editor-chip" onclick="_edSelecionar(null)">✓ Pronto</button>
     </div>
     <div id="ed-barra-main">
       <div class="editor-barra">
         ${ferrs.map(([f, i, t]) => `<button class="editor-ferr" data-f="${f}" title="${t}" onclick="_edFerr('${f}')">${i}</button>`).join('')}
         <button class="editor-ferr" title="Recortar" onclick="_edCropIniciar()">⛶</button>
         <button class="editor-ferr" title="Girar 90°" onclick="_edGirar()">⟳</button>
-        <button class="editor-ferr" id="ed-btn-apagar" title="Apagar marcação selecionada" onclick="_edApagarSel()" style="display:none;background:#d9483b">🗑</button>
       </div>
-      <div id="ed-dica" style="text-align:center;font-size:12px;opacity:.7;padding:0 12px">Dois dedos: zoom e mover · ✋ toque numa marcação para mudar cor/tamanho</div>
       <div class="editor-barra">
         ${_ED_CORES.map(c => `<button class="editor-cor" data-cor="${c}" style="background:${c}" onclick="_edCor('${c}')"></button>`).join('')}
-        <input type="range" id="ed-tam" min="1" max="10" value="${_ed.tam}" oninput="_edTam(this.value)" style="flex:1;min-width:80px">
+        <span style="width:8px"></span>
+        ${[[1, 'Fino'], [2, 'Médio'], [3, 'Grosso']].map(([n, t]) =>
+          `<button class="editor-esp" data-esp="${n}" onclick="_edEsp(${n})" title="${t}"><span style="height:${n === 1 ? 2 : n === 2 ? 5 : 9}px"></span>${t}</button>`).join('')}
       </div>
+      <div id="ed-dica" class="editor-dica">Toque numa marcação para ajustar · bolinhas mudam o tamanho · dois dedos: zoom</div>
     </div>
     <div id="ed-texto-box" class="editor-texto-box" style="display:none">
       <input id="ed-texto-inp" type="text" class="campo-input" placeholder="Digite o texto" onkeydown="if(event.key==='Enter')_edTextoOk()">
@@ -107,14 +171,13 @@ function _edCriarUI() {
 }
 
 function _edAjustarTela() {
-  const area = document.getElementById('ed-area'), cv = document.getElementById('ed-canvas');
-  if (!area || !cv || !_ed.base) return;
+  const area = document.getElementById('ed-area');
+  if (!area || !_ed.base) return;
   const r = area.getBoundingClientRect();
   _ed.esc = Math.min(r.width / _ed.base.width, r.height / _ed.base.height);
   _edAplicarVista();
 }
 
-// Aplica zoom/deslocamento: o canvas cresce (nitidez) e é deslocado com translate
 function _edAplicarVista() {
   const area = document.getElementById('ed-area'), cv = document.getElementById('ed-canvas');
   if (!area || !cv || !_ed.base) return;
@@ -140,53 +203,36 @@ function _edZoomBotao(f) {
 }
 
 function _edAtualizarBotoes() {
-  document.querySelectorAll('#ed-wrap .editor-ferr[data-f]').forEach(b => b.classList.toggle('ativo', b.dataset.f === _ed.ferr));
-  document.querySelectorAll('#ed-wrap .editor-cor').forEach(b => b.classList.toggle('ativo', b.dataset.cor === _ed.cor));
+  const q = s => document.querySelectorAll(`#ed-wrap ${s}`);
+  q('.editor-ferr[data-f]').forEach(b => b.classList.toggle('ativo', b.dataset.f === _ed.ferr));
+  q('.editor-cor').forEach(b => b.classList.toggle('ativo', b.dataset.cor === _ed.cor));
+  q('.editor-esp').forEach(b => b.classList.toggle('ativo', +b.dataset.esp === _ed.espN));
+  const barraSel = document.getElementById('ed-barra-sel');
+  if (barraSel) barraSel.style.display = _ed.sel ? 'flex' : 'none';
+  const bt = document.getElementById('ed-btn-txt');
+  if (bt) bt.style.display = _ed.sel?.t === 'texto' ? '' : 'none';
 }
 
 function _edFerr(f) { _ed.ferr = f; if (f !== 'mover') _edSelecionar(null); _edAtualizarBotoes(); }
+
 function _edCor(c) {
-  _ed.cor = c; _edAtualizarBotoes();
-  if (_ed.sel) { _edSalvarEstadoSel(); _ed.sel.cor = c; _edDesenhar(); }
+  _ed.cor = c;
+  if (_ed.sel) { _edSalvarEstado(); _ed.sel.cor = c; }
+  _edAtualizarBotoes(); _edDesenhar();
 }
-function _edTam(v) {
-  _ed.tam = +v;
+
+function _edEsp(n) {
+  _ed.espN = n;
   if (_ed.sel) {
-    _edSalvarEstadoSel();
-    if (_ed.sel.t === 'texto') _ed.sel.tam = _edFonte(_ed.tam);
-    else if (_ed.sel.t !== 'marca') _ed.sel.esp = _edEsp(_ed.tam);
-    _edDesenhar();
+    _edSalvarEstado();
+    if (_ed.sel.t === 'texto') _edRedimTexto(_ed.sel, _edTamFonte(n));
+    else if (_ed.sel.t !== 'marca') { _ed.sel.esp = _edTraco(n); _ed.sel.espN = n; }
   }
-}
-// um único "desfazer" por seleção, mesmo arrastando o controle de tamanho
-function _edSalvarEstadoSel() { if (!_ed.selUndo) { _edSalvarEstado(); _ed.selUndo = true; } }
-
-function _edSelecionar(o) {
-  _ed.sel = o; _ed.selUndo = false;
-  const b = document.getElementById('ed-btn-apagar');
-  if (b) b.style.display = o ? '' : 'none';
-  if (o) {
-    _ed.cor = o.cor;
-    const inp = document.getElementById('ed-tam');
-    if (o.t === 'texto') _ed.tam = Math.round(o.tam / (_ed.base.width / 55));
-    else if (o.esp) _ed.tam = Math.round(o.esp / (_ed.base.width / 450));
-    _ed.tam = Math.min(10, Math.max(1, _ed.tam));
-    if (inp) inp.value = _ed.tam;
-    _edAtualizarBotoes();
-  }
-  _edDesenhar();
+  _edAtualizarBotoes(); _edDesenhar();
 }
 
-function _edApagarSel() {
-  if (!_ed.sel) return;
-  _edSalvarEstado();
-  _ed.objs = _ed.objs.filter(o => o !== _ed.sel);
-  _edSelecionar(null);
-}
-
-// Tamanhos proporcionais à imagem
-function _edEsp(tam) { return Math.max(2, tam * _ed.base.width / 450); }
-function _edFonte(tam) { return Math.max(14, tam * _ed.base.width / 55); }
+function _edTraco(n) { return Math.max(2, _ED_ESP[n] * _ed.base.width / 450); }
+function _edTamFonte(n) { return Math.max(14, _ED_FONTE[n] * _ed.base.width); }
 
 // ── Desenho ──────────────────────────────────────────────────────
 
@@ -200,17 +246,13 @@ function _edDesenhar() {
   ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const o of _ed.objs) _edDesenharObj(ctx, o);
   if (_ed.novo) _edDesenharObj(ctx, _ed.novo);
-  if (_ed.sel && _ed.objs.includes(_ed.sel)) {
-    const b = _edCaixa(_ed.sel);
-    ctx.save(); ctx.setLineDash([10 / k, 6 / k]); ctx.lineWidth = 2 / k; ctx.strokeStyle = '#00e5ff';
-    ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.restore();
-  }
+  if (_ed.sel && _ed.objs.includes(_ed.sel)) _edDesenharSelecao(ctx, _ed.sel);
 }
 
 function _edDesenharObj(ctx, o) {
   ctx.save();
   ctx.strokeStyle = o.cor; ctx.fillStyle = o.cor;
-  ctx.lineWidth = o.esp; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.lineWidth = o.esp || 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2);
   const w = Math.abs(o.x2 - o.x1), h = Math.abs(o.y2 - o.y1);
   switch (o.t) {
@@ -220,7 +262,7 @@ function _edDesenharObj(ctx, o) {
     case 'linha':
       ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke(); break;
     case 'seta': {
-      const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), cab = o.esp * 4;
+      const ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), cab = Math.max(o.esp * 4, 18);
       ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2 - Math.cos(ang) * cab * 0.6, o.y2 - Math.sin(ang) * cab * 0.6); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(o.x2, o.y2);
       ctx.lineTo(o.x2 - cab * Math.cos(ang - 0.45), o.y2 - cab * Math.sin(ang - 0.45));
@@ -241,17 +283,51 @@ function _edDesenharObj(ctx, o) {
   ctx.restore();
 }
 
+function _edLarguraTexto(o) {
+  const ctx = _edLarguraTexto._c || (_edLarguraTexto._c = document.createElement('canvas').getContext('2d'));
+  ctx.font = `bold ${o.tam}px Inter, Arial, sans-serif`;
+  return ctx.measureText(o.txt).width;
+}
+
+// Mantém x2,y2 do texto = canto inferior direito (para as alças)
+function _edAtualizarCaixaTexto(o) { o.x2 = o.x1 + _edLarguraTexto(o); o.y2 = o.y1 + o.tam * 1.15; }
+
+function _edRedimTexto(o, tam) { o.tam = Math.max(10, tam); _edAtualizarCaixaTexto(o); }
+
 function _edCaixa(o) {
-  if (o.t === 'texto') {
-    const ctx = document.createElement('canvas').getContext('2d');
-    ctx.font = `bold ${o.tam}px Inter, Arial, sans-serif`;
-    return { x: o.x1, y: o.y1, w: ctx.measureText(o.txt).width, h: o.tam * 1.2 };
-  }
-  const m = o.esp * 2;
+  const m = o.t === 'texto' ? 0 : (o.esp || 2) / 2;
   return { x: Math.min(o.x1, o.x2) - m, y: Math.min(o.y1, o.y2) - m, w: Math.abs(o.x2 - o.x1) + 2 * m, h: Math.abs(o.y2 - o.y1) + 2 * m };
 }
 
-// ── Eventos de toque ─────────────────────────────────────────────
+// Alças: linha/seta = 2 pontas; texto = 4 cantos; formas = 4 cantos + 4 lados
+function _edAlcas(o) {
+  if (o.t === 'linha' || o.t === 'seta') return [{ id: 'p1', x: o.x1, y: o.y1 }, { id: 'p2', x: o.x2, y: o.y2 }];
+  const x1 = Math.min(o.x1, o.x2), x2 = Math.max(o.x1, o.x2), y1 = Math.min(o.y1, o.y2), y2 = Math.max(o.y1, o.y2);
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+  const cantos = [{ id: 'nw', x: x1, y: y1 }, { id: 'ne', x: x2, y: y1 }, { id: 'se', x: x2, y: y2 }, { id: 'sw', x: x1, y: y2 }];
+  if (o.t === 'texto') return cantos;
+  return [...cantos, { id: 'n', x: mx, y: y1 }, { id: 'e', x: x2, y: my }, { id: 's', x: mx, y: y2 }, { id: 'w', x: x1, y: my }];
+}
+
+function _edRaioAlca() { return 14 / (_ed.esc * _ed.zoom); } // ~14 px na tela
+
+function _edDesenharSelecao(ctx, o) {
+  const u = 1 / (_ed.esc * _ed.zoom); // 1 px de tela
+  ctx.save();
+  if (o.t !== 'linha' && o.t !== 'seta') {
+    const b = _edCaixa(o);
+    ctx.setLineDash([8 * u, 5 * u]); ctx.lineWidth = 2 * u; ctx.strokeStyle = '#00e5ff';
+    ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
+  }
+  for (const a of _edAlcas(o)) {
+    ctx.beginPath(); ctx.arc(a.x, a.y, 9 * u, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = 3 * u; ctx.strokeStyle = '#0091ea'; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ── Toque ────────────────────────────────────────────────────────
 
 function _edPonto(e) {
   const r = document.getElementById('ed-canvas').getBoundingClientRect();
@@ -263,9 +339,44 @@ function _edPincaDados() {
   return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 }
 
+function _edSnapshot() { return { ops: JSON.stringify(_ed.ops), objs: JSON.stringify(_ed.objs) }; }
 function _edSalvarEstado() {
-  _ed.pilha.push({ base: _ed.base, objs: JSON.stringify(_ed.objs) });
-  if (_ed.pilha.length > 30) _ed.pilha.shift();
+  _ed.pilha.push(_edSnapshot());
+  if (_ed.pilha.length > 50) _ed.pilha.shift();
+}
+
+// objeto sob o ponto (de cima para baixo); linhas usam distância ao segmento
+function _edAcharObj(p) {
+  const tol = 12 / (_ed.esc * _ed.zoom);
+  for (let i = _ed.objs.length - 1; i >= 0; i--) {
+    const o = _ed.objs[i];
+    if (o.t === 'linha' || o.t === 'seta') {
+      if (_edDistSeg(p, o) <= tol + (o.esp || 2) / 2) return o;
+    } else if (o.t === 'retangulo' || o.t === 'circulo') {
+      // forma vazada: aceita borda e interior (facilita tocar)
+      const b = _edCaixa(o);
+      if (p.x >= b.x - tol && p.x <= b.x + b.w + tol && p.y >= b.y - tol && p.y <= b.y + b.h + tol) return o;
+    } else {
+      const b = _edCaixa(o);
+      if (p.x >= b.x - tol && p.x <= b.x + b.w + tol && p.y >= b.y - tol && p.y <= b.y + b.h + tol) return o;
+    }
+  }
+  return null;
+}
+
+function _edDistSeg(p, o) {
+  const dx = o.x2 - o.x1, dy = o.y2 - o.y1, L = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - o.x1) * dx + (p.y - o.y1) * dy) / L));
+  return Math.hypot(p.x - (o.x1 + t * dx), p.y - (o.y1 + t * dy));
+}
+
+function _edSelecionar(o) {
+  _ed.sel = o;
+  if (o) {
+    _ed.cor = o.cor;
+    if (o.espN) _ed.espN = o.espN;
+  }
+  _edAtualizarBotoes(); _edDesenhar();
 }
 
 function _edDown(e) {
@@ -273,10 +384,10 @@ function _edDown(e) {
   e.currentTarget.setPointerCapture(e.pointerId);
   _ed.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (_ed.ptrs.size === 2) {
-    // segundo dedo: cancela o desenho e começa zoom/mover
+    // segundo dedo: cancela a ação e começa zoom/mover
     if (_ed.novo) _ed.novo = null;
-    if (_ed.arrastando) { _edDesfazer(); _ed.arrastando = null; }
-    _ed.panArr = null;
+    if (_ed.acao?.mudou) _edDesfazer();
+    _ed.acao = null;
     const p = _edPincaDados(), ar = document.getElementById('ed-area').getBoundingClientRect();
     _ed.pinca = { ...p, z: _ed.zoom, px: _ed.panX, py: _ed.panY, cx: ar.left + ar.width / 2, cy: ar.top + ar.height / 2 };
     _edDesenhar();
@@ -284,25 +395,28 @@ function _edDown(e) {
   }
   if (_ed.ptrs.size > 2 || _ed.pinca) return;
   const p = _edPonto(e);
-  if (_ed.ferr === 'texto') { _edPedirTexto(p); return; }
-  if (_ed.ferr === 'mover') {
-    for (let i = _ed.objs.length - 1; i >= 0; i--) {
-      const c = _edCaixa(_ed.objs[i]);
-      if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) {
-        _edSelecionar(_ed.objs[i]);
-        _edSalvarEstado(); _ed.movido = false;
-        _ed.arrastando = { o: _ed.objs[i], px: p.x, py: p.y };
-        return;
-      }
-    }
-    _edSelecionar(null);
-    // área vazia: arrasta a imagem ampliada
-    _ed.panArr = { x: e.clientX, y: e.clientY, px: _ed.panX, py: _ed.panY };
+  const ini = { p, antes: _edSnapshot(), mudou: false, cx: e.clientX, cy: e.clientY };
+
+  // 1) alça do objeto selecionado → redimensionar
+  if (_ed.sel) {
+    const r = _edRaioAlca() * 1.6;
+    const a = _edAlcas(_ed.sel).find(h => Math.hypot(h.x - p.x, h.y - p.y) <= r);
+    if (a) { _ed.acao = { ...ini, tipo: 'redim', alca: a.id, o: _ed.sel, orig: { ..._ed.sel } }; return; }
+  }
+  // 2) toque numa marcação existente → seleciona e move
+  const alvo = _edAcharObj(p);
+  if (alvo) {
+    const jaSel = _ed.sel === alvo; // 2º toque num texto selecionado → editar o texto
+    _edSelecionar(alvo);
+    _ed.acao = { ...ini, tipo: 'mover', o: alvo, ux: p.x, uy: p.y, jaSel };
     return;
   }
   _edSelecionar(null);
+  // 3) área vazia
+  if (_ed.ferr === 'mover') { _ed.acao = { ...ini, tipo: 'pan', px: _ed.panX, py: _ed.panY }; return; }
+  if (_ed.ferr === 'texto') { _ed.acao = { ...ini, tipo: 'texto' }; return; }
   _ed.novo = { t: _ed.ferr, x1: p.x, y1: p.y, x2: p.x, y2: p.y, cor: _ed.cor,
-    esp: _ed.ferr === 'marca' ? 0 : _edEsp(_ed.tam) };
+    esp: _ed.ferr === 'marca' ? 0 : _edTraco(_ed.espN), espN: _ed.espN };
 }
 
 function _edMove(e) {
@@ -316,92 +430,153 @@ function _edMove(e) {
     _edAplicarVista();
     return;
   }
-  if (_ed.panArr) {
-    _ed.panX = _ed.panArr.px + e.clientX - _ed.panArr.x;
-    _ed.panY = _ed.panArr.py + e.clientY - _ed.panArr.y;
-    _edAplicarVista();
+  const a = _ed.acao;
+  if (a?.tipo === 'pan') {
+    _ed.panX = a.px + e.clientX - a.cx; _ed.panY = a.py + e.clientY - a.cy;
+    _edAplicarVista(); return;
+  }
+  if (!_ed.novo && !a) return;
+  const p = _edPonto(e);
+  if (_ed.novo) { _ed.novo.x2 = p.x; _ed.novo.y2 = p.y; _edDesenhar(); return; }
+  if (a.tipo === 'texto') return;
+  if (Math.hypot(e.clientX - a.cx, e.clientY - a.cy) < 4 && !a.mudou) return; // tremida do dedo
+  if (!a.mudou) { _ed.pilha.push(a.antes); a.mudou = true; }
+  if (a.tipo === 'mover') {
+    const dx = p.x - a.ux, dy = p.y - a.uy;
+    a.o.x1 += dx; a.o.x2 += dx; a.o.y1 += dy; a.o.y2 += dy;
+    a.ux = p.x; a.uy = p.y;
+  } else if (a.tipo === 'redim') _edRedimensionar(a, p);
+  _edDesenhar();
+}
+
+function _edRedimensionar(a, p) {
+  const o = a.o, O = a.orig;
+  if (a.alca === 'p1') { o.x1 = p.x; o.y1 = p.y; return; }
+  if (a.alca === 'p2') { o.x2 = p.x; o.y2 = p.y; return; }
+  const x1 = Math.min(O.x1, O.x2), x2 = Math.max(O.x1, O.x2), y1 = Math.min(O.y1, O.y2), y2 = Math.max(O.y1, O.y2);
+  if (o.t === 'texto') {
+    // canto oposto fica fixo; a altura define o tamanho da letra
+    const fixoY = a.alca.includes('n') ? y2 : y1, fixoX = a.alca.includes('w') ? x2 : x1;
+    const h = Math.max(12, Math.abs(p.y - fixoY));
+    _edRedimTexto(o, h / 1.15);
+    const w = o.x2 - o.x1;
+    o.x1 = a.alca.includes('w') ? fixoX - w : fixoX;
+    o.y1 = a.alca.includes('n') ? fixoY - o.tam * 1.15 : fixoY;
+    _edAtualizarCaixaTexto(o);
     return;
   }
-  if (!_ed.novo && !_ed.arrastando) return;
-  const p = _edPonto(e);
-  if (_ed.arrastando) {
-    const a = _ed.arrastando, dx = p.x - a.px, dy = p.y - a.py;
-    a.o.x1 += dx; a.o.x2 += dx; a.o.y1 += dy; a.o.y2 += dy;
-    a.px = p.x; a.py = p.y; _ed.movido = true;
-  } else { _ed.novo.x2 = p.x; _ed.novo.y2 = p.y; }
-  _edDesenhar();
+  let nx1 = x1, nx2 = x2, ny1 = y1, ny2 = y2;
+  if (a.alca.includes('w')) nx1 = p.x;
+  if (a.alca.includes('e')) nx2 = p.x;
+  if (a.alca.includes('n')) ny1 = p.y;
+  if (a.alca.includes('s')) ny2 = p.y;
+  o.x1 = nx1; o.x2 = nx2; o.y1 = ny1; o.y2 = ny2;
 }
 
 function _edUp(e) {
   _ed.ptrs.delete(e.pointerId);
   if (_ed.pinca) { if (_ed.ptrs.size === 0) _ed.pinca = null; return; }
-  _ed.panArr = null;
+  const a = _ed.acao; _ed.acao = null;
   if (_ed.novo) {
     const n = _ed.novo; _ed.novo = null;
-    if (Math.hypot(n.x2 - n.x1, n.y2 - n.y1) > 8 / (_ed.esc * _ed.zoom)) { _edSalvarEstado(); _ed.objs.push(n); }
+    if (Math.hypot(n.x2 - n.x1, n.y2 - n.y1) > 10 / (_ed.esc * _ed.zoom)) {
+      _ed.pilha.push(_edSnapshot()); _ed.objs.push(n);
+      _edSelecionar(n); // já fica com as bolinhas para ajustar
+    }
+  } else if (a?.tipo === 'texto') {
+    _edPedirTexto(a.p, null);
+  } else if (a?.tipo === 'mover' && !a.mudou && a.o.t === 'texto' && a.jaSel) {
+    _edEditarTextoSel();
   }
-  if (_ed.arrastando && !_ed.movido) { _ed.pilha.pop(); } // só selecionou, não moveu
-  else if (_ed.arrastando) _ed.selUndo = true;
-  _ed.arrastando = null;
+  if (a?.o) {
+    // normaliza retângulos (x1<x2, y1<y2) depois de redimensionar
+    const o = a.o;
+    if (o.t !== 'linha' && o.t !== 'seta' && o.t !== 'texto') {
+      [o.x1, o.x2] = [Math.min(o.x1, o.x2), Math.max(o.x1, o.x2)];
+      [o.y1, o.y2] = [Math.min(o.y1, o.y2), Math.max(o.y1, o.y2)];
+    }
+  }
   _edDesenhar();
 }
 
 // ── Texto ────────────────────────────────────────────────────────
 
-function _edPedirTexto(p) {
-  _ed.textoPos = p;
-  const box = document.getElementById('ed-texto-box');
-  box.style.display = 'block';
+function _edPedirTexto(p, objExistente) {
+  _ed.textoPos = p; _ed.textoEditando = objExistente;
+  document.getElementById('ed-texto-box').style.display = 'block';
   const inp = document.getElementById('ed-texto-inp');
-  inp.value = ''; setTimeout(() => inp.focus(), 50);
+  inp.value = objExistente ? objExistente.txt : '';
+  setTimeout(() => { inp.focus(); inp.select(); }, 50);
 }
-function _edTextoCancelar() { document.getElementById('ed-texto-box').style.display = 'none'; }
+function _edTextoCancelar() { document.getElementById('ed-texto-box').style.display = 'none'; _ed.textoEditando = null; }
 function _edTextoOk() {
   const txt = document.getElementById('ed-texto-inp').value.trim();
+  const editando = _ed.textoEditando;
   _edTextoCancelar();
+  if (editando) {
+    _edSalvarEstado();
+    if (!txt) { _ed.objs = _ed.objs.filter(o => o !== editando); _edSelecionar(null); return; }
+    editando.txt = txt; _edAtualizarCaixaTexto(editando); _edSelecionar(editando); return;
+  }
   if (!txt) return;
   _edSalvarEstado();
-  const tam = _edFonte(_ed.tam), p = _ed.textoPos;
-  const o = { t: 'texto', txt, tam, cor: _ed.cor, x1: p.x, y1: p.y - tam / 2, x2: p.x, y2: p.y - tam / 2 };
+  const tam = _edTamFonte(_ed.espN), p = _ed.textoPos;
+  const o = { t: 'texto', txt, tam, cor: _ed.cor, espN: _ed.espN, x1: p.x, y1: p.y - tam / 2 };
+  _edAtualizarCaixaTexto(o);
   _ed.objs.push(o);
-  _edFerr('mover'); // facilita arrastar o texto recém-criado
   _edSelecionar(o);
 }
+function _edEditarTextoSel() { if (_ed.sel?.t === 'texto') _edPedirTexto(null, _ed.sel); }
 
-// ── Desfazer, achatar, girar ─────────────────────────────────────
+function _edApagarSel() {
+  if (!_ed.sel) return;
+  _edSalvarEstado();
+  _ed.objs = _ed.objs.filter(o => o !== _ed.sel);
+  _edSelecionar(null);
+}
+
+function _edDuplicarSel() {
+  if (!_ed.sel) return;
+  _edSalvarEstado();
+  const d = 20 / (_ed.esc * _ed.zoom);
+  const n = { ...JSON.parse(JSON.stringify(_ed.sel)) };
+  n.x1 += d; n.x2 += d; n.y1 += d; n.y2 += d;
+  _ed.objs.push(n); _edSelecionar(n);
+}
+
+// ── Desfazer, girar, recortar (as marcações acompanham) ──────────
 
 function _edDesfazer() {
   const s = _ed.pilha.pop();
   if (!s) { mostrarToast('Nada para desfazer', 'info'); return; }
-  _ed.sel = null; _ed.selUndo = false;
-  const b = document.getElementById('ed-btn-apagar'); if (b) b.style.display = 'none';
-  const mudouBase = s.base !== _ed.base;
-  _ed.base = s.base; _ed.objs = JSON.parse(s.objs);
-  if (mudouBase) _edAjustarTela(); else _edDesenhar();
-}
-
-function _edAchatar() {
-  const c = document.createElement('canvas');
-  c.width = _ed.base.width; c.height = _ed.base.height;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(_ed.base, 0, 0);
-  for (const o of _ed.objs) _edDesenharObj(ctx, o);
-  return c;
+  const mudouOps = s.ops !== JSON.stringify(_ed.ops);
+  _ed.ops = JSON.parse(s.ops); _ed.objs = JSON.parse(s.objs);
+  _ed.sel = null; _edAtualizarBotoes();
+  if (mudouOps) { _ed.base = _edAplicarOps(_ed.orig, _ed.ops); _edAjustarTela(); } else _edDesenhar();
 }
 
 function _edGirar() {
   _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0;
   _edSalvarEstado();
-  const src = _edAchatar();
-  const c = document.createElement('canvas');
-  c.width = src.height; c.height = src.width;
-  const ctx = c.getContext('2d');
-  ctx.translate(c.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(src, 0, 0);
-  _ed.base = c; _ed.objs = [];
+  const H = _ed.base.height;
+  // rotação 90° horária: (x, y) → (H − y, x)
+  for (const o of _ed.objs) {
+    if (o.t === 'texto') {
+      const nx = H - o.y1 - o.tam * 1.15, ny = o.x1;
+      o.x1 = nx; o.y1 = ny; _edAtualizarCaixaTexto(o);
+    } else {
+      [o.x1, o.y1] = [H - o.y1, o.x1];
+      [o.x2, o.y2] = [H - o.y2, o.x2];
+      if (o.t !== 'linha' && o.t !== 'seta') {
+        [o.x1, o.x2] = [Math.min(o.x1, o.x2), Math.max(o.x1, o.x2)];
+        [o.y1, o.y2] = [Math.min(o.y1, o.y2), Math.max(o.y1, o.y2)];
+      }
+    }
+  }
+  _ed.ops.push({ t: 'rot' });
+  _ed.base = _edAplicarOps(_ed.orig, _ed.ops);
   _edAjustarTela();
 }
-
-// ── Recorte ──────────────────────────────────────────────────────
 
 function _edCropIniciar() {
   _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0; _edAplicarVista();
@@ -457,7 +632,8 @@ function _edCropDown(e) {
       if (canto === '0' || canto === '1') y1 += dy; else y2 += dy;
       x1 = Math.max(0, x1); y1 = Math.max(0, y1);
       x2 = Math.min(_ed.base.width, x2); y2 = Math.min(_ed.base.height, y2);
-      let w = Math.max(min, x2 - x1), h = Math.max(min, y2 - y1);
+      const w = Math.max(min, x2 - x1);
+      let h = Math.max(min, y2 - y1);
       if (_ed.cropProp) h = w / _ed.cropProp;
       c.w = w; c.h = h;
       c.x = (canto === '0' || canto === '3') ? x2 - w : x1;
@@ -476,16 +652,13 @@ function _edCropFechar() {
   document.getElementById('ed-barra-crop').style.display = 'none';
   document.getElementById('ed-crop').style.display = 'none';
 }
-function _edCropCancelar() { _edCropFechar(); }
 
 function _edCropAplicar() {
-  const c = _ed.crop;
+  const c = { x: _ed.crop.x, y: _ed.crop.y, w: _ed.crop.w, h: _ed.crop.h };
   _edSalvarEstado();
-  const src = _edAchatar();
-  const out = document.createElement('canvas');
-  out.width = Math.round(c.w); out.height = Math.round(c.h);
-  out.getContext('2d').drawImage(src, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
-  _ed.base = out; _ed.objs = [];
+  for (const o of _ed.objs) { o.x1 -= c.x; o.x2 -= c.x; o.y1 -= c.y; o.y2 -= c.y; }
+  _ed.ops.push({ t: 'crop', ...c });
+  _ed.base = _edAplicarOps(_ed.orig, _ed.ops);
   _edCropFechar();
   _edAjustarTela();
 }
@@ -498,13 +671,17 @@ function _edFechar() {
 }
 
 function _edCancelar() {
-  if ((_ed.objs.length || _ed.pilha.length) && !confirm('Descartar as marcações?')) return;
+  if (_ed.pilha.length && !confirm('Descartar as alterações feitas agora?')) return;
   _edFechar();
   _ed.opcoes.onCancelar?.();
 }
 
 async function _edConcluir() {
-  const final = _edAchatar();
+  const final = document.createElement('canvas');
+  final.width = _ed.base.width; final.height = _ed.base.height;
+  const ctx = final.getContext('2d');
+  ctx.drawImage(_ed.base, 0, 0);
+  for (const o of _ed.objs) _edDesenharObj(ctx, o);
   const max = _ed.opcoes.maxLado || 2560;
   const e = Math.min(1, max / Math.max(final.width, final.height));
   let out = final;
@@ -513,8 +690,10 @@ async function _edConcluir() {
     out.width = Math.round(final.width * e); out.height = Math.round(final.height * e);
     out.getContext('2d').drawImage(final, 0, 0, out.width, out.height);
   }
+  const estado = { v: 1, w: _ed.orig.width, h: _ed.orig.height, ops: _ed.ops, objs: _ed.objs };
+  const vazio = !_ed.ops.length && !_ed.objs.length;
   _edFechar();
-  await _ed.opcoes.onConcluir?.(out);
+  await _ed.opcoes.onConcluir?.(out, vazio ? null : estado);
 }
 
 // ── Utilitários de imagem (usados por fotos e scanner) ───────────
@@ -529,6 +708,16 @@ async function blobParaBase64(blob) {
   });
   return String(url).split(',')[1];
 }
+
+function base64ParaBlob(b64, tipo) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: tipo });
+}
+
+// Texto (UTF-8) ↔ base64
+function textoParaBase64(t) { return blobParaBase64(new Blob([t], { type: 'application/json' })); }
+async function base64ParaTexto(b64) { return base64ParaBlob(b64, 'application/json').text(); }
 
 // Reduz imagem (Blob/File) para no máximo `max` px e devolve canvas
 async function reduzirImagem(blob, max = 2560) {

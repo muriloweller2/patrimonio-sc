@@ -156,7 +156,7 @@ async function abrirBem(bemId) {
 async function _htmlFichaBem(bem) {
   const fotos = ((await cacheLer('fotos')) || []).filter(f => f.bem_id === bem.id)
     .sort((a, b) => (+a.ordem || 0) - (+b.ordem || 0));
-  const docs  = ((await cacheLer('documentos')) || []).filter(d => d.bem_id === bem.id);
+  const docs  = ((await cacheLer('documentos')) || []).filter(d => d.bem_id === bem.id && !d.substituido_por);
   const mov   = ((await cacheLer('movimentacoes')) || [])
     .filter(m => m.bem_id === bem.id)
     .sort((a, b) => b.data_hora.localeCompare(a.data_hora));
@@ -177,7 +177,7 @@ async function _htmlFichaBem(bem) {
   </div>
 
   <div class="fotos-slider" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:4px">
-    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 400))}" style="height:120px;border-radius:8px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="verFoto('${escHTML(l)}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
+    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 400))}" style="height:120px;border-radius:8px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
     ${fotos.length === 0 ? '<div style="height:120px;width:100%;border-radius:8px;background:var(--cor-fundo-alt);display:flex;align-items:center;justify-content:center;font-size:32px">📦</div>' : ''}
   </div>
 
@@ -196,7 +196,10 @@ async function _htmlFichaBem(bem) {
 
   ${docs.length ? `<h3 class="secao-titulo">Documentos</h3>
   <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">
-    ${docs.map(d => `<a href="${escHTML(d.link)}" target="_blank" rel="noopener" style="padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);text-decoration:none;color:inherit;font-size:14px">📄 ${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')} · ${d.paginas || 1} pág. <span class="texto-suave" style="font-size:12px">${(d.criado_em || '').slice(0, 10)}</span></a>`).join('')}
+    ${docs.map(d => `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
+      <a href="${escHTML(d.link)}" target="_blank" rel="noopener" style="flex:1;text-decoration:none;color:inherit;font-size:14px">📄 ${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')} · ${d.paginas || 1} pág. <span class="texto-suave" style="font-size:12px">${(d.criado_em || '').slice(0, 10)}</span></a>
+      ${d.projeto_id ? `<button class="btn-icone" title="Editar / adicionar páginas" onclick="editarDocBem('${d.id}')">✏️</button>` : ''}
+    </div>`).join('')}
   </div>` : ''}
 
   <div style="display:flex;gap:8px;margin-bottom:16px">

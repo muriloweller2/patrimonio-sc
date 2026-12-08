@@ -537,3 +537,11 @@ body {
   position: absolute; width: 140px; height: 140px; border-radius: 50%;
   border: 3px solid #fff; box-shadow: 0 4px 16px rgba(0,0,0,.6); pointer-events: none;
 }
+.editor-esp {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 52px;
+  padding: 6px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.3);
+  background: rgba(255,255,255,.08); color: #fff; font-size: 11px; cursor: pointer;
+}
+.editor-esp span { display: block; width: 28px; background: currentColor; border-radius: 4px; }
+.editor-esp.ativo { background: #fff; color: #000; }
+.editor-dica { text-align: center; font-size: 12px; opacity: .7; padding: 0 12px 4px; }

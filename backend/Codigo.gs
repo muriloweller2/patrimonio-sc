@@ -222,6 +222,7 @@ function doPost(e) {
 
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, email));
+      case 'baixarArquivo':      return resposta(baixarArquivo(data));
 
       default:
         return resposta({ ok: false, erro: `Ação desconhecida: ${action}` });
@@ -786,39 +787,107 @@ function uploadArquivo(dados, email) {
   if (tipo_doc === 'foto') pasta = obterOuCriarPasta('fotos', pasta);
   else if (tipo_doc === 'documento') pasta = obterOuCriarPasta('documentos', pasta);
 
-  const criar = (b64, nome) => {
-    const blob = Utilities.newBlob(Utilities.base64Decode(b64), tipo_mime, nome);
+  const criar = (b64, nome, mime) => {
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime || tipo_mime, nome);
     const arq = pasta.createFile(blob);
     arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     return arq;
   };
+  const semExt = String(nome_arquivo).replace(/\.[^.]+$/, '');
+
+  // ── FOTO ──
+  if (tipo_doc === 'foto') {
+    garantirColunas('Fotos', ['marcacoes']);
+    let linkEditada = '';
+    if (dados.base64_editada) linkEditada = criar(dados.base64_editada, semExt + '_editada.jpg').getUrl();
+
+    // Reedição de foto já enviada: a original fica; troca só a versão editada
+    if (dados.foto_id) {
+      const atual = lerLinhaPorId('Fotos', dados.foto_id);
+      if (!atual) return { ok: false, erro: 'Foto não encontrada' };
+      if (atual.link_editada) moverParaLixeira(atual.link_editada);
+      atualizarLinhaPorId('Fotos', dados.foto_id, { link_editada: linkEditada, marcacoes: dados.marcacoes || '' });
+      return { ok: true, link: linkEditada };
+    }
+
+    const arquivo = criar(base64, nome_arquivo);
+    const link = arquivo.getUrl();
+    if (bem_id) {
+      salvarItem('Fotos', {
+        bem_id, link_original: link, link_editada: linkEditada,
+        legenda: dados.legenda || '', ordem: dados.ordem || 0,
+        marcacoes: dados.marcacoes || '',
+      }, email);
+    }
+    return { ok: true, link, arquivo_id: arquivo.getId() };
+  }
+
+  // ── DOCUMENTO (PDF + projeto editável .json) ──
   const arquivo = criar(base64, nome_arquivo);
   const link = arquivo.getUrl();
-
-  // Versão editada é guardada à parte; a original nunca é sobrescrita
-  let linkEditada = '';
-  if (tipo_doc === 'foto' && dados.base64_editada) {
-    linkEditada = criar(dados.base64_editada, nome_arquivo.replace(/\.jpg$/i, '') + '_editada.jpg').getUrl();
-  }
-
-  if (bem_id && tipo_doc === 'foto') {
-    salvarItem('Fotos', {
-      bem_id,
-      link_original: link,
-      link_editada: linkEditada,
-      legenda: dados.legenda || '',
-      ordem: dados.ordem || 0,
+  if (tipo_doc === 'documento' && bem_id) {
+    garantirColunas('Documentos', ['link_projeto', 'projeto_id', 'substituido_por']);
+    let linkProjeto = '', projetoId = '';
+    if (dados.projeto_base64) {
+      const prj = criar(dados.projeto_base64, semExt + '.projeto.json', 'application/json');
+      linkProjeto = prj.getUrl(); projetoId = prj.getId();
+    }
+    const novo = salvarItem('Documentos', {
+      bem_id, tipo: dados.subtipo || 'outro', link, paginas: dados.paginas || 1,
+      link_projeto: linkProjeto, projeto_id: projetoId,
     }, email);
-  } else if (bem_id && tipo_doc === 'documento') {
-    salvarItem('Documentos', {
-      bem_id,
-      tipo: dados.subtipo || 'outro',
-      link,
-      paginas: dados.paginas || 1,
-    }, email);
+    // nova versão de um documento: a antiga fica guardada, marcada como substituída
+    if (dados.substitui && novo.id) atualizarLinhaPorId('Documentos', dados.substitui, { substituido_por: novo.id });
   }
-
   return { ok: true, link, arquivo_id: arquivo.getId() };
+}
+
+// Baixa um arquivo do Drive (para reeditar fotos e documentos)
+function baixarArquivo(dados) {
+  try {
+    const arq = DriveApp.getFileById(dados.arquivo_id);
+    const blob = arq.getBlob();
+    return { ok: true, base64: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType(), nome: arq.getName() };
+  } catch (e) {
+    return { ok: false, erro: 'Arquivo não encontrado no Drive' };
+  }
+}
+
+// Cria colunas que faltam no fim do cabeçalho (atualiza planilhas antigas)
+function garantirColunas(nomeAba, colunas) {
+  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const faltam = colunas.filter(c => !header.includes(c));
+  if (faltam.length) aba.getRange(1, header.length + 1, 1, faltam.length).setValues([faltam]);
+}
+
+function lerLinhaPorId(nomeAba, id) {
+  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const [header, ...rows] = aba.getDataRange().getValues();
+  const iId = header.indexOf('id');
+  const row = rows.find(r => r[iId] === id);
+  if (!row) return null;
+  const o = {}; header.forEach((k, j) => o[k] = row[j]);
+  return o;
+}
+
+function atualizarLinhaPorId(nomeAba, id, campos) {
+  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const [header, ...rows] = aba.getDataRange().getValues();
+  const iId = header.indexOf('id');
+  const i = rows.findIndex(r => r[iId] === id);
+  if (i < 0) return false;
+  Object.keys(campos).forEach(k => {
+    const c = header.indexOf(k);
+    if (c >= 0) aba.getRange(i + 2, c + 1).setValue(campos[k]);
+  });
+  return true;
+}
+
+function moverParaLixeira(link) {
+  const m = String(link).match(/\/d\/([\w-]+)|[?&]id=([\w-]+)/);
+  if (!m) return;
+  try { DriveApp.getFileById(m[1] || m[2]).setTrashed(true); } catch (e) {}
 }
 
 // Anexar fotos/documentos a um bem já cadastrado: garante a pasta do bem no Drive

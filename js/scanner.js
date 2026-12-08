@@ -12,14 +12,54 @@ const _SC_DET = 320;       // largura usada na detecção ao vivo
 const _SC_PAG = 2480;      // lado menor da página final (~300 dpi em A4)
 
 // opcoes: { onConcluir(doc) } — doc = { id, nome, base64, tipo, paginas, url_local }
-function abrirScanner(opcoes = {}) {
+// opcoes.projeto: documento salvo antes (para adicionar páginas e reeditar marcações)
+async function abrirScanner(opcoes = {}) {
   _sc.opcoes = opcoes; _sc.paginas = []; _sc.tipo = 'outro';
   document.getElementById('sc-wrap')?.remove();
   const wrap = document.createElement('div');
   wrap.id = 'sc-wrap';
   wrap.className = 'scanner-view';
   document.body.appendChild(wrap);
+  if (opcoes.projeto) {
+    wrap.innerHTML = '<div style="margin:auto;text-align:center">⏳ Abrindo documento...</div>';
+    try {
+      await _scCarregarProjeto(opcoes.projeto);
+      _scTelaPaginas();
+    } catch (e) {
+      _scFechar();
+      mostrarToast('Não foi possível abrir o documento: ' + e.message, 'erro');
+    }
+    return;
+  }
   _scTelaTipo();
+}
+
+// Projeto = páginas endireitadas (sem filtro e sem marcações) + modo, giro e marcações
+async function _scCriarProjeto() {
+  const paginas = [];
+  for (const p of _sc.paginas) {
+    paginas.push({
+      recorte: p.recorte.toDataURL('image/jpeg', 0.88),
+      modo: p.modo, rot: p.rot, estado: p.estado || null,
+    });
+  }
+  return { versao: 1, tipo: _sc.tipo, paginas };
+}
+
+async function _scCarregarProjeto(prj) {
+  if (typeof prj === 'string') prj = JSON.parse(prj);
+  _sc.tipo = prj.tipo || 'outro';
+  for (const pp of prj.paginas || []) {
+    const img = await new Promise((ok, erro) => {
+      const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('página corrompida')); i.src = pp.recorte;
+    });
+    const recorte = document.createElement('canvas');
+    recorte.width = img.naturalWidth; recorte.height = img.naturalHeight;
+    recorte.getContext('2d').drawImage(img, 0, 0);
+    const pag = { foto: null, cantos: null, recorte, modo: pp.modo || 'documento', rot: pp.rot || 0, estado: pp.estado || null };
+    _scRenderPagina(pag);
+    _sc.paginas.push(pag);
+  }
 }
 
 function _scFechar() {
@@ -367,7 +407,7 @@ function _scReduzir(img, max) {
 
 async function _scProcessarPagina(pag) {
   pag.recorte = _scEndireitar(pag.foto, pag.cantos);
-  pag.editada = null;
+  pag.estado = null;
   _scRenderPagina(pag);
 }
 
@@ -375,6 +415,7 @@ function _scRenderPagina(pag) {
   let c = pag.recorte;
   for (let i = 0; i < pag.rot; i++) c = _scGirar90(c);
   pag.final = _scFiltro(c, pag.modo);
+  pag.editada = pag.estado ? aplicarEstadoEdicao(pag.final, pag.estado) : null;
 }
 
 // Homografia: mapeia retângulo (0..w,0..h) → quadrilátero da foto
@@ -591,7 +632,9 @@ function _scTelaPagina(i) {
       ${modos.map(([m, n]) => `<button class="editor-chip ${p.modo === m ? 'ativo' : ''}" onclick="_scModo(${i}, '${m}')">${n}</button>`).join('')}
     </div>
     <div class="editor-barra">
-      <button class="editor-chip" onclick="_scAjustarCantos(${i}, false)">⛶ Cantos</button>
+      ${p.foto ? `<button class="editor-chip" onclick="_scAjustarCantos(${i}, false)">⛶ Cantos</button>` : ''}
+      ${i > 0 ? `<button class="editor-chip" onclick="_scMoverPagina(${i}, -1)">← Mover</button>` : ''}
+      ${i < _sc.paginas.length - 1 ? `<button class="editor-chip" onclick="_scMoverPagina(${i}, 1)">Mover →</button>` : ''}
       <button class="editor-chip" onclick="_scGirarPagina(${i})">⟳ Girar</button>
     </div>
     <div class="editor-barra" style="padding-bottom:max(12px, env(safe-area-inset-bottom))">
@@ -600,20 +643,26 @@ function _scTelaPagina(i) {
 }
 
 function _scAvisoEdicao(p) {
-  if (p.editada && !confirm('As marcações desta página serão perdidas. Continuar?')) return false;
-  p.editada = null; return true;
+  if (p.estado && !confirm('As marcações desta página serão perdidas. Continuar?')) return false;
+  p.estado = null; return true;
 }
-function _scModo(i, m) { const p = _sc.paginas[i]; if (!_scAvisoEdicao(p)) return; p.modo = m; _scRenderPagina(p); _scTelaPagina(i); }
+// trocar o modo mantém as marcações (mesma geometria)
+function _scModo(i, m) { const p = _sc.paginas[i]; p.modo = m; _scRenderPagina(p); _scTelaPagina(i); }
 function _scGirarPagina(i) { const p = _sc.paginas[i]; if (!_scAvisoEdicao(p)) return; p.rot = (p.rot + 1) % 4; _scRenderPagina(p); _scTelaPagina(i); }
+function _scMoverPagina(i, d) {
+  const j = i + d;
+  [_sc.paginas[i], _sc.paginas[j]] = [_sc.paginas[j], _sc.paginas[i]];
+  _scTelaPagina(j);
+}
 function _scApagarPagina(i) {
   if (!confirm(`Apagar a página ${i + 1}?`)) return;
   _sc.paginas.splice(i, 1); _scTelaPaginas();
 }
 function _scMarcar(i) {
   const p = _sc.paginas[i];
-  abrirEditorImagem(p.editada || p.final, {
-    titulo: `Marcar página ${i + 1}`, marcaTexto: true, maxLado: 3508,
-    onConcluir: (c) => { p.editada = c; _scTelaPagina(i); },
+  abrirEditorImagem(p.final, {
+    titulo: `Página ${i + 1}`, marcaTexto: true, maxLado: 3508, estado: p.estado,
+    onConcluir: (c, estado) => { p.estado = estado; p.editada = estado ? c : null; _scTelaPagina(i); },
   });
 }
 
@@ -640,6 +689,7 @@ async function _scConcluir() {
       tipo: _sc.tipo, paginas: imgs.length,
       url_local: URL.createObjectURL(blob),
       miniatura: _scMiniatura(_sc.paginas[0]),
+      projeto: await _scCriarProjeto(),
     };
     const cb = _sc.opcoes.onConcluir;
     _sc.paginas = [];

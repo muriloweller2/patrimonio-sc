@@ -167,6 +167,7 @@ async function _enviarArquivosFila(item, resultado) {
         pasta_id: pastaId, nome_arquivo: foto.nome,
         tipo_mime: 'image/jpeg', base64: foto.base64,
         base64_editada: foto.base64_editada || '',
+        foto_id: foto.foto_id || '', marcacoes: foto.marcacoes || '',
         bem_id: resultado.id || item.bem_id, tipo_doc: 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });
@@ -182,6 +183,8 @@ async function _enviarArquivosFila(item, resultado) {
         tipo_mime: 'application/pdf', base64: doc.base64,
         bem_id: resultado.id || item.bem_id, tipo_doc: 'documento',
         subtipo: doc.tipo, paginas: doc.paginas,
+        projeto_base64: doc.projeto_json ? await textoParaBase64(doc.projeto_json) : '',
+        substitui: doc.substitui || '',
       });
     } catch (e) {
       console.warn('Erro ao enviar doc:', e);

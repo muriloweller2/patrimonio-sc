@@ -70,7 +70,7 @@ async function _novaFoto(file) {
     nome: `foto_${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`,
     base64: await blobParaBase64(blob),
     url_local: URL.createObjectURL(blob),
-    base64_editada: '', url_editada: '',
+    base64_editada: '', url_editada: '', estado: null,
     legenda: '',
     ordem: _fotosForm.length,
   };
@@ -151,9 +151,19 @@ function _voltarOriginal(i) {
   const f = _fotosForm[i];
   if (!f || !confirm('Descartar as marcações e usar a foto original?')) return;
   if (f.url_editada) URL.revokeObjectURL(f.url_editada);
-  f.url_editada = ''; f.base64_editada = '';
+  f.url_editada = ''; f.base64_editada = ''; f.estado = null;
   _renderFotos();
   menuFoto(i);
+}
+
+// Guarda a versão editada + o estado (marcações continuam editáveis depois)
+async function _aplicarEdicaoFoto(f, canvas, estado) {
+  if (f.url_editada) URL.revokeObjectURL(f.url_editada);
+  f.estado = estado;
+  if (!estado) { f.url_editada = ''; f.base64_editada = ''; return; }
+  const blob = await canvasParaBlob(canvas, 0.85);
+  f.url_editada = URL.createObjectURL(blob);
+  f.base64_editada = await blobParaBase64(blob);
 }
 
 // Edita a partir da ORIGINAL; a original continua guardada
@@ -163,11 +173,9 @@ function editarFoto(i) {
   fecharModal();
   abrirEditorImagem(f.url_local, {
     titulo: `Foto ${i + 1}${f.legenda ? ' · ' + f.legenda : ''}`,
-    onConcluir: async (canvas) => {
-      const blob = await canvasParaBlob(canvas, 0.85);
-      if (f.url_editada) URL.revokeObjectURL(f.url_editada);
-      f.url_editada = URL.createObjectURL(blob);
-      f.base64_editada = await blobParaBase64(blob);
+    estado: f.estado,
+    onConcluir: async (canvas, estado) => {
+      await _aplicarEdicaoFoto(f, canvas, estado);
       _renderFotos();
       menuFoto(i);
     },
@@ -175,7 +183,9 @@ function editarFoto(i) {
   });
 }
 
-function obterFotosForm() { return _fotosForm.map(({ url_local, url_editada, ...f }) => f); }
+function obterFotosForm() {
+  return _fotosForm.map(({ url_local, url_editada, estado, ...f }) => ({ ...f, marcacoes: estado ? JSON.stringify(estado) : '' }));
+}
 
 // ── Documentos ───────────────────────────────────────────────────
 
@@ -198,8 +208,26 @@ function _renderDocs() {
         <span class="texto-suave">${d.paginas} página(s) · PDF</span>
       </div>
       <button class="btn-icone" onclick="window.open('${d.url_local}','_blank')" title="Ver">👁️</button>
+      <button class="btn-icone" onclick="editarDocForm(${i})" title="Editar / mais páginas">✏️</button>
       <button class="btn-icone" onclick="removerDocForm(${i})" title="Apagar">🗑️</button>
     </div>`).join('');
+}
+
+function editarDocForm(i) {
+  const d = _docsForm[i];
+  if (!d?.projeto) return;
+  abrirScanner({
+    projeto: d.projeto,
+    onConcluir: (novo) => {
+      if (d.url_local) URL.revokeObjectURL(d.url_local);
+      _docsForm[i] = novo; _renderDocs();
+    },
+  });
+}
+
+function _docParaFila(doc, extra = {}) {
+  const { url_local, miniatura, projeto, ...d } = doc;
+  return { ...d, ...extra, projeto_json: projeto ? JSON.stringify(projeto) : '' };
 }
 
 function removerDocForm(i) {
@@ -209,7 +237,7 @@ function removerDocForm(i) {
   _renderDocs();
 }
 
-function obterDocsForm() { return _docsForm.map(({ url_local, miniatura, ...d }) => d); }
+function obterDocsForm() { return _docsForm.map(d => _docParaFila(d)); }
 
 // ── Anexar a um bem já cadastrado (ficha do bem) ─────────────────
 
@@ -253,10 +281,9 @@ function _anexoEditar(bemId) {
   f.legenda = document.getElementById('modal-leg')?.value.trim() || '';
   fecharModal();
   abrirEditorImagem(f.url_local, {
-    onConcluir: async (canvas) => {
-      const blob = await canvasParaBlob(canvas, 0.85);
-      f.url_editada = URL.createObjectURL(blob);
-      f.base64_editada = await blobParaBase64(blob);
+    estado: f.estado,
+    onConcluir: async (canvas, estado) => {
+      await _aplicarEdicaoFoto(f, canvas, estado);
       _modalAnexoFoto(bemId);
     },
     onCancelar: () => _modalAnexoFoto(bemId),
@@ -276,10 +303,80 @@ async function _anexoSalvarFoto(bemId) {
 function anexarDocumentoBem(bemId) {
   abrirScanner({
     onConcluir: async (doc) => {
-      const { url_local, miniatura, ...d } = doc;
-      await enfileirar('ANEXO', { bem_id: bemId }, { docs: [d] });
+      await enfileirar('ANEXO', { bem_id: bemId }, { docs: [_docParaFila(doc)] });
     },
   });
+}
+
+// ── Reeditar fotos e documentos JÁ ENVIADOS (precisa de internet) ─
+
+function _idDrive(link) {
+  const m = String(link || '').match(/\/d\/([\w-]+)|[?&]id=([\w-]+)/);
+  return m ? (m[1] || m[2]) : '';
+}
+
+async function _baixarDoDrive(arquivoId) {
+  if (!navigator.onLine) throw new Error('Sem internet');
+  const res = await chamarBackend('baixarArquivo', { arquivo_id: arquivoId });
+  return res;
+}
+
+async function abrirFotoBem(fotoId) {
+  const f = ((await cacheLer('fotos')) || []).find(x => x.id === fotoId);
+  if (!f) return;
+  const link = f.link_editada || f.link_original;
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3>${escHTML(f.legenda || 'Foto')}</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <img src="${escHTML(linkImagemDrive(link, 1000))}" style="width:100%;max-height:300px;object-fit:contain;border-radius:8px;margin-bottom:12px">
+    <div style="display:flex;gap:8px">
+      <button class="btn-secundario" style="flex:1" onclick="verFoto('${escHTML(link)}')">🔍 Abrir</button>
+      <button class="btn-primario" style="flex:1" onclick="editarFotoBem('${f.id}')">✏️ Editar marcações</button>
+    </div>
+  `);
+}
+
+async function editarFotoBem(fotoId) {
+  const f = ((await cacheLer('fotos')) || []).find(x => x.id === fotoId);
+  if (!f) return;
+  fecharModal();
+  mostrarToast('Baixando a foto original...', 'info');
+  try {
+    const r = await _baixarDoDrive(_idDrive(f.link_original));
+    const blob = base64ParaBlob(r.base64, r.mime || 'image/jpeg');
+    let estado = null;
+    try { estado = f.marcacoes ? JSON.parse(f.marcacoes) : null; } catch {}
+    await abrirEditorImagem(blob, {
+      titulo: f.legenda || 'Foto do bem', estado,
+      onConcluir: async (canvas, est) => {
+        const blobEd = est ? await canvasParaBlob(canvas, 0.85) : null;
+        await enfileirar('ANEXO', { bem_id: f.bem_id }, { fotos: [{
+          foto_id: f.id, nome: `foto_${Date.now()}.jpg`, base64: '',
+          base64_editada: blobEd ? await blobParaBase64(blobEd) : '',
+          marcacoes: est ? JSON.stringify(est) : '', legenda: f.legenda || '', ordem: f.ordem || 0,
+        }] });
+      },
+    });
+  } catch (e) { mostrarToast('Não foi possível abrir: ' + e.message, 'erro'); }
+}
+
+async function editarDocBem(docId) {
+  const d = ((await cacheLer('documentos')) || []).find(x => x.id === docId);
+  if (!d) return;
+  if (!d.projeto_id) { mostrarToast('Documento antigo: não tem dados para edição', 'info'); return; }
+  mostrarToast('Baixando o documento...', 'info');
+  try {
+    const r = await _baixarDoDrive(d.projeto_id);
+    const projeto = JSON.parse(await base64ParaTexto(r.base64));
+    abrirScanner({
+      projeto,
+      onConcluir: async (doc) => {
+        await enfileirar('ANEXO', { bem_id: d.bem_id }, { docs: [_docParaFila(doc, { substitui: d.id })] });
+      },
+    });
+  } catch (e) { mostrarToast('Não foi possível abrir: ' + e.message, 'erro'); }
 }
 
 async function _lerArquivo(file) {
