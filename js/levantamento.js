@@ -5,7 +5,7 @@ const _lev = {
   bens: [], subgruposFav: [],
 };
 const _levAtual = {
-  patrimonio: null, foto: null,
+  patrimonio: null, foto: null, fotos: [],
   subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '',
 };
 
@@ -64,7 +64,7 @@ async function _levIniciarScan() {
   _lev.setorNome = document.getElementById('lev-setor')?.value || '';
   _lev.localNome = document.getElementById('lev-local')?.value || '';
   _lev.bens = [];
-  Object.assign(_levAtual, { patrimonio: null, foto: null, subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
+  _levLiberarFotos(); Object.assign(_levAtual, { patrimonio: null, foto: null, fotos: [], subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
   document.getElementById('tela-levantamento').innerHTML = await _htmlLevScan();
 }
 
@@ -104,6 +104,7 @@ async function _htmlLevScan() {
       <button class="btn-primario btn-incorporar" style="flex:1" onclick="_levEscanear()">📷 Escanear plaqueta</button>
       <button class="btn-secundario" onclick="_levEntrarManual()">⌨ Digitar</button>
     </div>
+    <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_levTirarFoto()">📸 Tirar foto <span id="lev-n-fotos"></span></button>
 
     <div class="campo-grupo">
       <label class="campo-label">Classificação rápida</label>
@@ -113,13 +114,12 @@ async function _htmlLevScan() {
       </div>
     </div>
 
-    <div id="lev-form-extra" style="display:none" class="campo-grupo">
-      <input type="text" id="lev-descricao" class="campo-input" placeholder="Descrição (opcional)">
+    <div id="lev-form-extra" class="campo-grupo">
+      <input type="text" id="lev-descricao" class="campo-input" placeholder="Breve descrição (opcional)">
     </div>
 
     <div style="display:flex;gap:8px;margin-top:4px">
-      <button class="btn-secundario" style="flex:1" onclick="_levToggleExtra()">+ Descrição</button>
-      <button class="btn-primario btn-levantamento" style="flex:2" id="lev-btn-salvar" onclick="_levSalvar()" disabled>
+      <button class="btn-primario btn-levantamento" style="flex:1" id="lev-btn-salvar" onclick="_levSalvar()" disabled>
         Salvar e próximo ➜
       </button>
     </div>
@@ -134,12 +134,13 @@ async function _htmlLevScan() {
 function _levAtualizarBemAtual() {
   const div = document.getElementById('lev-bem-atual');
   if (!div) return;
-  if (_levAtual.patrimonio || _levAtual.foto) {
+  if (_levAtual.patrimonio || _levAtual.fotos.length) {
     div.innerHTML = `<div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--cor-fundo-alt)">
-      ${_levAtual.foto ? `<img src="${_levAtual.foto.url_local}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
+      ${_levAtual.fotos.length ? `<img src="${_levAtual.fotos[_levAtual.fotos.length-1].url_local}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
       <div style="flex:1;min-width:0">
         <div style="font-size:22px;font-weight:700">${escHTML(_levAtual.patrimonio || '—')}</div>
         ${_levAtual.subgrupoNome ? `<div style="font-size:13px;opacity:.7">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
+        ${_levAtual.fotos.length ? `<div style="font-size:12px;opacity:.6">📸 ${_levAtual.fotos.length} foto(s)</div>` : ''}
       </div>
       <button onclick="_levLimparAtual()" style="border:none;background:none;cursor:pointer;font-size:20px;color:#d9483b;flex-shrink:0">✕</button>
     </div>`;
@@ -151,8 +152,7 @@ function _levAtualizarBemAtual() {
 }
 
 function _levLimparAtual() {
-  if (_levAtual.foto) URL.revokeObjectURL(_levAtual.foto.url_local);
-  Object.assign(_levAtual, { patrimonio: null, foto: null, subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
+  _levLiberarFotos(); Object.assign(_levAtual, { patrimonio: null, foto: null, fotos: [], subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
   document.querySelectorAll('.btn-subgrupo-rapido').forEach(b => b.classList.remove('selecionado'));
   _levAtualizarBemAtual();
   _levAtualizarSalvarBtn();
@@ -160,7 +160,29 @@ function _levLimparAtual() {
 
 function _levAtualizarSalvarBtn() {
   const btn = document.getElementById('lev-btn-salvar');
-  if (btn) btn.disabled = !_levAtual.patrimonio && !_levAtual.foto;
+  if (btn) btn.disabled = !_levAtual.patrimonio && !_levAtual.fotos.length;
+}
+
+// Fotos do bem atual (câmera nativa, melhor qualidade)
+function _levLiberarFotos() {
+  (_levAtual.fotos || []).forEach(f => f.url_local && URL.revokeObjectURL(f.url_local));
+}
+
+function _levTirarFoto() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*'; input.capture = 'environment';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (!file) return;
+    try {
+      _levAtual.fotos.push(await _novaFoto(file));
+      _levAtualizarBemAtual(); _levAtualizarSalvarBtn();
+    } catch (e) { mostrarToast('Erro na foto: ' + e.message, 'erro'); }
+  };
+  input.click();
 }
 
 // Escaneamento
@@ -262,7 +284,7 @@ function _levToggleExtra() {
 
 // Salvar rascunho
 async function _levSalvar() {
-  if (!_levAtual.patrimonio && !_levAtual.foto) { mostrarToast('Nenhum dado para salvar', 'erro'); return; }
+  if (!_levAtual.patrimonio && !_levAtual.fotos.length) { mostrarToast('Nenhum dado para salvar', 'erro'); return; }
   const dados = {
     id: crypto.randomUUID(),
     patrimonio: _levAtual.patrimonio || '',
@@ -274,15 +296,13 @@ async function _levSalvar() {
     status: 'RASCUNHO',
     data: new Date().toISOString().slice(0, 10),
   };
-  const fotos = _levAtual.foto ? [_levAtual.foto] : [];
+  const fotos = _levAtual.fotos.map(({ url_local, url_editada, estado, ...f }, i) => ({ ...f, ordem: i, marcacoes: '' }));
   await enfileirar('RASCUNHO', dados, { fotos });
   _lev.bens.push({ patrimonio: dados.patrimonio, subgrupo: _levAtual.subgrupoNome });
   // Limpar estado
-  if (_levAtual.foto) URL.revokeObjectURL(_levAtual.foto.url_local);
-  Object.assign(_levAtual, { patrimonio: null, foto: null, subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
+  _levLiberarFotos(); Object.assign(_levAtual, { patrimonio: null, foto: null, fotos: [], subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
   document.querySelectorAll('.btn-subgrupo-rapido').forEach(b => b.classList.remove('selecionado'));
   if (document.getElementById('lev-descricao')) document.getElementById('lev-descricao').value = '';
-  if (document.getElementById('lev-form-extra')) document.getElementById('lev-form-extra').style.display = 'none';
   _levAtualizarBemAtual();
   _levAtualizarSalvarBtn();
   const contador = document.getElementById('lev-contador');
@@ -357,14 +377,7 @@ async function _htmlRascunhos() {
   `;
 }
 
-async function _abrirRascunho(filaId) {
-  const fila = (await filaListar()) || [];
-  const item = fila.find(i => i.id === filaId);
-  if (!item) { mostrarToast('Rascunho não encontrado', 'erro'); return; }
-  // Para finalizar o rascunho, abre a incorporação com dados preenchidos
-  navegar('incorporacao');
-  await iniciarIncorporacao(item.data, filaId);
-}
+function _abrirRascunho(filaId) { return abrirItemFila(filaId); }
 
 // Procura um número em: bens cadastrados (inclui rascunhos já enviados) e fila do aparelho
 async function procurarPatrimonioRepetido(num, ignorarFilaId) {

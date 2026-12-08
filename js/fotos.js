@@ -20,6 +20,36 @@ function docsInit(containerId) {
   _renderDocs();
 }
 
+// Recoloca no formulário as fotos/documentos guardados num item da fila (completar rascunho)
+function fotosCarregar(lista) {
+  _fotosForm = (lista || []).slice().sort((a, b) => (a.ordem || 0) - (b.ordem || 0)).map(f => {
+    let estado = null;
+    try { estado = f.marcacoes ? JSON.parse(f.marcacoes) : (f.estado || null); } catch (e) {}
+    return {
+      id: f.id || crypto.randomUUID(), nome: f.nome, base64: f.base64,
+      url_local: f.base64 ? URL.createObjectURL(base64ParaBlob(f.base64, 'image/jpeg')) : (f.url_local || ''),
+      base64_editada: f.base64_editada || '',
+      url_editada: f.base64_editada ? URL.createObjectURL(base64ParaBlob(f.base64_editada, 'image/jpeg')) : '',
+      estado, legenda: f.legenda || '', ordem: f.ordem || 0,
+    };
+  });
+  _renderFotos();
+}
+
+function docsCarregar(lista) {
+  _docsForm = (lista || []).map(d => {
+    let projeto = null;
+    try { projeto = d.projeto_json ? JSON.parse(d.projeto_json) : null; } catch (e) {}
+    const { projeto_json, ...resto } = d;
+    return {
+      ...resto, projeto,
+      url_local: d.base64 ? URL.createObjectURL(base64ParaBlob(d.base64, 'application/pdf')) : '',
+      miniatura: projeto?.paginas?.[0]?.recorte || '',
+    };
+  });
+  _renderDocs();
+}
+
 function _liberarFoto(f) {
   if (f.url_local) URL.revokeObjectURL(f.url_local);
   if (f.url_editada) URL.revokeObjectURL(f.url_editada);

@@ -59,18 +59,24 @@ function itemPendenciaHTML(item) {
   const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'🔄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊', ANEXO:'📎' }[item.action] || '📋';
   const estadoClass = item.estado === 'erro' ? 'color:#d9483b' : '';
   const hora = item.quando.slice(11, 16);
-  const desc = item.data?.descricao || item.data?.patrimonio || item.id.slice(0, 8);
+  const d = item.data || {};
+  const desc = [d.patrimonio, d.descricao].filter(Boolean).join(' · ') || item.id.slice(0, 8);
+  const editavel = ['RASCUNHO', 'INCORPORACAO'].includes(item.action);
+  const nomeAcao = item.action === 'RASCUNHO' ? 'RASCUNHO · toque para completar' : item.action;
+  const foto = (item.fotos || [])[0];
 
   return `
   <div class="item-pendencia" data-id="${item.id}">
     <input type="checkbox" class="item-pendencia-check" data-id="${item.id}"
       onchange="_atualizarBotaoEnviar()" ${item.estado === 'erro' ? '' : ''}>
-    <div class="item-pendencia-info">
-      <div class="item-pendencia-tipo">${icone} ${item.action}</div>
+    ${foto?.base64 ? `<img src="data:image/jpeg;base64,${foto.base64_editada || foto.base64}" style="width:44px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0" ${editavel ? `onclick="abrirItemFila('${item.id}')"` : ''}>` : ''}
+    <div class="item-pendencia-info" ${editavel ? `onclick="abrirItemFila('${item.id}')" style="cursor:pointer"` : ''}>
+      <div class="item-pendencia-tipo">${icone} ${nomeAcao}</div>
       <div class="item-pendencia-desc">${escHTML(desc)}</div>
       <div class="item-pendencia-hora">${hora}</div>
       ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:12px;text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
     </div>
+    ${editavel ? `<span style="opacity:.4;font-size:14px">✏️</span>` : ''}
     <button onclick="cancelarItemFila('${item.id}')" class="btn-icone" title="Cancelar" style="color:var(--cor-texto-suave);font-size:14px">✕</button>
   </div>`;
 }

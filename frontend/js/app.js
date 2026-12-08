@@ -230,17 +230,40 @@ async function _htmlFichaBem(bem) {
 
 // ── TELA: INCORPORAÇÃO ────────────────────────────────────────
 
-function iniciarIncorporacao(dadosIniciais, filaIdRascunho) {
+// _incFila: item da fila sendo completado/corrigido (rascunho do levantamento ou incorporação ainda não enviada)
+let _incFila = null;
+
+function iniciarIncorporacao(dadosIniciais, filaItem) {
+  _incFila = filaItem || null;
   navegar('incorporacao');
-  document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao(dadosIniciais, filaIdRascunho);
+  document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao();
   fotosInit('inc-fotos-lista');
   docsInit('inc-docs-lista');
+  if (filaItem) { fotosCarregar(filaItem.fotos); docsCarregar(filaItem.docs); }
   if (dadosIniciais) _preencherFormInc(dadosIniciais);
+}
+
+// Abre um item da fila (Enviar / Rascunhos) para completar ou corrigir com calma
+async function abrirItemFila(filaId) {
+  const item = ((await filaListar()) || []).find(i => i.id === filaId);
+  if (!item) { mostrarToast('Item não encontrado', 'erro'); return; }
+  if (!['RASCUNHO', 'INCORPORACAO'].includes(item.action)) return;
+  iniciarIncorporacao(item.data || {}, item);
 }
 
 async function _preencherFormInc(d) {
   if (d.patrimonio) { const el = document.getElementById('inc-patrimonio'); if (el) el.value = d.patrimonio; }
   if (d.descricao)  { const el = document.getElementById('inc-descricao'); if (el) el.value = d.descricao; }
+  const campos = { 'inc-patrimonio-alt': d.patrimonio_alternativo, 'inc-marca': d.marca, 'inc-modelo': d.modelo,
+    'inc-serie': d.numero_serie, 'inc-observacoes': d.observacoes, 'inc-data': d.data };
+  for (const [idc, v] of Object.entries(campos)) { const el = document.getElementById(idc); if (el && v) el.value = v; }
+  if (d.estado_conservacao) {
+    const btn = [...document.querySelectorAll('#tela-incorporacao .btn-estado')].find(b => b.textContent.trim() === d.estado_conservacao);
+    if (btn) selecionarEstado(d.estado_conservacao, btn);
+  }
+  if (d.data && d.data !== new Date().toISOString().slice(0, 10)) {
+    const el = document.getElementById('inc-data'); if (el) verificarDataRetroativa(el, 'btn-salvar-inc');
+  }
   if (d.grupo_id) {
     document.getElementById('inc-grupo-id').value = d.grupo_id;
     const grupos = (await cacheLer('grupos')) || [];
@@ -268,11 +291,15 @@ async function _preencherFormInc(d) {
 }
 
 function _htmlFormIncorporacao() {
+  const rasc = _incFila?.action === 'RASCUNHO';
+  const titulo = rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
+  const voltar = _incFila ? "navegar('pendencias')" : "navegar('inicio')";
   return `
   <div class="pagina-cabecalho">
-    <button onclick="navegar('inicio')" class="btn-icone">←</button>
-    <h2>Incorporar bem</h2>
+    <button onclick="${voltar}" class="btn-icone">←</button>
+    <h2>${titulo}</h2>
   </div>
+  ${rasc ? `<p class="texto-suave" style="font-size:13px;margin:-6px 0 12px">Rascunho do levantamento. Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
 
   <div class="campo-grupo">
     <label>Patrimônio *</label>
@@ -379,53 +406,77 @@ function _htmlFormIncorporacao() {
     <textarea id="inc-observacoes" class="campo-input" rows="3" placeholder="Opcional"></textarea>
   </div>
 
+  ${rasc ? `<button class="btn-secundario w100" style="margin-top:8px" onclick="salvarRascunhoForm()">💾 Salvar rascunho (completar depois)</button>` : ''}
   <button id="btn-salvar-inc" class="btn-primario btn-incorporar w100" style="margin-top:8px" onclick="salvarIncorporacao()">
-    Salvar bem
+    ${rasc ? '✓ Finalizar cadastro' : _incFila ? 'Salvar correção' : 'Salvar bem'}
   </button>
   <div style="height:20px"></div>`;
 }
 
+function _lerFormInc() {
+  const v = id => document.getElementById(id)?.value.trim() || '';
+  return {
+    id: _incFila?.data?.id || _incFila?.bem_id || crypto.randomUUID(),
+    patrimonio: v('inc-patrimonio'),
+    patrimonio_alternativo: v('inc-patrimonio-alt'),
+    descricao: v('inc-descricao'),
+    grupo_id: v('inc-grupo-id'), subgrupo_id: v('inc-subgrupo-id'),
+    setor_id: v('inc-setor-id'), local_id: v('inc-local-id'),
+    estado_conservacao: v('inc-estado'),
+    marca: v('inc-marca'), modelo: v('inc-modelo'), numero_serie: v('inc-serie'),
+    observacoes: v('inc-observacoes'),
+    data: v('inc-data') || new Date().toISOString().slice(0, 10),
+  };
+}
+
+// Grava de volta no próprio item da fila (não cria outro)
+async function _gravarItemFila(action, dados) {
+  await filaAtualizar(_incFila.id, {
+    action, bem_id: dados.id, data: dados, estado: 'pendente', erro: '',
+    fotos: obterFotosForm(), docs: obterDocsForm(),
+  });
+  _incFila = null;
+  fotosInit('inc-fotos-lista'); docsInit('inc-docs-lista');
+  await _atualizarBadgePendencias();
+  navegar('pendencias');
+}
+
+async function salvarRascunhoForm() {
+  const dados = { ..._lerFormInc(), status: 'RASCUNHO' };
+  if (dados.patrimonio && !/^\d{6}$/.test(dados.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos', 'erro'); return; }
+  if (!dados.patrimonio && obterFotosForm().length === 0) { mostrarToast('Rascunho precisa de número ou foto', 'erro'); return; }
+  await _gravarItemFila('RASCUNHO', dados);
+  mostrarToast('Rascunho atualizado ✓', 'ok');
+}
+
 async function salvarIncorporacao() {
-  const patrimonio = document.getElementById('inc-patrimonio')?.value.trim();
-  const descricao  = document.getElementById('inc-descricao')?.value.trim();
-  const grupoId    = document.getElementById('inc-grupo-id')?.value;
-  const subgrupoId = document.getElementById('inc-subgrupo-id')?.value;
-  const setorId    = document.getElementById('inc-setor-id')?.value;
-  const localId    = document.getElementById('inc-local-id')?.value;
-  const estado     = document.getElementById('inc-estado')?.value;
-
-  // Validações
-  if (!patrimonio || !/^\d{6}$/.test(patrimonio)) {
-    mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return;
-  }
-  if (!descricao) { mostrarToast('Informe a descrição', 'erro'); return; }
-  if (!grupoId)   { mostrarToast('Selecione o grupo', 'erro'); return; }
-  if (!subgrupoId){ mostrarToast('Selecione o subgrupo', 'erro'); return; }
-  if (!setorId)   { mostrarToast('Selecione o setor', 'erro'); return; }
-  if (!localId)   { mostrarToast('Selecione o local', 'erro'); return; }
-  if (!estado)    { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
-
+  const d = _lerFormInc();
+  if (!/^\d{6}$/.test(d.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return; }
+  if (d.patrimonio_alternativo && !/^\d{6}$/.test(d.patrimonio_alternativo)) { mostrarToast('Patrimônio alternativo deve ter 6 dígitos', 'erro'); return; }
+  if (d.patrimonio_alternativo && d.patrimonio_alternativo === d.patrimonio) { mostrarToast('O alternativo não pode ser igual ao patrimônio', 'erro'); return; }
+  if (!d.descricao)          { mostrarToast('Informe a descrição', 'erro'); return; }
+  if (!d.grupo_id)           { mostrarToast('Selecione o grupo', 'erro'); return; }
+  if (!d.subgrupo_id)        { mostrarToast('Selecione o subgrupo', 'erro'); return; }
+  if (!d.setor_id)           { mostrarToast('Selecione o setor', 'erro'); return; }
+  if (!d.local_id)           { mostrarToast('Selecione o local', 'erro'); return; }
+  if (!d.estado_conservacao) { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
   const fotos = obterFotosForm();
   if (fotos.length === 0) { mostrarToast('Adicione pelo menos uma foto', 'erro'); return; }
 
-  const dados = {
-    id: crypto.randomUUID(),
-    patrimonio,
-    patrimonio_alternativo: document.getElementById('inc-patrimonio-alt')?.value.trim() || '',
-    descricao,
-    grupo_id:          grupoId,
-    subgrupo_id:       subgrupoId,
-    setor_id:          setorId,
-    local_id:          localId,
-    estado_conservacao: estado,
-    marca:    document.getElementById('inc-marca')?.value.trim()  || '',
-    modelo:   document.getElementById('inc-modelo')?.value.trim() || '',
-    numero_serie: document.getElementById('inc-serie')?.value.trim() || '',
-    observacoes:  document.getElementById('inc-observacoes')?.value.trim() || '',
-    data: document.getElementById('inc-data')?.value || new Date().toISOString().slice(0,10),
-  };
+  // Número repetido (ignora o próprio item da fila que está sendo completado)
+  for (const num of [d.patrimonio, d.patrimonio_alternativo].filter(Boolean)) {
+    const rep = await procurarPatrimonioRepetido(num, _incFila?.id);
+    if (rep && !(rep.onde === 'bem' && rep.bem?.id === d.id)) {
+      mostrarToast(`${num} já existe: ${rep.texto}`, 'erro'); return;
+    }
+  }
 
-  await enfileirar('INCORPORACAO', dados, { fotos, docs: obterDocsForm() });
+  if (_incFila) {
+    await _gravarItemFila('INCORPORACAO', { ...d, status: 'ATIVO' });
+    mostrarToast('Cadastro finalizado ✓ · aguardando envio', 'ok');
+    return;
+  }
+  await enfileirar('INCORPORACAO', d, { fotos, docs: obterDocsForm() });
   fotosInit('inc-fotos-lista');
   docsInit('inc-docs-lista');
   navegar('inicio');

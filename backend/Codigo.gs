@@ -698,8 +698,15 @@ function salvarRascunho(dados, email) {
     if (dados.status === 'ATIVO') {
       registrarMovimentacao({ bem_id: id, tipo: 'INCORPORACAO', detalhes: JSON.stringify({ origem: 'rascunho' }), data_hora: agora }, email);
     }
-    return { ok: true, id };
+    return { ok: true, id, pasta_drive: bemExistente.pasta_drive || '' };
   }
+
+  if (dados.patrimonio) {
+    const erroNum = validarNumeroPatrimonio(dados.patrimonio, id);
+    if (erroNum) return { ok: false, erro: erroNum };
+  }
+  // Pasta no Drive já na hora do rascunho, para as fotos do levantamento subirem
+  const pastaId = criarPastaBem(`${dados.patrimonio || 'SEM NUMERO'} - ${dados.descricao || 'Rascunho'}`);
 
   const bem = {
     id,
@@ -712,16 +719,17 @@ function salvarRascunho(dados, email) {
     local_id: dados.local_id || '',
     estado_conservacao: dados.estado_conservacao || '',
     status: 'RASCUNHO',
-    marca: '', modelo: '', numero_serie: '', valor: '', observacoes: '',
+    marca: dados.marca || '', modelo: dados.modelo || '', numero_serie: dados.numero_serie || '',
+    valor: dados.valor || '', observacoes: dados.observacoes || '',
     lancado_wareline: false,
-    pasta_drive: '',
+    pasta_drive: pastaId,
     criado_em: dados.data || agora,
     criado_por: email,
   };
 
   const linha = header.map(k => bem[k] !== undefined ? bem[k] : '');
   abaBens.appendRow(linha);
-  return { ok: true, id };
+  return { ok: true, id, pasta_drive: pastaId };
 }
 
 // ─── INVENTÁRIO ───────────────────────────────────────────────────────────────
