@@ -56,7 +56,7 @@ async function renderizarPendencias() {
 }
 
 function itemPendenciaHTML(item) {
-  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'🔄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊' }[item.action] || '📋';
+  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'🔄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊', ANEXO:'📎' }[item.action] || '📋';
   const estadoClass = item.estado === 'erro' ? 'color:#d9483b' : '';
   const hora = item.quando.slice(11, 16);
   const desc = item.data?.descricao || item.data?.patrimonio || item.id.slice(0, 8);
@@ -166,6 +166,7 @@ async function _enviarArquivosFila(item, resultado) {
       await uploadArquivo({
         pasta_id: pastaId, nome_arquivo: foto.nome,
         tipo_mime: 'image/jpeg', base64: foto.base64,
+        base64_editada: foto.base64_editada || '',
         bem_id: resultado.id || item.bem_id, tipo_doc: 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });

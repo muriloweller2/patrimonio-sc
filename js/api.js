@@ -38,6 +38,7 @@ async function carregarTudo() {
   await cacheSalvar('retiradaItens', res.retiradaItens || []);
   await cacheSalvar('inventarios', res.inventarios || []);
   await cacheSalvar('fotos', res.fotos || []);
+  await cacheSalvar('documentos', res.documentos || []);
   await cacheSalvar('movimentacoes', res.movimentacoes || []);
   await cacheSalvar('ultimaSincronizacao', res.carregadoEm);
   return res;

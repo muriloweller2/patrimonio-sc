@@ -315,6 +315,7 @@ function carregarTudo(email) {
     retiradaItens: lerAba('RetiradaItens'),
     inventarios: lerAba('Inventarios'),
     fotos: lerAba('Fotos'),
+    documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
   };
@@ -364,6 +365,7 @@ function processarFila(itens, email) {
         case 'BAIXA':          res = salvarBaixa(item.data, email); break;
         case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
         case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
+        case 'ANEXO':          res = prepararAnexo(item.data, email); break;
         default:
           res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
       }
@@ -780,18 +782,30 @@ function uploadArquivo(dados, email) {
     return { ok: false, erro: 'Pasta não encontrada no Drive' };
   }
 
-  const bytes = Utilities.base64Decode(base64);
-  const blob = Utilities.newBlob(bytes, tipo_mime, nome_arquivo);
-  const arquivo = pasta.createFile(blob);
-  arquivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  // Dentro da pasta do bem: fotos/ e documentos/
+  if (tipo_doc === 'foto') pasta = obterOuCriarPasta('fotos', pasta);
+  else if (tipo_doc === 'documento') pasta = obterOuCriarPasta('documentos', pasta);
 
+  const criar = (b64, nome) => {
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), tipo_mime, nome);
+    const arq = pasta.createFile(blob);
+    arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return arq;
+  };
+  const arquivo = criar(base64, nome_arquivo);
   const link = arquivo.getUrl();
+
+  // Versão editada é guardada à parte; a original nunca é sobrescrita
+  let linkEditada = '';
+  if (tipo_doc === 'foto' && dados.base64_editada) {
+    linkEditada = criar(dados.base64_editada, nome_arquivo.replace(/\.jpg$/i, '') + '_editada.jpg').getUrl();
+  }
 
   if (bem_id && tipo_doc === 'foto') {
     salvarItem('Fotos', {
       bem_id,
       link_original: link,
-      link_editada: '',
+      link_editada: linkEditada,
       legenda: dados.legenda || '',
       ordem: dados.ordem || 0,
     }, email);
@@ -805,6 +819,24 @@ function uploadArquivo(dados, email) {
   }
 
   return { ok: true, link, arquivo_id: arquivo.getId() };
+}
+
+// Anexar fotos/documentos a um bem já cadastrado: garante a pasta do bem no Drive
+function prepararAnexo(dados, email) {
+  const { rowIndex, bem } = encontrarBem(dados.bem_id);
+  if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+  let pastaId = bem.pasta_drive;
+  if (pastaId) {
+    try { DriveApp.getFolderById(pastaId); } catch (e) { pastaId = ''; }
+  }
+  if (!pastaId) {
+    pastaId = criarPastaBem(`${bem.patrimonio} - ${bem.descricao}`);
+    if (!pastaId) return { ok: false, erro: 'Não foi possível criar a pasta do bem' };
+    const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName('Bens');
+    const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+    aba.getRange(rowIndex, header.indexOf('pasta_drive') + 1).setValue(pastaId);
+  }
+  return { ok: true, id: bem.id, pasta_drive: pastaId };
 }
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
