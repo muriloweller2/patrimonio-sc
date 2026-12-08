@@ -158,3 +158,11 @@ body {
 
 /* Overlay */
 .overlay { background: rgba(0,0,0,0.5); }
+
+/* Texto legível em botões, listas e seletores nos dois temas */
+.tema-escuro { color-scheme: dark; }
+.tema-claro  { color-scheme: light; }
+button, select, input, textarea { color: inherit; }
+select option { background: var(--cor-cartao); color: var(--cor-texto); }
+.btn-chip, .sugestao-item, .tab-btn { color: var(--cor-texto); }
+.btn-chip.ativo, .tab-btn.tab-ativo { color: #fff; }

@@ -381,7 +381,7 @@ body {
   cursor: pointer; min-width: 80px; gap: 2px; transition: background 0.15s, border-color 0.15s;
 }
 .btn-subgrupo-rapido small { font-size: 10px; opacity: .55; }
-.btn-subgrupo-rapido.selecionado { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+.btn-subgrupo-rapido.selecionado { background: var(--cor-primario); border-color: var(--cor-primario); color: #fff; }
 .btn-subgrupo-rapido.selecionado small { color: rgba(255,255,255,.75); }
 .btn-subgrupo-outro { opacity: .6; font-style: italic; }
 
@@ -403,7 +403,7 @@ body {
   font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
   background: var(--cor-fundo); flex-shrink: 0; transition: background 0.15s;
 }
-.tab-btn.tab-ativo { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+.tab-btn.tab-ativo { background: var(--cor-primario); border-color: var(--cor-primario); color: #fff; }
 
 /* ── SUGESTÕES DE CADASTRO ───────────────────────────── */
 .lista-sugestoes {
@@ -421,7 +421,7 @@ body {
 }
 .sugestao-item:last-child { border-bottom: none; }
 .sugestao-item:hover { background: var(--cor-fundo-alt); }
-.sugestao-novo { color: var(--cor-primaria); font-style: italic; }
+.sugestao-novo { color: var(--cor-primario); font-style: italic; }
 
 /* ── CHIPS DE BOTÃO (motivo, prazo) ──────────────────── */
 .btn-chip {
@@ -429,7 +429,7 @@ body {
   font-size: 13px; cursor: pointer; background: var(--cor-fundo); flex-shrink: 0;
   transition: background 0.15s;
 }
-.btn-chip.ativo { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+.btn-chip.ativo { background: var(--cor-primario); border-color: var(--cor-primario); color: #fff; }
 
 /* ── PRAZO CHIPS ─────────────────────────────────────── */
 .prazo-chip { font-size: 12px; padding: 3px 10px; border-radius: 10px; font-weight: 500; }
