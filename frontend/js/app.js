@@ -184,7 +184,7 @@ async function _atualizarContadoresTela() {
   const alertaRet = document.getElementById('alerta-retiradas');
   if (alertas && atrasadas.length > 0 && !alertaRet) {
     alertas.insertAdjacentHTML('afterbegin',
-      `<div id="alerta-retiradas" class="alerta-erro" onclick="navegar('fora-hospital')">
+      `<div id="alerta-retiradas" class="alerta-erro" onclick="iniciarForaHospital()">
         🔴 ${atrasadas.length} retirada(s) em atraso — ver detalhes
       </div>`);
   } else if (alertaRet && atrasadas.length === 0) {

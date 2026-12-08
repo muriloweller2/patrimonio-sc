@@ -33,6 +33,7 @@ async function carregarTudo() {
   await cacheSalvar('empresas', res.empresas || []);
   await cacheSalvar('transportadoras', res.transportadoras || []);
   await cacheSalvar('responsaveisFinanceiro', res.responsaveisFinanceiro || []);
+  await cacheSalvar('pessoas', res.pessoas || []);
   await cacheSalvar('usuarios', res.usuarios || []);
   await cacheSalvar('config', res.config || []);
   await cacheSalvar('retiradas', res.retiradas || []);
@@ -53,7 +54,7 @@ async function salvarCadastro(tipo, dados) {
     setor: 'salvarSetor', local: 'salvarLocal',
     grupo: 'salvarGrupo', subgrupo: 'salvarSubgrupo',
     empresa: 'salvarEmpresa', transportadora: 'salvarTransportadora',
-    responsavelFinanceiro: 'salvarResponsavelFinanceiro',
+    responsavelFinanceiro: 'salvarResponsavelFinanceiro', pessoa: 'salvarPessoa',
   };
   const action = acoes[tipo];
   if (!action) throw new Error(`Tipo desconhecido: ${tipo}`);

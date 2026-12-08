@@ -71,12 +71,20 @@ function _htmlFormRetirada() {
     </div>
 
     <div class="campo-grupo">
-      <label class="campo-label">Quem está retirando *</label>
-      <input type="text" id="ret-retirou-nome" class="campo-input" placeholder="Nome completo">
+      <label class="campo-label">Quem está retirando * <span style="font-weight:400;opacity:.6">(técnico, empresa ou transportadora)</span></label>
+      <input type="text" id="ret-retirou-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
+        oninput="pessoaDigitou('ret-retirou')" onfocus="pessoaBuscar('ret-retirou')">
+      <input type="hidden" id="ret-retirou-pid">
+      <div id="ret-retirou-lista" class="lista-sugestoes"></div>
+      <input type="text" id="ret-retirou-doc" class="campo-input" style="margin-top:6px" placeholder="Documento (RG, CPF, crachá) — opcional">
+      <input type="tel" id="ret-retirou-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD — opcional">
     </div>
     <div class="campo-grupo">
-      <label class="campo-label">Documento (RG, CPF, crachá)</label>
-      <input type="text" id="ret-retirou-doc" class="campo-input" placeholder="Opcional">
+      <label class="campo-label">Transportadora (se for ela quem leva)</label>
+      <input type="text" id="ret-transp" class="campo-input" placeholder="Opcional — buscar transportadora..." autocomplete="off"
+        oninput="document.getElementById('ret-transp-id').value='';buscaCadastroGenerico('transportadora',this.value,'ret-transp-lista',(id,nome)=>{document.getElementById('ret-transp').value=nome;document.getElementById('ret-transp-id').value=id;document.getElementById('ret-transp-lista').innerHTML=''})">
+      <input type="hidden" id="ret-transp-id">
+      <div id="ret-transp-lista" class="lista-sugestoes"></div>
     </div>
 
     <div class="campo-grupo">
@@ -276,6 +284,9 @@ function _retColetar() {
     previsao_retorno: document.getElementById('ret-previsao')?.value || null,
     retirado_por_nome: nomePessoa,
     retirado_por_documento: document.getElementById('ret-retirou-doc')?.value.trim() || '',
+    retirado_por_whatsapp: typeof _trTelCompleto === 'function' ? _trTelCompleto(document.getElementById('ret-retirou-tel')?.value) : '',
+    retirado_por_pessoa_id: document.getElementById('ret-retirou-pid')?.value || '',
+    transportadora_id: document.getElementById('ret-transp-id')?.value || '',
     bens_ids: _ret.bens.map(b => b.id),
     data: document.getElementById('ret-data')?.value || new Date().toISOString().slice(0, 10),
   };
@@ -302,6 +313,11 @@ async function _htmlForaHospital() {
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const fora = bens.filter(b => b.status === 'FORA DO HOSPITAL');
+  const rets = (await cacheLer('retiradas')) || [];
+  const retItens = (await cacheLer('retiradaItens')) || [];
+  const retDoBem = id => retItens.filter(i => i.bem_id === id && !i.retornou_em)
+    .map(i => rets.find(r => r.id === i.retirada_id)).filter(Boolean)
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
 
   if (fora.length === 0) {
     return `
@@ -323,7 +339,11 @@ async function _htmlForaHospital() {
     ${fora.map(b => {
       const s = setores.find(x => x.id === b.setor_id);
       const l = locais.find(x => x.id === b.local_id);
-      const previsao = b.previsao_retorno;
+      const r = retDoBem(b.id);
+      const previsao = b.previsao_retorno || (r && String(r.previsao_retorno || '').slice(0, 10)) || '';
+      const st = String(r?.termo_status || '');
+      const termoTxt = !r ? '' : !st ? 'sem termo' : st === 'COMPLETO' ? '✅ termo completo'
+        : st.startsWith('RECUSADO') ? '❌ alguém não concordou' : '⏳ termo aguardando';
       let prazoClass = '';
       let prazoTxt = previsao ? new Date(previsao + 'T00:00:00').toLocaleDateString('pt-BR') : 'Sem previsão';
       if (previsao) {
@@ -338,6 +358,7 @@ async function _htmlForaHospital() {
               <div style="font-weight:700;font-size:16px">${escHTML(b.patrimonio)}</div>
               <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
               <div style="font-size:12px;opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
+              ${r ? `<div style="font-size:12px;margin-top:2px"><b>${escHTML(r.codigo || '')}</b> · ${escHTML(r.motivo || '')} · ${termoTxt}</div>` : ''}
               ${prazoTxt ? `<span class="prazo-chip ${prazoClass}" style="margin-top:6px;display:inline-block">${escHTML(prazoTxt)}</span>` : ''}
             </div>
             <div style="display:flex;flex-direction:column;gap:6px">

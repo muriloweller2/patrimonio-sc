@@ -11,55 +11,103 @@ function _htmlTermoForm() {
   return `
     <h3 class="secao-titulo" style="margin-top:8px">Termo e aprovações</h3>
     <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
-      O responsável do setor e o financeiro recebem o termo no WhatsApp e dão o "de acordo".
-      Você e quem retira assinam aqui no celular.</p>
+      <b>Assinam</b> aqui no celular: quem retira e o responsável pelo patrimônio.<br>
+      O <b>setor</b> e o <b>financeiro</b> só recebem uma mensagem no WhatsApp e tocam em "De acordo".</p>
 
     <div class="campo-grupo">
-      <label class="campo-label">Responsável do setor *</label>
-      <input type="text" id="tr-setor-nome" class="campo-input" placeholder="Nome">
-      <input type="tel" id="tr-setor-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD (ex.: 47 99999-9999)">
+      <label class="campo-label">Responsável do setor (WhatsApp) *</label>
+      <input type="text" id="tr-setor-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
+        oninput="pessoaDigitou('tr-setor')" onfocus="pessoaBuscar('tr-setor')">
+      <input type="hidden" id="tr-setor-pid">
+      <div id="tr-setor-lista" class="lista-sugestoes"></div>
+      <input type="tel" id="tr-setor-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD (ex.: 18 99999-9999)">
       <input type="hidden" id="tr-setor-id">
       <div id="tr-setor-info" style="font-size:12px;opacity:.6;margin-top:4px"></div>
     </div>
 
     <div class="campo-grupo">
-      <label class="campo-label">Responsável do financeiro *</label>
-      <div id="tr-fin-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"></div>
-      <input type="text" id="tr-fin-nome" class="campo-input" placeholder="Nome" oninput="_termo.finId='';_trMarcarFin()">
+      <label class="campo-label">Responsável do financeiro (WhatsApp) *</label>
+      <input type="text" id="tr-fin-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
+        oninput="_termo.finId='';pessoaDigitou('tr-fin')" onfocus="pessoaBuscar('tr-fin')">
+      <input type="hidden" id="tr-fin-pid">
+      <div id="tr-fin-lista" class="lista-sugestoes"></div>
       <input type="tel" id="tr-fin-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD">
     </div>
 
     <label class="aj-linha" style="margin-bottom:6px">
-      <span class="aj-texto"><span>Eu assino como responsável pelo patrimônio</span></span>
+      <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
       <input type="checkbox" id="tr-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}
-        onchange="salvarAjuste('termo_patrimonio', this.checked);document.getElementById('tr-eu-nome').style.display=this.checked?'block':'none'">
+        onchange="salvarAjuste('termo_patrimonio', this.checked);document.getElementById('tr-eu-nome-grupo').style.display=this.checked?'block':'none'">
     </label>
-    <input type="text" id="tr-eu-nome" class="campo-input" placeholder="Seu nome no termo" value="${escHTML(ajuste('nome') || '')}"
-      style="margin-bottom:10px;${ajuste('termo_patrimonio') ? '' : 'display:none'}">
+    <div class="campo-grupo" id="tr-eu-nome-grupo" style="${ajuste('termo_patrimonio') ? '' : 'display:none'}">
+      <input type="text" id="tr-eu-nome" class="campo-input" placeholder="Nome do responsável pelo patrimônio" autocomplete="off"
+        value="${escHTML(ajuste('nome') || '')}" oninput="pessoaDigitou('tr-eu')" onfocus="pessoaBuscar('tr-eu')">
+      <input type="hidden" id="tr-eu-pid">
+      <div id="tr-eu-lista" class="lista-sugestoes"></div>
+    </div>
 
     <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_trEditarTextos()">✏️ Editar o texto do termo</button>
   `;
 }
 
 async function _trPrepararFormulario() {
-  const resp = ((await cacheLer('responsaveisFinanceiro')) || []).filter(r => !(r.ativo === false || String(r.ativo).toUpperCase() === 'FALSE'));
-  const chips = document.getElementById('tr-fin-chips');
-  if (chips) chips.innerHTML = resp.map(r =>
-    `<button class="btn-chip btn-fin-tr" data-id="${escHTML(r.id)}" onclick="_trEscolherFin('${escHTML(r.id)}')">${escHTML(r.nome)}</button>`).join('');
-  _termo.financeiros = resp;
+  _termo.financeiros = ((await cacheLer('responsaveisFinanceiro')) || []).filter(r => !(r.ativo === false || String(r.ativo).toUpperCase() === 'FALSE'));
 }
 
-function _trEscolherFin(id) {
-  const r = (_termo.financeiros || []).find(x => x.id === id);
-  if (!r) return;
-  _termo.finId = id;
-  document.getElementById('tr-fin-nome').value = r.nome;
-  document.getElementById('tr-fin-tel').value = _trTelVisivel(r.whatsapp);
-  _trMarcarFin();
+// ── PESSOAS: busca enquanto digita (nome, cargo, WhatsApp, documento) ──
+// Campos de um prefixo: <prefixo>-nome, -lista, -pid e, se houver, -tel e -doc
+
+const _pesLista = {};
+const _ativoCad = x => !(x.ativo === false || String(x.ativo).toUpperCase() === 'FALSE');
+
+async function pessoasTodas() {
+  const ps = ((await cacheLer('pessoas')) || []).filter(_ativoCad).map(p => ({ ...p }));
+  const fins = ((await cacheLer('responsaveisFinanceiro')) || []).filter(_ativoCad);
+  for (const r of fins) {
+    const p = ps.find(x => normalizar(x.nome) === normalizar(r.nome));
+    if (p) { p._finId = r.id; if (!p.whatsapp) p.whatsapp = r.whatsapp; }
+    else ps.push({ id: '', nome: r.nome, cargo: r.cargo || 'Financeiro', whatsapp: r.whatsapp, _finId: r.id });
+  }
+  return ps;
 }
 
-function _trMarcarFin() {
-  document.querySelectorAll('.btn-fin-tr').forEach(b => b.classList.toggle('ativo', b.dataset.id === _termo.finId));
+function pessoaDigitou(prefixo) {
+  const pid = document.getElementById(prefixo + '-pid');
+  if (pid) pid.value = '';
+  pessoaBuscar(prefixo);
+}
+
+async function pessoaBuscar(prefixo) {
+  const box = document.getElementById(prefixo + '-lista');
+  const inp = document.getElementById(prefixo + '-nome');
+  if (!box || !inp) return;
+  const t = normalizar(inp.value.trim());
+  const palavras = t.split(/\s+/).filter(Boolean);
+  const res = (await pessoasTodas())
+    .filter(p => palavras.every(w => normalizar(`${p.nome} ${p.cargo || ''}`).includes(w)))
+    .sort((a, b) => (normalizar(a.nome).startsWith(t) ? 0 : 1) - (normalizar(b.nome).startsWith(t) ? 0 : 1) ||
+      normalizar(a.nome).localeCompare(normalizar(b.nome)))
+    .slice(0, 20);
+  _pesLista[prefixo] = res;
+  const exato = res.some(p => normalizar(p.nome) === t);
+  let html = res.map((p, i) => `<div class="sugestao-item" onpointerdown="event.preventDefault()" onclick="_pessoaEscolher('${prefixo}',${i})">
+      <b>${escHTML(p.nome)}</b>${p.cargo ? ` <span style="opacity:.6">· ${escHTML(p.cargo)}</span>` : ''}
+      ${p.whatsapp ? `<div style="font-size:12px;opacity:.6">📱 ${escHTML(_trTelVisivel(p.whatsapp))}</div>` : ''}</div>`).join('');
+  if (t && !exato) html += `<div class="sugestao-item" style="opacity:.7;cursor:default">＋ "${escHTML(inp.value.trim())}" é nova: fica cadastrada ao gerar o termo</div>`;
+  if (!html) html = `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhuma pessoa cadastrada ainda. Digite o nome.</div>`;
+  box.innerHTML = html;
+}
+
+function _pessoaEscolher(prefixo, i) {
+  const p = (_pesLista[prefixo] || [])[i];
+  if (!p) return;
+  const el = suf => document.getElementById(`${prefixo}-${suf}`);
+  el('nome').value = p.nome;
+  if (el('pid')) el('pid').value = p.id || '';
+  if (el('tel') && p.whatsapp) el('tel').value = _trTelVisivel(p.whatsapp);
+  if (el('doc') && p.documento) el('doc').value = p.documento;
+  if (prefixo === 'tr-fin') _termo.finId = p._finId || '';
+  el('lista').innerHTML = '';
 }
 
 // Setor do primeiro bem → responsável lembrado no cadastro do setor
@@ -206,7 +254,9 @@ function _renderTermo() {
       ${t.bens.map(b => `<div><b>${escHTML(b.patrimonio)}</b> ${escHTML(b.descricao || '')}</div>`).join('')}
       <div style="opacity:.7;margin-top:6px">${escHTML(t.motivo || '')} → ${escHTML(t.destino || '')}</div>
     </div>
-    ${completo && t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">📄 Abrir termo assinado (PDF)</a>` : ''}
+    ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">📄 Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
+    ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">💾 Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
+      <p class="texto-suave" style="font-size:12px;margin:-4px 0 12px">O PDF também é salvo sozinho na pasta da retirada quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">👁 Ver como está o termo</a>` : ''}
     ${t.participantes.map(_htmlParticipante).join('')}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">🔄 Atualizar</button>
@@ -270,6 +320,20 @@ async function _trCompartilhar(id) {
   if (navigator.share) { try { await navigator.share({ text: texto }); } catch (e) {} return; }
   try { await navigator.clipboard.writeText(texto); mostrarToast('Mensagem copiada ✓', 'ok'); }
   catch (e) { prompt('Copie a mensagem:', texto); }
+}
+
+async function _trGerarPdf() {
+  const btn = document.getElementById('tr-btn-pdf');
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando PDF...'; }
+  try {
+    await chamarBackend('gerarPdfTermo', { retirada_id: _termo.atual.id });
+    mostrarToast('PDF salvo na pasta da retirada ✓', 'ok');
+    carregarTudo().catch(() => {});
+    abrirTermo(_termo.atual.id);
+  } catch (e) {
+    mostrarToast('Erro: ' + e.message, 'erro');
+    if (btn) { btn.disabled = false; btn.textContent = '💾 Salvar PDF no Drive agora'; }
+  }
 }
 
 async function _trNovoLink(id) {
@@ -355,6 +419,7 @@ async function _trUsarAss(id) {
     const res = await chamarBackend('assinarTermo', { assinatura_id: id, imagem, documento: docEl ? docEl.value.trim() : undefined });
     document.getElementById('tr-assinatura').remove();
     mostrarToast(res.termo_status === 'COMPLETO' ? 'Termo completo! PDF salvo no Drive ✓' : 'Assinatura salva ✓', 'ok');
+    carregarTudo().catch(() => {});
     abrirTermo(_termo.atual.id);
   } catch (e) {
     mostrarToast('Erro: ' + e.message, 'erro');

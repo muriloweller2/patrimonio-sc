@@ -69,6 +69,10 @@ function criarPlanilha() {
       colunas: ['id','nome','cargo','ativo','criado_em','criado_por']
     },
     {
+      nome: 'Pessoas',
+      colunas: ['id','nome','cargo','whatsapp','documento','ativo','criado_em','criado_por']
+    },
+    {
       nome: 'Retiradas',
       colunas: [
         'id','codigo','destino_empresa_id','motivo','previsao_retorno',
@@ -217,6 +221,7 @@ function doPost(e) {
       case 'salvarEmpresa':      return resposta(salvarCadastroItem('Empresas', data, quem));
       case 'salvarTransportadora': return resposta(salvarCadastroItem('Transportadoras', data, quem));
       case 'salvarResponsavelFinanceiro': return resposta(salvarCadastroItem('ResponsaveisFinanceiro', data, quem));
+      case 'salvarPessoa':       return resposta(salvarPessoa(data, quem));
 
       // ── Fila de pendências (envio manual) ──
       case 'enviarFila':         return resposta(processarFila(data, quem));
@@ -233,6 +238,7 @@ function doPost(e) {
       case 'statusTermo':        return resposta(statusTermo(data));
       case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
       case 'assinarTermo':       return resposta(assinarTermo(data, quem));
+      case 'gerarPdfTermo':      return resposta(gerarPdfTermoAgora(data));
 
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
@@ -324,6 +330,7 @@ function carregarTudo(email) {
     empresas: lerAba('Empresas'),
     transportadoras: lerAba('Transportadoras'),
     responsaveisFinanceiro: lerAba('ResponsaveisFinanceiro'),
+    pessoas: lerAba('Pessoas'),
     usuarios: lerAba('Usuarios'),
     config: lerAba('Config'),
     retiradas: lerAba('Retiradas'),
@@ -333,7 +340,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08d',
+    versao_backend: '2026-12-08e',
     planilha_url: ss.getUrl(),
   };
 }
@@ -915,9 +922,56 @@ const PAPEIS_TERMO = {
 
 function _garantirColunasTermo() {
   garantirColunas('Assinaturas', ['telefone', 'resposta', 'observacao', 'assinatura_arquivo']);
-  garantirColunas('Retiradas', ['termo_dados', 'termo_status']);
+  garantirColunas('Retiradas', ['termo_dados', 'termo_status', 'termo_pdf']);
   garantirColunas('Setores', ['responsavel_nome', 'responsavel_whatsapp']);
   garantirColunas('ResponsaveisFinanceiro', ['whatsapp']);
+}
+
+// ── Pessoas (quem retira, responsáveis): nome, cargo, WhatsApp, documento ──
+
+function _abaPessoas() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  let aba = ss.getSheetByName('Pessoas');
+  if (!aba) {
+    aba = ss.insertSheet('Pessoas');
+    aba.appendRow(['id', 'nome', 'cargo', 'whatsapp', 'documento', 'ativo', 'criado_em', 'criado_por']);
+    aba.getRange(1, 1, 1, 8).setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
+    aba.setFrozenRows(1);
+  }
+  return aba;
+}
+
+function salvarPessoa(dados, quem) {
+  _abaPessoas();
+  const r = salvarCadastroItem('Pessoas', dados, quem);
+  if (!r || r.ok === false) return r;
+  const id = r.id || dados.id;
+  const campos = {};
+  if (dados.cargo !== undefined) campos.cargo = String(dados.cargo || '').slice(0, 60);
+  if (dados.whatsapp !== undefined) campos.whatsapp = _telTxt(dados.whatsapp);
+  if (dados.documento !== undefined) campos.documento = String(dados.documento || '').slice(0, 40);
+  if (Object.keys(campos).length) atualizarLinhaPorId('Pessoas', id, campos);
+  return { ok: true, id };
+}
+
+// Guarda (ou completa) a pessoa digitada no termo, para aparecer na busca da próxima vez
+function _lembrarPessoa(p, cargoPadrao, quem) {
+  const nome = String(p && p.nome || '').trim().replace(/\s+/g, ' ');
+  if (!nome) return;
+  _abaPessoas();
+  const existe = _lerObjs('Pessoas').find(x => (p.pessoa_id && x.id === p.pessoa_id) ||
+    (!(x.ativo === false || String(x.ativo).toUpperCase() === 'FALSE') && _normNome(x.nome) === _normNome(nome)));
+  if (!existe) {
+    salvarPessoa({ id: Utilities.getUuid(), nome, ativo: true, cargo: p.cargo || cargoPadrao || '',
+      whatsapp: p.whatsapp || p.telefone || '', documento: p.documento || '' }, quem);
+    return;
+  }
+  const campos = {};
+  const tel = _soDigitos(p.whatsapp || p.telefone);
+  if (tel && tel !== _soDigitos(existe.whatsapp)) campos.whatsapp = _telTxt(tel);
+  if (p.documento && p.documento !== existe.documento) campos.documento = String(p.documento).slice(0, 40);
+  if (!existe.cargo && (p.cargo || cargoPadrao)) campos.cargo = p.cargo || cargoPadrao;
+  if (Object.keys(campos).length) atualizarLinhaPorId('Pessoas', existe.id, campos);
 }
 
 function _soDigitos(v) { return String(v || '').replace(/\D/g, '').slice(0, 15); }
@@ -966,6 +1020,14 @@ function criarTermoRetirada(dados, quem) {
     }
     if (fid) atualizarLinhaPorId('ResponsaveisFinanceiro', fid, { whatsapp: _telTxt(f.whatsapp) });
   }
+
+  try {
+    _lembrarPessoa(s, 'Responsável do setor', quem);
+    _lembrarPessoa(f, 'Financeiro', quem);
+    _lembrarPessoa({ nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento,
+      whatsapp: dados.retirada.retirado_por_whatsapp, pessoa_id: dados.retirada.retirado_por_pessoa_id }, '', quem);
+    if (dados.patrimonio?.nome) _lembrarPessoa({ nome: dados.patrimonio.nome }, 'Patrimônio', quem);
+  } catch (e) {}
 
   const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
   const base = String(dados.base_url || obterUrlApp() || '');
@@ -1105,27 +1167,49 @@ function _atualizarStatusTermo(retId) {
   else if (faltam.length) status = 'AGUARDANDO: ' + faltam.map(a => a.nome).join(', ');
   else status = 'COMPLETO';
   atualizarLinhaPorId('Retiradas', retId, { termo_status: status });
-  if (status === 'COMPLETO') {
+  // PDF: assim que quem retira (e o patrimônio) assinam; de novo quando todos responderem
+  const assinaturasOk = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'assinatura').every(a => _usado(a.usado));
+  const finalizado = !faltam.length;
+  if (assinaturasOk) {
     const ret = lerLinhaPorId('Retiradas', retId);
-    if (!ret.link_termo) _gerarPdfTermo(ret);
+    const fase = finalizado ? 'FINAL' : 'ASSINADO';
+    if (ret.termo_pdf !== fase && !(ret.termo_pdf === 'FINAL')) {
+      try { _gerarPdfTermo(ret, fase); } catch (e) { Logger.log('PDF do termo: ' + e); }
+    }
   }
   return status;
 }
 
-function _gerarPdfTermo(ret) {
+// Botão "Gerar PDF agora" no app (também serve para termos antigos)
+function gerarPdfTermoAgora(dados) {
+  _garantirColunasTermo();
+  const ret = lerLinhaPorId('Retiradas', dados.retirada_id);
+  if (!ret) return { ok: false, erro: 'Retirada não encontrada' };
+  const faltam = _assinaturasDoTermo(ret.id).filter(a => !_usado(a.usado));
+  const link = _gerarPdfTermo(ret, faltam.length ? 'PARCIAL' : 'FINAL');
+  return { ok: true, link_termo: link };
+}
+
+function _gerarPdfTermo(ret, fase) {
   const html = '<html><head><meta charset="utf-8"></head><body>' + _htmlTermo(ret, true) + '</body></html>';
+  const sufixo = fase === 'FINAL' ? 'assinado' : fase === 'ASSINADO' ? 'assinado (aguardando de acordo)' : 'parcial';
   const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
-    .setName(`${ret.codigo} - termo de retirada assinado.pdf`);
+    .setName(`${ret.codigo} - termo de retirada ${sufixo}.pdf`);
   let pasta;
   try { pasta = DriveApp.getFolderById(ret.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
   const arq = pasta.createFile(pdf);
   arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const link = arq.getUrl();
-  atualizarLinhaPorId('Retiradas', ret.id, { link_termo: link });
+  const antigo = ret.link_termo;
+  atualizarLinhaPorId('Retiradas', ret.id, { link_termo: link, termo_pdf: fase || '' });
   const bemIds = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id).map(i => i.bem_id);
-  bemIds.forEach(bemId => salvarItem('Documentos', {
-    id: Utilities.getUuid(), bem_id: bemId, tipo: 'termo assinado', link, paginas: 1,
-  }, 'termo ' + ret.codigo));
+  // Documento do bem aponta sempre para a versão mais nova do termo
+  const docs = antigo ? _lerObjs('Documentos').filter(d => d.link === antigo) : [];
+  bemIds.forEach(bemId => {
+    const d = docs.find(x => x.bem_id === bemId);
+    if (d) atualizarLinhaPorId('Documentos', d.id, { link });
+    else salvarItem('Documentos', { id: Utilities.getUuid(), bem_id: bemId, tipo: 'termo assinado', link, paginas: 1 }, 'termo ' + ret.codigo);
+  });
   _atualizarVisaoSeguro(bemIds);
   return link;
 }
@@ -1208,8 +1292,16 @@ function _htmlTermo(ret, paraPdf) {
       <div class="t-nome">${_esc(a.nome)}</div>${a.documento ? `<div class="t-doc">Doc.: ${_esc(a.documento)}</div>` : ''}
       <div class="t-papel">${PAPEIS_TERMO[a.papel].rotulo}</div>${quando}</td>`;
   };
+  const assinam = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'assinatura');
+  const aprovam = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'aprovacao');
   let linhasAss = '';
-  for (let i = 0; i < lista.length; i += 2) linhasAss += `<tr>${caixa(lista[i])}${lista[i + 1] ? caixa(lista[i + 1]) : '<td></td>'}</tr>`;
+  for (let i = 0; i < assinam.length; i += 2) linhasAss += `<tr>${caixa(assinam[i])}${assinam[i + 1] ? caixa(assinam[i + 1]) : '<td></td>'}</tr>`;
+  const situacao = a => a.resposta === 'APROVADO' ? `<span class="t-ok2">De acordo</span> em ${_esc(_fmtDataHora(a.assinado_em))} (pelo WhatsApp)`
+    : a.resposta === 'RECUSADO' ? `<span class="t-nao2">Não concorda</span>: ${_esc(a.observacao)}`
+    : '<span class="t-pend2">aguardando resposta</span>';
+  const blocoAprov = aprovam.length ? `<div class="t-aprov"><b>Ciência dos responsáveis</b>${aprovam.map(a =>
+    `<div>${PAPEIS_TERMO[a.papel].rotulo.replace('RESPONSÁVEL', 'Responsável').replace(' DO ', ' do ').replace('SETOR', 'setor').replace('FINANCEIRO', 'financeiro')}: <b>${_esc(a.nome)}</b> · ${situacao(a)}</div>`).join('')}</div>` : '';
+  const transp = ret.transportadora_id ? (lerLinhaPorId('Transportadoras', ret.transportadora_id) || {}).nome : '';
 
   const prev = ret.previsao_retorno ? _fmtData(ret.previsao_retorno) : 'não informada';
   const css = `
@@ -1231,6 +1323,8 @@ function _htmlTermo(ret, paraPdf) {
     .termo-doc .t-ok{color:#0a6b3d;font-weight:bold;padding-top:30px}.termo-doc .t-nao{color:#b42318;font-weight:bold;padding-top:30px}
     .termo-doc .t-pend{color:#999;padding-top:40px;font-style:italic}
     .termo-doc .t-ok small,.termo-doc .t-nao small{font-weight:normal}
+    .termo-doc .t-aprov{margin-top:18px;padding:8px 10px;border:1px solid #ccc;font-size:90%}.termo-doc .t-aprov div{margin-top:3px}
+    .termo-doc .t-ok2{color:#0a6b3d;font-weight:bold}.termo-doc .t-nao2{color:#b42318;font-weight:bold}.termo-doc .t-pend2{color:#999;font-style:italic}
     .termo-doc .t-rod{margin-top:24px;text-align:center;color:#888;font-size:80%}`;
 
   return `<div class="termo-doc"><style>${css}</style>
@@ -1244,10 +1338,11 @@ function _htmlTermo(ret, paraPdf) {
       <div><b>Destino (empresa):</b> ${_esc(empresa.nome || '')}${empresa.cnpj ? ' · CNPJ ' + _esc(empresa.cnpj) : ''}${empresa.telefone ? ' · Tel. ' + _esc(empresa.telefone) : ''}</div>
       <div><b>Data da retirada:</b> ${_esc(_fmtData(ret.criado_em))}</div>
       <div><b>Previsão de retorno:</b> ${_esc(prev)}</div>
-      <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}</div>
+      <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}${transp ? ' · Transportadora: ' + _esc(transp) : ''}</div>
     </div>
     <p>${_esc(encerramento)}</p>
     <table class="t-assin">${linhasAss}</table>
+    ${blocoAprov}
     <div class="t-rod">${_esc(ret.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
   </div>`;
 }

@@ -391,6 +391,8 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 #### 5.7.1 Assinatura do termo (no celular de cada pessoa)
 
 > **DECISÃO DO USUÁRIO (08/12/2026), vale sobre o texto abaixo:** o **responsável do setor** e o **responsável do financeiro** recebem o termo por **WhatsApp** (botão no app abre o WhatsApp com a mensagem e o link prontos) e só dão **"De acordo"** ou **"Não concordo"** (com motivo) pelo link, sem assinar com o dedo. **Quem retira** e o **responsável pelo patrimônio** (o usuário, opcional) **assinam com o dedo no celular do usuário**. O WhatsApp de cada responsável fica guardado (Setores: `responsavel_nome`, `responsavel_whatsapp`; ResponsaveisFinanceiro: `whatsapp`). O bem fica `FORA DO HOSPITAL` **assim que a retirada é registrada**. Com todos de acordo e assinados, o servidor gera o **PDF** na pasta da retirada e o liga aos bens (Documentos, tipo `termo assinado`). O texto de abertura e encerramento pode ser **editado em cada termo**.
+>
+> **DECISÃO DO USUÁRIO (08/12/2026, ajuste):** no PDF só há **duas assinaturas** (quem retira, seja técnico, empresa ou transportadora, e o responsável pelo patrimônio). O "de acordo" do setor e do financeiro aparece num bloco separado, **"Ciência dos responsáveis"**. O PDF vai para a pasta da retirada **assim que as assinaturas ficam prontas** e é refeito quando todos respondem; o link fica em `Retiradas.link_termo`. As pessoas ficam na aba **Pessoas** (nome, cargo, WhatsApp, documento) e aparecem na busca enquanto se digita o nome; uma pessoa nova é cadastrada sozinha ao gerar o termo.
 
 **Quem assina:**
 1. **Quem retira** (pessoa, empresa ou transportadora).

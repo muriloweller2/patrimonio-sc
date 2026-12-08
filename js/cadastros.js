@@ -4,13 +4,16 @@ let _cadTab = 'setores';
 const _cadChaves = {
   setores: 'setores', locais: 'locais', grupos: 'grupos', subgrupos: 'subgrupos',
   empresas: 'empresas', transportadoras: 'transportadoras', responsaveisFinanceiro: 'responsaveisFinanceiro',
+  pessoas: 'pessoas',
 };
 const _cadTipos = {
   setores: 'setor', locais: 'local', grupos: 'grupo', subgrupos: 'subgrupo',
   empresas: 'empresa', transportadoras: 'transportadora', responsaveisFinanceiro: 'responsavelFinanceiro',
+  pessoas: 'pessoa',
 };
 const _cadNomes = {
   setores: 'Setores', locais: 'Locais', grupos: 'Grupos', subgrupos: 'Subgrupos',
+  pessoas: 'Pessoas',
   empresas: 'Empresas', transportadoras: 'Transportadoras', responsaveisFinanceiro: 'Responsáveis',
 };
 
@@ -56,7 +59,8 @@ async function _renderCadTab() {
   const itens = (await cacheLer(chave)) || [];
   const busca = normalizar(document.getElementById('cad-busca')?.value || '');
   const filtrados = itens
-    .filter(i => i.ativo !== false && (!busca || normalizar(i.nome).includes(busca)))
+    .filter(i => i.ativo !== false && String(i.ativo).toUpperCase() !== 'FALSE' &&
+      (!busca || normalizar(`${i.nome} ${i.cargo || ''}`).includes(busca)))
     .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
 
   if (filtrados.length === 0) {
@@ -78,6 +82,10 @@ async function _renderCadTab() {
       const s = setores.find(s => s.id === item.setor_id);
       if (s) extra = `<div style="font-size:12px;opacity:.5">${escHTML(s.nome)}</div>`;
     }
+    if (_cadTab === 'pessoas') {
+      const partes = [item.cargo, item.whatsapp ? '📱 ' + _trTelVisivel(item.whatsapp) : '', item.documento ? 'Doc. ' + item.documento : ''].filter(Boolean);
+      if (partes.length) extra = `<div style="font-size:12px;opacity:.6">${escHTML(partes.join(' · '))}</div>`;
+    }
     return `
       <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--cor-borda);margin-bottom:6px">
         <div style="flex:1;min-width:0">
@@ -92,6 +100,7 @@ async function _renderCadTab() {
 }
 
 function _cadNovo() {
+  if (_cadTab === 'pessoas') { _pessoaForm(); return; }
   const nomeTipo = _cadTipos[_cadTab] || 'item';
   const nomeLabel = _cadNomes[_cadTab] || 'Item';
   const extraHtml = _cadTab === 'locais' ? `
@@ -140,6 +149,7 @@ async function _cadSalvarNovo() {
 }
 
 function _cadRenomear(id, nomeAtual) {
+  if (_cadTab === 'pessoas') { _pessoaForm(id); return; }
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>Renomear</h3>
@@ -190,13 +200,55 @@ async function _cadDesativar(id, nome) {
   _renderCadTab();
 }
 
+// ── Pessoas: nome, cargo, WhatsApp e documento ──────────────────
+
+async function _pessoaForm(id) {
+  const p = id ? ((await cacheLer('pessoas')) || []).find(x => x.id === id) || {} : {};
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h3>${id ? 'Editar pessoa' : 'Nova pessoa'}</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <div class="campo-grupo"><label class="campo-label">Nome *</label>
+      <input id="pes-nome" type="text" class="campo-input" value="${escHTML(p.nome || '')}"></div>
+    <div class="campo-grupo"><label class="campo-label">Cargo / função</label>
+      <input id="pes-cargo" type="text" class="campo-input" placeholder="Ex.: Enfermeira chefe, Financeiro, Técnico" value="${escHTML(p.cargo || '')}"></div>
+    <div class="campo-grupo"><label class="campo-label">WhatsApp</label>
+      <input id="pes-tel" type="tel" class="campo-input" placeholder="Com DDD (ex.: 18 99999-9999)" value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}"></div>
+    <div class="campo-grupo"><label class="campo-label">Documento (opcional)</label>
+      <input id="pes-doc" type="text" class="campo-input" placeholder="RG, CPF ou crachá" value="${escHTML(p.documento || '')}"></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_pessoaSalvar('${id || ''}')">Salvar</button>
+    </div>`);
+  setTimeout(() => document.getElementById('pes-nome')?.focus(), 80);
+}
+
+async function _pessoaSalvar(id) {
+  const v = k => document.getElementById(k)?.value.trim() || '';
+  const nome = v('pes-nome').replace(/\s+/g, ' ');
+  if (!nome) { mostrarToast('Informe o nome', 'erro'); return; }
+  const dup = await cadastroDuplicado('pessoa', nome, id || undefined);
+  if (dup) { mostrarToast(`Já existe "${dup.nome}"`, 'erro'); return; }
+  const dados = { id: id || crypto.randomUUID(), nome, cargo: v('pes-cargo'), whatsapp: _trTelCompleto(v('pes-tel')), documento: v('pes-doc'), ativo: true };
+  try { await salvarCadastro('pessoa', dados); }
+  catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
+  const itens = (await cacheLer('pessoas')) || [];
+  const i = itens.findIndex(x => x.id === dados.id);
+  if (i >= 0) itens[i] = { ...itens[i], ...dados }; else itens.push(dados);
+  await cacheSalvar('pessoas', itens);
+  fecharModal();
+  mostrarToast(`${nome} salvo ✓`, 'ok');
+  _renderCadTab();
+}
+
 // ── Helpers globais de cadastros ────────────────────────────────
 
 const _CAD_CHAVE = {
   grupo: 'grupos', subgrupo: 'subgrupos', setor: 'setores', local: 'locais',
-  empresa: 'empresas', transportadora: 'transportadoras', responsavelFinanceiro: 'responsaveisFinanceiro',
+  empresa: 'empresas', transportadora: 'transportadoras', responsavelFinanceiro: 'responsaveisFinanceiro', pessoa: 'pessoas',
 };
-const _CAD_ROTULO = { grupo: 'grupo', subgrupo: 'subgrupo', setor: 'setor', local: 'local', empresa: 'empresa', transportadora: 'transportadora', responsavelFinanceiro: 'responsável' };
+const _CAD_ROTULO = { grupo: 'grupo', subgrupo: 'subgrupo', setor: 'setor', local: 'local', empresa: 'empresa', transportadora: 'transportadora', responsavelFinanceiro: 'responsável', pessoa: 'pessoa' };
 // cadastro "pai": subgrupo pertence a um grupo, local pertence a um setor
 const _CAD_PAI = { subgrupo: { tipo: 'grupo', campo: 'grupo_id' }, local: { tipo: 'setor', campo: 'setor_id' } };
 
