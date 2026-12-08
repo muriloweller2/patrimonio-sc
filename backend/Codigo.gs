@@ -118,7 +118,7 @@ function criarPlanilha() {
   ];
 
   // Remove aba padrão "Página1" se existir e estiver vazia
-  const abasPadrão = ss.getSheets().filter(s => s.getName() === 'Página1' || s.getName() === 'Sheet1');
+  const abasPadrao = ss.getSheets().filter(s => s.getName() === 'Página1' || s.getName() === 'Sheet1');
 
   for (const def of abas) {
     let aba = ss.getSheetByName(def.nome);
@@ -140,7 +140,7 @@ function criarPlanilha() {
   }
 
   // Remove abas padrão após criar as nossas
-  for (const aba of abasPadrão) {
+  for (const aba of abasPadrao) {
     if (ss.getSheets().length > 1) {
       ss.deleteSheet(aba);
     }
