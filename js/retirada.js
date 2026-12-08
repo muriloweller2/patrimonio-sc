@@ -26,9 +26,14 @@ function _htmlFormRetirada() {
 
     <h3 class="secao-titulo">Bens a retirar</h3>
     <div id="ret-lista-bens" style="margin-bottom:12px"></div>
+    <div class="campo-grupo" style="margin-bottom:8px">
+      <input id="ret-busca" type="text" class="campo-input" autocomplete="off"
+        placeholder="Digite o nº do patrimônio (ex.: 1792) ou a descrição"
+        oninput="_retBuscar(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_retBuscarEnter()}">
+      <div id="ret-busca-lista" class="lista-sugestoes"></div>
+    </div>
     <div style="display:flex;gap:8px;margin-bottom:20px">
       <button class="btn-secundario" style="flex:1" onclick="_retAdicionarBem()">📷 Escanear bem</button>
-      <button class="btn-secundario" style="flex:1" onclick="_retAdicionarManual()">⌨ Digitar</button>
     </div>
 
     <div class="campo-grupo">
@@ -113,48 +118,112 @@ function _retRenderizarBens() {
 
 function _retRemoverBem(i) { _ret.bens.splice(i, 1); _retRenderizarBens(); }
 
+// Bens que podem entrar na retirada: os da planilha + os que ainda estão nas Pendências
+async function _retCandidatos() {
+  const bens = ((await cacheLer('bens')) || []).map(b => ({ ...b }));
+  const porId = {};
+  bens.forEach(b => { porId[b.id] = b; });
+  const fila = (await filaListar()) || [];
+  for (const i of fila.sort((a, b) => a.quando.localeCompare(b.quando))) {
+    const d = i.data || {};
+    if (['INCORPORACAO', 'RASCUNHO'].includes(i.action) && d.id) {
+      if (porId[d.id]) { Object.assign(porId[d.id], d, { _naFila: true, status: porId[d.id].status }); continue; }
+      const novo = { ...d, status: d.status || (i.action === 'RASCUNHO' ? 'RASCUNHO' : 'ATIVO'), _naFila: true };
+      porId[d.id] = novo; bens.push(novo);
+    }
+    if (i.action === 'RETIRADA') (d.bens_ids || []).forEach(id => { if (porId[id]) porId[id]._retiradaPendente = true; });
+    if (i.action === 'BAIXA' && porId[d.bem_id || d.id]) porId[d.bem_id || d.id]._baixaPendente = true;
+  }
+  return bens;
+}
+
+function _retMotivoBloqueio(bem) {
+  if (bem.status === 'FORA DO HOSPITAL' || bem._retiradaPendente) return 'Já está fora do hospital (ou com retirada aguardando envio)';
+  if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Bem baixado não pode ser retirado';
+  return '';
+}
+
+function _retIncluir(bem) {
+  const bloq = _retMotivoBloqueio(bem);
+  if (bloq) { mostrarToast(bloq, 'erro'); return false; }
+  if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Bem já adicionado', 'info'); return false; }
+  _ret.bens.push(bem);
+  if (bem._naFila) mostrarToast('Este bem ainda está nas Pendências: envie as pendências junto', 'info');
+  _retRenderizarBens();
+  return true;
+}
+
 function _retAdicionarBem() {
   abrirCamera({
     modo: 'plaqueta',
     onLeitura: async (num) => {
-      const bens = (await cacheLer('bens')) || [];
-      const bem = bens.find(b => mesmoPat(b, num));
-      if (!bem) { mostrarToast(`Patrimônio ${num} não cadastrado`, 'erro'); return; }
-      if (bem.status === 'FORA DO HOSPITAL') { mostrarToast('Bem já está fora do hospital', 'erro'); return; }
-      if (bem.status === 'BAIXADO') { mostrarToast('Bem baixado não pode ser retirado', 'erro'); return; }
-      if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Bem já adicionado', 'info'); return; }
-      _ret.bens.push(bem);
-      _retRenderizarBens();
+      const bem = (await _retCandidatos()).find(b => mesmoPat(b, num));
+      if (!bem) { mostrarToast(`Patrimônio ${numPat(num)} não cadastrado`, 'erro'); return; }
+      _retIncluir(bem);
     },
   });
 }
 
-function _retAdicionarManual() {
-  abrirModal(`
-    <h3 style="margin-bottom:16px">Adicionar bem</h3>
-    <div class="campo-grupo">
-      <input id="ret-num-man" type="text" class="campo-input" maxlength="6" inputmode="numeric"
-        placeholder="000000" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)"
-        onkeydown="if(event.key==='Enter')_retManualOk()">
-    </div>
-    <div style="display:flex;gap:8px">
-      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-primario btn-retirar" style="flex:1" onclick="_retManualOk()">Adicionar</button>
-    </div>
-  `);
-  setTimeout(() => document.getElementById('ret-num-man')?.focus(), 80);
+// Busca enquanto digita (regra 3.1.1: 4 últimos dígitos, começo > meio > fim)
+let _retLista = [];
+async function _retBuscar(txt) {
+  const box = document.getElementById('ret-busca-lista');
+  if (!box) return;
+  txt = String(txt || '').trim();
+  const t = normalizar(txt);
+  if (!t || t === '0' || t === '00') { box.innerHTML = ''; _retLista = []; return; }
+  const bens = await _retCandidatos();
+  let res;
+  if (/^\d+$/.test(t)) {
+    if (t.startsWith('00')) {
+      res = bens.filter(b => numPat(b.patrimonio).startsWith(t) || (b.patrimonio_alternativo && numPat(b.patrimonio_alternativo).startsWith(t)))
+        .sort((a, b) => Number(numPat(a.patrimonio)) - Number(numPat(b.patrimonio)));
+    } else {
+      const grupos = { comeco: [], meio: [], fim: [] };
+      for (const b of bens) {
+        const p = b.patrimonio ? numPat(b.patrimonio).slice(-4) : '';
+        const pa = b.patrimonio_alternativo ? numPat(b.patrimonio_alternativo).slice(-4) : '';
+        const m = _melhorPosicao(_classificarDigitos(p, t), _classificarDigitos(pa, t));
+        if (m) grupos[m].push(b);
+      }
+      const ord = (a, b) => Number(numPat(a.patrimonio)) - Number(numPat(b.patrimonio));
+      res = [...grupos.comeco.sort(ord), ...grupos.meio.sort(ord), ...grupos.fim.sort(ord)];
+      // número exato primeiro
+      const exato = res.findIndex(b => numPat(b.patrimonio).slice(-4) === t.padStart(4, '0'));
+      if (exato > 0) res.unshift(res.splice(exato, 1)[0]);
+    }
+  } else {
+    const palavras = t.split(/\s+/);
+    res = bens.filter(b => { const h = normalizar([b.patrimonio, b.patrimonio_alternativo, b.descricao, b.marca, b.modelo].join(' ')); return palavras.every(p => h.includes(p)); })
+      .sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+  }
+  _retLista = res.slice(0, 20);
+  if (!_retLista.length) { box.innerHTML = `<div class="sugestao-item" style="opacity:.7">Nenhum patrimônio encontrado</div>`; return; }
+  box.innerHTML = _retLista.map((b, i) => {
+    const bloq = _retMotivoBloqueio(b);
+    const ja = _ret.bens.find(x => x.id === b.id);
+    const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
+    return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_retEscolher(${i})">
+      <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
+      <div style="font-size:12px;opacity:.7">${escHTML(local)}${b._naFila ? ' · aguardando envio' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
+    </div>`;
+  }).join('');
 }
 
-async function _retManualOk() {
-  const v = document.getElementById('ret-num-man')?.value;
-  if (!v || !/^\d{6}$/.test(v)) { mostrarToast('Digite 6 dígitos', 'erro'); return; }
-  const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => mesmoPat(b, v));
-  if (!bem) { mostrarToast(`Patrimônio ${v} não cadastrado`, 'erro'); return; }
-  if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Já adicionado', 'info'); fecharModal(); return; }
-  _ret.bens.push(bem);
-  fecharModal();
-  _retRenderizarBens();
+function _retEscolher(i) {
+  const bem = _retLista[i];
+  if (!bem) return;
+  if (_retIncluir(bem)) {
+    const inp = document.getElementById('ret-busca');
+    if (inp) inp.value = '';
+    document.getElementById('ret-busca-lista').innerHTML = '';
+    _retLista = [];
+  }
+}
+
+function _retBuscarEnter() {
+  const livres = _retLista.filter(b => !_retMotivoBloqueio(b) && !_ret.bens.find(x => x.id === b.id));
+  if (_retLista.length === 1 || livres.length === 1) _retEscolher(_retLista.indexOf(livres[0] || _retLista[0]));
 }
 
 function _retSelecionarMotivo(motivo, btn) {

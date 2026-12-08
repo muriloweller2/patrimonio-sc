@@ -107,7 +107,7 @@ function ordenarPorBusca(bens, texto) {
       // A partir do 3º dígito
       if (texto.length < 3) return [];
       return bens
-        .filter(b => String(b.patrimonio).startsWith(texto) || String(b.patrimonio_alternativo).startsWith(texto))
+        .filter(b => numPat(b.patrimonio).startsWith(texto) || (b.patrimonio_alternativo && numPat(b.patrimonio_alternativo).startsWith(texto)))
         .sort((a, b) => Number(a.patrimonio) - Number(b.patrimonio));
     }
 

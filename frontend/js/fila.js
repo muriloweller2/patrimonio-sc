@@ -116,6 +116,7 @@ async function _processarEnvio(ids) {
   try {
     const todos = await filaListar();
     let itensParaEnviar = ids.map(id => todos.find(i => i.id === id)).filter(Boolean);
+    itensParaEnviar.sort((a, b) => a.quando.localeCompare(b.quando));
 
     // Precaução: patrimônio repetido (no envio ou já cadastrado em outro bem)
     const bloqueados = await _verificarPatrimonioRepetido(itensParaEnviar);
