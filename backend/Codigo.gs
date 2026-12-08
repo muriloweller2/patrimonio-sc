@@ -340,7 +340,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08g',
+    versao_backend: '2026-12-08h',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1870,7 +1870,10 @@ function _organizarInativos(aba) {
   const fim = aba.getLastRow() + 1;
   mover.forEach((linha, j) => aba.moveRows(aba.getRange(linha - j, 1), fim));
   _pintarInativos(aba);
+  return { linhas: n, coluna: _letraCol(iA + 1), desativados: bools.filter(([a]) => !a).length, movidos: mover.length };
 }
+
+function _letraCol(c) { let s = ''; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
 
 // Pinta de vermelho as linhas com ativo = FALSE e limpa as outras
 function _pintarInativos(aba) {
@@ -1940,8 +1943,20 @@ function desativarSelecionados() { _mudarAtivoSelecionados(false); }
 function reativarSelecionados() { _mudarAtivoSelecionados(true); }
 
 function menuPintarInativos() {
-  Object.keys(USOS_CADASTRO).forEach(n => _organizarInativos(_abaSS(n)));
-  SpreadsheetApp.getUi().alert('Pronto: a coluna ativo virou caixa de seleção (marcada = ativo, desmarcada = desativado) e os desativados foram para o fim, em vermelho.');
+  const ss = SpreadsheetApp.getActive();
+  const linhas = Object.keys(USOS_CADASTRO).map(n => {
+    try {
+      const aba = ss.getSheetByName(n);
+      if (!aba) return `${n}: aba não encontrada`;
+      if (aba.getLastRow() <= 1) return `${n}: vazia`;
+      const r = _organizarInativos(aba);
+      if (!r) return `${n}: sem coluna "ativo" no cabeçalho`;
+      return `${n}: ${r.linhas} linha(s), caixa na coluna ${r.coluna}, ${r.desativados} desativado(s), ${r.movidos} movido(s) p/ o fim`;
+    } catch (e) { return `${n}: ERRO ${e.message}`; }
+  });
+  SpreadsheetApp.getUi().alert('Organizar desativados',
+    linhas.join('\n') + '\n\nCaixa marcada = ativo; desmarcada = desativado (desce e fica vermelho).',
+    SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 function _linhasSelecionadas(aba) {
@@ -2084,4 +2099,7 @@ function onOpen() {
       .addItem('✅ Reativar selecionados', 'reativarSelecionados')
       .addItem('🎨 Organizar desativados (caixa, fim da lista e vermelho)', 'menuPintarInativos'))
     .addToUi();
+  // Ao abrir: garante a caixa de seleção e a ordem nas abas de cadastro
+  const ss = SpreadsheetApp.getActive();
+  Object.keys(USOS_CADASTRO).forEach(n => { try { _organizarInativos(ss.getSheetByName(n)); } catch (e) {} });
 }
