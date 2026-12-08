@@ -340,7 +340,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08e',
+    versao_backend: '2026-12-08f',
     planilha_url: ss.getUrl(),
   };
 }
@@ -406,6 +406,7 @@ function salvarCadastroItem(nomeAba, dados, email) {
           const c = header.indexOf(k);
           if (c >= 0 && dados[k] !== undefined) aba.getRange(r + 1, c + 1).setValue(k === 'nome' ? nome : dados[k]);
         });
+        if (dados.ativo !== undefined) { try { _pintarInativos(aba); } catch (e) {} }
         if (['Setores', 'Locais', 'Grupos', 'Subgrupos'].includes(nomeAba)) _atualizarVisaoSeguro();
         return { ok: true, id: dados.id, atualizado: true };
       }
@@ -1826,7 +1827,88 @@ const USOS_CADASTRO = {
   Empresas: [['Retiradas', 'destino_empresa_id']],
   Transportadoras: [['Retiradas', 'transportadora_id']],
   ResponsaveisFinanceiro: [],
+  Pessoas: [],
 };
+
+// ─── DESATIVAR / REATIVAR (só pela planilha; nada é apagado) ───────────────────
+
+const COR_INATIVO = '#f4c7c3';
+// Filhos que podem ser desativados junto com o pai
+const FILHOS_CADASTRO = { Setores: ['Locais', 'setor_id', 'local(is)'], Grupos: ['Subgrupos', 'grupo_id', 'subgrupo(s)'] };
+
+function _ehInativo(v) { return v === false || String(v).toUpperCase() === 'FALSE'; }
+
+// Pinta de vermelho as linhas com ativo = FALSE e limpa as outras
+function _pintarInativos(aba) {
+  if (!aba || aba.getLastRow() <= 1) return;
+  const vals = aba.getDataRange().getValues();
+  const iA = vals[0].indexOf('ativo');
+  if (iA < 0) return;
+  const cores = vals.slice(1).map(r => Array(vals[0].length).fill(_ehInativo(r[iA]) ? COR_INATIVO : null));
+  aba.getRange(2, 1, cores.length, vals[0].length).setBackgrounds(cores);
+}
+
+function _mudarAtivoSelecionados(ativar) {
+  const ui = SpreadsheetApp.getUi();
+  const aba = SpreadsheetApp.getActiveSheet();
+  const nome = aba.getName();
+  if (!(nome in USOS_CADASTRO)) {
+    return ui.alert('Abra a aba de um cadastro (Setores, Locais, Grupos, Subgrupos, Empresas, Transportadoras, Responsáveis ou Pessoas) e selecione as linhas.');
+  }
+  const linhas = _linhasSelecionadas(aba);
+  if (!linhas.length) return ui.alert('Selecione a(s) linha(s) (não o cabeçalho).');
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const iA = h.indexOf('ativo'), iId = h.indexOf('id'), iN = h.indexOf('nome');
+  const itens = linhas.map(r => { const v = aba.getRange(r, 1, 1, h.length).getValues()[0]; return { r, id: v[iId], nome: v[iN] }; });
+  const ids = new Set(itens.map(i => i.id));
+  const lista = itens.slice(0, 10).map(i => '• ' + i.nome).join('\n') + (itens.length > 10 ? `\n… e mais ${itens.length - 10}` : '');
+
+  let msg = lista;
+  if (!ativar) {
+    const usos = (USOS_CADASTRO[nome] || []).filter(([outra]) => outra === 'Bens' || outra === 'Retiradas')
+      .map(([outra, col]) => {
+        const q = _lerObjs(outra).filter(o => ids.has(o[col]) && (outra !== 'Bens' || o.status !== 'BAIXADO')).length;
+        return q ? `${q} ${outra === 'Bens' ? 'bem(ns)' : 'retirada(s)'}` : '';
+      }).filter(Boolean);
+    if (usos.length) {
+      msg += `\n\nLigados a ele(s): ${usos.join(' e ')}.\nEles NÃO mudam: continuam com o mesmo nome na ficha e na planilha.` +
+        '\nO item só deixa de aparecer nas buscas do app para bens novos.' +
+        '\nPara tirar os bens daí, use Transferir (local/setor) ou Alterar (grupo/subgrupo) no app.';
+    }
+  }
+  const resp = ui.alert(`${ativar ? 'Reativar' : 'Desativar'} ${itens.length} item(ns) de ${nome}?`, msg, ui.ButtonSet.YES_NO);
+  if (resp !== ui.Button.YES) return;
+
+  itens.forEach(i => aba.getRange(i.r, iA + 1).setValue(!!ativar));
+  _pintarInativos(aba);
+
+  // Setor → locais / Grupo → subgrupos: oferece fazer o mesmo nos filhos
+  const filho = FILHOS_CADASTRO[nome];
+  if (filho) {
+    const abaF = _abaSS(filho[0]);
+    const vf = abaF && abaF.getLastRow() > 1 ? abaF.getDataRange().getValues() : [];
+    if (vf.length) {
+      const iP = vf[0].indexOf(filho[1]), iAF = vf[0].indexOf('ativo');
+      const alvo = [];
+      for (let r = 1; r < vf.length; r++) if (ids.has(vf[r][iP]) && _ehInativo(vf[r][iAF]) === !!ativar) alvo.push(r + 1);
+      if (alvo.length && ui.alert(`${ativar ? 'Reativar' : 'Desativar'} também os ${alvo.length} ${filho[2]} dele(s)?`,
+          ui.ButtonSet.YES_NO) === ui.Button.YES) {
+        alvo.forEach(r => abaF.getRange(r, iAF + 1).setValue(!!ativar));
+        _pintarInativos(abaF);
+      }
+    }
+  }
+  _atualizarVisaoSeguro();
+  ui.alert(ativar ? 'Reativado.' : 'Desativado. As linhas ficaram em vermelho.');
+}
+
+function desativarSelecionados() { _mudarAtivoSelecionados(false); }
+function reativarSelecionados() { _mudarAtivoSelecionados(true); }
+
+function menuPintarInativos() {
+  Object.keys(USOS_CADASTRO).forEach(n => _pintarInativos(_abaSS(n)));
+  SpreadsheetApp.getUi().alert('Pronto: os itens desativados estão em vermelho.');
+}
 
 function _linhasSelecionadas(aba) {
   const set = new Set();
@@ -1962,5 +2044,10 @@ function onOpen() {
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
+    .addSeparator()
+    .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
+      .addItem('🚫 Desativar selecionados', 'desativarSelecionados')
+      .addItem('✅ Reativar selecionados', 'reativarSelecionados')
+      .addItem('🎨 Pintar desativados de vermelho', 'menuPintarInativos'))
     .addToUi();
 }

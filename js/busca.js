@@ -25,20 +25,22 @@ function _popularFiltros() {
   if (selSetor && _setoresCached.length) {
     const atual = selSetor.value;
     selSetor.innerHTML = '<option value="">Todos os setores</option>' +
-      _setoresCached.filter(s => s.ativo !== false)
+      _setoresCached.slice()
         .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
-        .map(s => `<option value="${escHTML(s.id)}" ${s.id === atual ? 'selected' : ''}>${escHTML(s.nome)}</option>`)
+        .map(s => `<option value="${escHTML(s.id)}" ${s.id === atual ? 'selected' : ''}>${escHTML(s.nome)}${_inativo(s) ? ' (desativado)' : ''}</option>`)
         .join('');
   }
   if (selGrupo && _gruposCached.length) {
     const atual = selGrupo.value;
     selGrupo.innerHTML = '<option value="">Todos os grupos</option>' +
-      _gruposCached.filter(g => g.ativo !== false)
+      _gruposCached.slice()
         .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
-        .map(g => `<option value="${escHTML(g.id)}" ${g.id === atual ? 'selected' : ''}>${escHTML(g.nome)}</option>`)
+        .map(g => `<option value="${escHTML(g.id)}" ${g.id === atual ? 'selected' : ''}>${escHTML(g.nome)}${_inativo(g) ? ' (desativado)' : ''}</option>`)
         .join('');
   }
 }
+
+function _inativo(i) { return i.ativo === false || String(i.ativo).toUpperCase() === 'FALSE'; }
 
 function buscar(texto) {
   clearTimeout(_timeoutBusca);
