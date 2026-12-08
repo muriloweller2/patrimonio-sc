@@ -240,13 +240,7 @@ async function _atualizarBadgePendencias() {
 function _mostrar(id) { document.getElementById(id)?.classList.remove('oculto'); }
 function _esconder(id) { document.getElementById(id)?.classList.add('oculto'); }
 
-function _atualizarStatusConexao(estado) {
-  const el = document.getElementById('status-conexao');
-  if (!el) return;
-  el.className = `status-conexao ${estado}`;
-  el.classList.remove('oculto');
-  if (estado === 'ok') setTimeout(() => el.classList.add('oculto'), 2000);
-}
+// _atualizarStatusConexao → app.js
 
 function formatarData(iso) {
   const [ano, mes, dia] = iso.split('-');
