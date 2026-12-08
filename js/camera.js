@@ -26,9 +26,14 @@ async function abrirCamera(opcoes = {}) {
   _criarUICamera();
   if (foto) _camModoFoto();
   try {
-    await _camIniciarStream(_cam.deviceId);
+    const inicial = ajuste('lente') || _cam.deviceId;
+    try { await _camIniciarStream(inicial); }
+    catch (e) { if (!inicial) throw e; salvarAjuste('lente', ''); await _camIniciarStream(null); } // lente salva sumiu
     if (_camEhFrontal(_cam.track)) { _cam.deviceId = null; await _camIniciarStream(null); }
-    if (!foto) _camLoop();
+    if (!foto) {
+      _camLoop();
+      if (ajuste('lanterna_scanner') && !_cam.lanterna && _camCaps().torch) _camToggleLuz();
+    }
   } catch {
     fecharCamera();
     mostrarToast('Câmera indisponível', 'info');
@@ -131,6 +136,7 @@ async function _camTrocarLente() {
   _cam.lenteManual = true;
   try {
     await _camIniciarStream(prox);
+    if (ajuste('lembrar_lente')) { salvarAjuste('lente', prox); salvarAjuste('lente_nome', `Lente ${_cam.lentes.indexOf(prox) + 1} (trocada na câmera)`); }
     mostrarToast(`Lente ${_cam.lentes.indexOf(prox) + 1} de ${_cam.lentes.length}`, 'info');
   } catch { mostrarToast('Não foi possível trocar a lente', 'erro'); }
 }
@@ -379,8 +385,9 @@ async function _camOCRAoVivo(vid) {
 
 function _camMostrarOCR(num) {
   if (_cam.confirmandoOCR) return;
+  if (!ajuste('confirmar_ocr')) { _camConcluir(num); return; }
   _cam.confirmandoOCR = true; _cam.numOCR = num;
-  if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+  avisoLeitura([40, 40, 40]);
   const box = document.getElementById('cam-ocr-box');
   if (box) { box.style.display = 'block'; document.getElementById('cam-ocr-num').textContent = num; }
   document.getElementById('cam-congelada-acoes')?.style.setProperty('display', 'none');
@@ -403,7 +410,7 @@ function _camMostrarDigitar(sim) {
 }
 
 function _camConcluir(num) {
-  if (navigator.vibrate) navigator.vibrate(100);
+  avisoLeitura(100);
   const res = document.getElementById('cam-res');
   if (res) { res.textContent = `${num} lido ✓`; res.style.display = 'block'; }
   document.getElementById('cam-ocr-box')?.style.setProperty('display', 'none');

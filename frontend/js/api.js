@@ -4,7 +4,8 @@ async function chamarBackend(action, dados = {}) {
   const usuario = await authLer();
   if (!usuario) throw new Error('Não autenticado');
 
-  const body = JSON.stringify({ action, token: usuario.id_token, data: dados });
+  const nome = typeof ajuste === 'function' ? ajuste('nome') : '';
+  const body = JSON.stringify({ action, token: usuario.id_token, data: dados, nome });
 
   const resp = await fetch(APP_CONFIG.BACKEND_URL, {
     method: 'POST',
@@ -41,6 +42,7 @@ async function carregarTudo() {
   await cacheSalvar('documentos', res.documentos || []);
   await cacheSalvar('movimentacoes', res.movimentacoes || []);
   await cacheSalvar('ultimaSincronizacao', res.carregadoEm);
+  localStorage.setItem('backend_meta', JSON.stringify({ versao_backend: res.versao_backend || '', planilha_url: res.planilha_url || '' }));
   return res;
 }
 

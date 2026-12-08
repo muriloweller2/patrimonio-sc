@@ -107,6 +107,7 @@ async function tentarNovamente(id) {
 }
 
 async function _processarEnvio(ids) {
+  if (!podeEnviarAgora()) return;
   _enviando = true;
   _atualizarStatusConexao('enviando');
 

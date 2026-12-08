@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-08a
+// Versão: 2026-12-08b
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -196,32 +196,36 @@ function doPost(e) {
 
     if (!usuarioAutorizado(email)) return resposta({ ok: false, erro: 'Email não autorizado' });
 
+    // Quem fez: nome escolhido em Ajustes + e-mail (o e-mail continua sendo a identidade)
+    const nomeAj = String(body.nome || '').replace(/[<>()]/g, '').trim().slice(0, 60);
+    const quem = nomeAj ? nomeAj + ' (' + email + ')' : email;
+
     switch (action) {
 
       // ── Leitura geral (carga inicial do app) ──
       case 'carregarTudo':       return resposta(carregarTudo(email));
 
       // ── Cadastros (envio automático) ──
-      case 'salvarSetor':        return resposta(salvarCadastroItem('Setores', data, email));
-      case 'salvarLocal':        return resposta(salvarCadastroItem('Locais', data, email));
-      case 'salvarGrupo':        return resposta(salvarCadastroItem('Grupos', data, email));
-      case 'salvarSubgrupo':     return resposta(salvarCadastroItem('Subgrupos', data, email));
-      case 'salvarEmpresa':      return resposta(salvarCadastroItem('Empresas', data, email));
-      case 'salvarTransportadora': return resposta(salvarCadastroItem('Transportadoras', data, email));
-      case 'salvarResponsavelFinanceiro': return resposta(salvarCadastroItem('ResponsaveisFinanceiro', data, email));
+      case 'salvarSetor':        return resposta(salvarCadastroItem('Setores', data, quem));
+      case 'salvarLocal':        return resposta(salvarCadastroItem('Locais', data, quem));
+      case 'salvarGrupo':        return resposta(salvarCadastroItem('Grupos', data, quem));
+      case 'salvarSubgrupo':     return resposta(salvarCadastroItem('Subgrupos', data, quem));
+      case 'salvarEmpresa':      return resposta(salvarCadastroItem('Empresas', data, quem));
+      case 'salvarTransportadora': return resposta(salvarCadastroItem('Transportadoras', data, quem));
+      case 'salvarResponsavelFinanceiro': return resposta(salvarCadastroItem('ResponsaveisFinanceiro', data, quem));
 
       // ── Fila de pendências (envio manual) ──
-      case 'enviarFila':         return resposta(processarFila(data, email));
+      case 'enviarFila':         return resposta(processarFila(data, quem));
 
       // ── Retiradas (código sequencial do servidor) ──
-      case 'gerarCodigoRetirada': return resposta(gerarCodigoRetirada(email));
+      case 'gerarCodigoRetirada': return resposta(gerarCodigoRetirada(quem));
 
       // ── Link de assinatura ──
-      case 'gerarLinkAssinatura': return resposta(gerarLinkAssinatura(data, email));
+      case 'gerarLinkAssinatura': return resposta(gerarLinkAssinatura(data, quem));
       case 'registrarAssinatura': return resposta(registrarAssinatura(data));
 
       // ── Upload de arquivo para Drive ──
-      case 'uploadArquivo':      return resposta(uploadArquivo(data, email));
+      case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
       case 'baixarArquivo':      return resposta(baixarArquivo(data));
 
       default:
@@ -319,6 +323,8 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
+    versao_backend: '2026-12-08b',
+    planilha_url: ss.getUrl(),
   };
 }
 

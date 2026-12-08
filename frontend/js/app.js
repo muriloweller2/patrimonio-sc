@@ -4,6 +4,8 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   aplicarTema();
+  aplicarFonte();
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', aplicarTema);
 
   // Verificar redirect de login (fragment #id_token=...)
   if (window.location.hash.includes('id_token')) {
@@ -23,10 +25,7 @@ async function iniciarApp() {
   document.getElementById('app')?.classList.remove('oculto');
 
   const u = usuarioAtual();
-  if (u) {
-    document.getElementById('nome-usuario-lateral').textContent = u.nome || u.email;
-    document.getElementById('saudacao').textContent = `Olá, ${(u.nome || u.email).split(' ')[0]}!`;
-  }
+  if (u) _aplicarNomeUsuario();
 
   // Data de hoje
   const hoje = new Date();
@@ -131,7 +130,9 @@ function navegar(nomeTela) {
   // Ações específicas por tela
   if (nomeTela === 'busca') carregarCacheBusca();
   if (nomeTela === 'pendencias') renderizarPendencias();
+  if (nomeTela === 'ajustes' && !_renderandoAjustes) { _renderandoAjustes = true; _renderAjustes().finally(() => _renderandoAjustes = false); }
 }
+let _renderandoAjustes = false;
 
 // ── SINCRONIZAÇÃO ─────────────────────────────────────────────
 
@@ -630,7 +631,7 @@ function fecharOverlay() { fecharModal(); }
 // ── TEMA ──────────────────────────────────────────────────────
 
 function aplicarTema() {
-  const preferencia = localStorage.getItem('tema') || APP_CONFIG.TEMA_PADRAO;
+  const preferencia = ajuste('tema');
   const escuro = preferencia === 'escuro' ||
     (preferencia === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.body.classList.toggle('tema-escuro', escuro);

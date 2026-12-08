@@ -58,6 +58,17 @@ async function cacheLer(chave) {
   });
 }
 
+// Apaga a cópia da planilha guardada no celular (a fila fica)
+async function cacheLimpar() {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('cache', 'readwrite');
+    tx.objectStore('cache').clear();
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 // ── FILA ─────────────────────────────────────────────────────
 
 async function filaAdicionar(item) {

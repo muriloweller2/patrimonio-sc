@@ -15,6 +15,10 @@ async function iniciarLevantamento() {
   _lev.subgruposFav = JSON.parse(localStorage.getItem('subgrupos_fav') || '[]');
   navegar('levantamento');
   document.getElementById('tela-levantamento').innerHTML = await _htmlLevEscolhaLocal();
+  if (ajuste('local_id')) {
+    if (ajuste('setor_id')) _levSelecionarSetor(ajuste('setor_id'), ajuste('setor_nome'));
+    _levSelecionarLocal(ajuste('local_id'), ajuste('local_nome'));
+  }
 }
 
 async function _htmlLevEscolhaLocal() {

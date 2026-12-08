@@ -93,6 +93,7 @@ function escolherImagens(camera, aoEscolher) {
 
 // Logo depois de tirar a foto: abre o recorte. Cancelar mantém a foto inteira.
 function recortarFotoNova(f, titulo) {
+  if (!ajuste('recorte')) return Promise.resolve();
   return new Promise(ok => {
     abrirEditorImagem(f.url_local, {
       titulo: titulo || 'Ajuste o recorte',
@@ -117,10 +118,11 @@ function _abrirSeletorFoto(camera) {
   });
 }
 
-// Reduz para 2560 px, JPEG 0,85
+// Reduz conforme a qualidade escolhida em Ajustes (padrão 2560 px, JPEG 0,85)
 async function _novaFoto(file) {
-  const canvas = await reduzirImagem(file, 2560);
-  const blob = await canvasParaBlob(canvas, 0.85);
+  const { lado, q } = qualidadeFoto();
+  const canvas = await reduzirImagem(file, lado);
+  const blob = await canvasParaBlob(canvas, q);
   return {
     id: crypto.randomUUID(),
     nome: `foto_${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`,
@@ -257,7 +259,7 @@ async function _aplicarEdicaoFoto(f, canvas, estado) {
   if (f.url_editada) URL.revokeObjectURL(f.url_editada);
   f.estado = estado;
   if (!estado) { f.url_editada = ''; f.base64_editada = ''; return; }
-  const blob = await canvasParaBlob(canvas, 0.85);
+  const blob = await canvasParaBlob(canvas, qualidadeFoto().q);
   f.url_editada = URL.createObjectURL(blob);
   f.base64_editada = await blobParaBase64(blob);
 }
@@ -442,7 +444,7 @@ async function editarFotoBem(fotoId) {
     await abrirEditorImagem(blob, {
       titulo: f.legenda || 'Foto do bem', estado,
       onConcluir: async (canvas, est) => {
-        const blobEd = est ? await canvasParaBlob(canvas, 0.85) : null;
+        const blobEd = est ? await canvasParaBlob(canvas, qualidadeFoto().q) : null;
         await enfileirar('ANEXO', { bem_id: f.bem_id }, { fotos: [{
           foto_id: f.id, nome: `foto_${Date.now()}.jpg`, base64: '',
           base64_editada: blobEd ? await blobParaBase64(blobEd) : '',
