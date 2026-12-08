@@ -44,6 +44,54 @@ async function iniciarApp() {
   }
 
   navegar('inicio');
+  _instalarBotaoVoltar();
+}
+
+// ── BOTÃO VOLTAR DO CELULAR ───────────────────────────────────
+// Mantém uma "entrada extra" no histórico: o voltar do Android fecha o que
+// estiver aberto (editor, scanner, câmera, janela) ou volta uma tela,
+// em vez de sair do app para a tela de login do Google.
+let _voltarAvisado = 0;
+function _instalarBotaoVoltar() {
+  if (window._voltarInstalado) return;
+  window._voltarInstalado = true;
+  history.pushState({ app: 1 }, '');
+  window.addEventListener('popstate', () => {
+    try { _tratarVoltar(); } catch (e) { console.warn(e); }
+    history.pushState({ app: 1 }, '');
+  });
+}
+
+function _clicarVoltarDe(raiz) {
+  const b = [...(raiz?.querySelectorAll('button') || [])].find(x => x.textContent.trim() === '←' && x.offsetParent !== null);
+  if (b) { b.click(); return true; }
+  return false;
+}
+
+function _tratarVoltar() {
+  // 1) Editor de imagem
+  if (document.getElementById('ed-wrap')) {
+    if (document.getElementById('ed-texto-box')?.style.display !== 'none') return _edTextoCancelar();
+    if (_ed.crop && !_ed.opcoes.iniciarRecorte) return _edCropFechar();
+    return _edCancelar();
+  }
+  // 2) Scanner de documentos (sub-telas têm seu próprio ←)
+  const sc = document.getElementById('sc-wrap');
+  if (sc) { if (!_clicarVoltarDe(sc)) _scSair(); return; }
+  // 3) Câmera de plaqueta
+  if (document.getElementById('cam-wrap')) return fecharCamera();
+  // 4) Janela (modal)
+  if (!document.getElementById('modal')?.classList.contains('oculto')) return fecharModal();
+  // 5) Tela atual: usa o botão ← dela; senão volta ao início
+  const tela = document.querySelector('.tela-app.ativa');
+  if (tela && tela.id !== 'tela-inicio') {
+    if (!_clicarVoltarDe(tela)) navegar('inicio');
+    return;
+  }
+  // 6) Já no início: não sai para o login
+  if (Date.now() - _voltarAvisado < 2500) return;
+  _voltarAvisado = Date.now();
+  mostrarToast('Você está no início. Para sair, use o botão Início do celular.', 'info');
 }
 
 function _atualizarStatusConexao(estado) {
