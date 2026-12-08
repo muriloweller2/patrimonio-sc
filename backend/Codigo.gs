@@ -340,7 +340,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08f',
+    versao_backend: '2026-12-08g',
     planilha_url: ss.getUrl(),
   };
 }
@@ -406,12 +406,14 @@ function salvarCadastroItem(nomeAba, dados, email) {
           const c = header.indexOf(k);
           if (c >= 0 && dados[k] !== undefined) aba.getRange(r + 1, c + 1).setValue(k === 'nome' ? nome : dados[k]);
         });
-        if (dados.ativo !== undefined) { try { _pintarInativos(aba); } catch (e) {} }
+        if (dados.ativo !== undefined) { try { _organizarInativos(aba); } catch (e) {} }
         if (['Setores', 'Locais', 'Grupos', 'Subgrupos'].includes(nomeAba)) _atualizarVisaoSeguro();
         return { ok: true, id: dados.id, atualizado: true };
       }
     }
-    return salvarItem(nomeAba, { ...dados, nome }, email);
+    const res = salvarItem(nomeAba, { ...dados, nome }, email);
+    try { _organizarInativos(aba); } catch (e) {} // item novo sobe para cima dos desativados
+    return res;
   } finally {
     lock.releaseLock();
   }
@@ -1536,7 +1538,15 @@ function _normalizarNumerosBens(aba) {
 function onEdit(e) {
   try {
     const aba = e.range.getSheet();
-    if (aba.getName() !== 'Bens' || e.range.getRow() < 2) return;
+    if (e.range.getRow() < 2) return;
+    // Cadastro: mudou a coluna ativo → desativado desce e fica vermelho; reativado sobe
+    if (aba.getName() in USOS_CADASTRO) {
+      const hc = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+      const iA = hc.indexOf('ativo') + 1, c1 = e.range.getColumn();
+      if (iA >= c1 && iA < c1 + e.range.getNumColumns()) _organizarInativos(aba);
+      return;
+    }
+    if (aba.getName() !== 'Bens') return;
     const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
     const c0 = e.range.getColumn();
     for (let j = 0; j < e.range.getNumColumns(); j++) {
@@ -1838,6 +1848,30 @@ const FILHOS_CADASTRO = { Setores: ['Locais', 'setor_id', 'local(is)'], Grupos: 
 
 function _ehInativo(v) { return v === false || String(v).toUpperCase() === 'FALSE'; }
 
+// Organiza a aba: ativo vira caixa de seleção, desativados vão para baixo de todos os ativos
+// (moveRows leva a linha inteira, sem reescrever dados) e ficam pintados de vermelho
+function _organizarInativos(aba) {
+  if (!aba || aba.getLastRow() <= 1) return;
+  const vals = aba.getDataRange().getValues();
+  const iA = vals[0].indexOf('ativo');
+  if (iA < 0) return;
+  const n = vals.length - 1;
+  const col = aba.getRange(2, iA + 1, n, 1);
+  // texto "TRUE"/"FALSE" vira booleano (só nessa coluna) e aplica a caixa de seleção
+  const bools = vals.slice(1).map(r => [!_ehInativo(r[iA])]);
+  if (vals.slice(1).some(r => typeof r[iA] !== 'boolean')) col.setValues(bools);
+  col.setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  // desativados que têm algum ativo abaixo → vão para o fim, na mesma ordem
+  let ultimoAtivo = -1;
+  bools.forEach(([a], k) => { if (a) ultimoAtivo = k; });
+  const mover = [];
+  bools.forEach(([a], k) => { if (!a && k < ultimoAtivo) mover.push(k + 2); });
+  if (mover.length && aba.getLastRow() >= aba.getMaxRows()) aba.insertRowsAfter(aba.getMaxRows(), 1);
+  const fim = aba.getLastRow() + 1;
+  mover.forEach((linha, j) => aba.moveRows(aba.getRange(linha - j, 1), fim));
+  _pintarInativos(aba);
+}
+
 // Pinta de vermelho as linhas com ativo = FALSE e limpa as outras
 function _pintarInativos(aba) {
   if (!aba || aba.getLastRow() <= 1) return;
@@ -1880,7 +1914,7 @@ function _mudarAtivoSelecionados(ativar) {
   if (resp !== ui.Button.YES) return;
 
   itens.forEach(i => aba.getRange(i.r, iA + 1).setValue(!!ativar));
-  _pintarInativos(aba);
+  _organizarInativos(aba);
 
   // Setor → locais / Grupo → subgrupos: oferece fazer o mesmo nos filhos
   const filho = FILHOS_CADASTRO[nome];
@@ -1894,7 +1928,7 @@ function _mudarAtivoSelecionados(ativar) {
       if (alvo.length && ui.alert(`${ativar ? 'Reativar' : 'Desativar'} também os ${alvo.length} ${filho[2]} dele(s)?`,
           ui.ButtonSet.YES_NO) === ui.Button.YES) {
         alvo.forEach(r => abaF.getRange(r, iAF + 1).setValue(!!ativar));
-        _pintarInativos(abaF);
+        _organizarInativos(abaF);
       }
     }
   }
@@ -1906,8 +1940,8 @@ function desativarSelecionados() { _mudarAtivoSelecionados(false); }
 function reativarSelecionados() { _mudarAtivoSelecionados(true); }
 
 function menuPintarInativos() {
-  Object.keys(USOS_CADASTRO).forEach(n => _pintarInativos(_abaSS(n)));
-  SpreadsheetApp.getUi().alert('Pronto: os itens desativados estão em vermelho.');
+  Object.keys(USOS_CADASTRO).forEach(n => _organizarInativos(_abaSS(n)));
+  SpreadsheetApp.getUi().alert('Pronto: a coluna ativo virou caixa de seleção (marcada = ativo, desmarcada = desativado) e os desativados foram para o fim, em vermelho.');
 }
 
 function _linhasSelecionadas(aba) {
@@ -2048,6 +2082,6 @@ function onOpen() {
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
       .addItem('🚫 Desativar selecionados', 'desativarSelecionados')
       .addItem('✅ Reativar selecionados', 'reativarSelecionados')
-      .addItem('🎨 Pintar desativados de vermelho', 'menuPintarInativos'))
+      .addItem('🎨 Organizar desativados (caixa, fim da lista e vermelho)', 'menuPintarInativos'))
     .addToUi();
 }
