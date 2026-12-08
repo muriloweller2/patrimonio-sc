@@ -14,7 +14,7 @@ async function iniciarRetirada(id) {
   }
   navegar('retirada');
   document.getElementById('tela-retirada').innerHTML = _htmlFormRetirada();
-  setTimeout(_retRenderizarBens, 50);
+  setTimeout(() => { _retRenderizarBens(); _trPrepararFormulario(); }, 50);
 }
 
 function _htmlFormRetirada() {
@@ -80,8 +80,13 @@ function _htmlFormRetirada() {
         onchange="verificarDataRetroativa(this,'btn-ret')">
     </div>
 
-    <button id="btn-ret" class="btn-primario btn-retirar w100" onclick="_salvarRetirada()">
-      Registrar retirada
+    ${_htmlTermoForm()}
+
+    <button id="btn-ret-termo" class="btn-primario btn-retirar w100" onclick="_retGerarTermo()">
+      📝 Gerar termo e enviar
+    </button>
+    <button id="btn-ret" class="btn-link w100" style="margin-top:10px" onclick="_salvarRetirada()">
+      Registrar sem termo (funciona sem internet)
     </button>
     <div style="height:20px"></div>
   `;
@@ -94,6 +99,7 @@ function _retRenderizarBens() {
     lista.innerHTML = `<div style="padding:14px;border-radius:8px;border:1px dashed var(--cor-borda);text-align:center;opacity:.6">Nenhum bem adicionado</div>`;
     return;
   }
+  _termoPreencherSetor();
   lista.innerHTML = _ret.bens.map((b, i) =>
     `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
       <div style="flex:1">
@@ -183,18 +189,17 @@ function _retSelecionarPrazo(prazo, btn) {
   if (info) info.textContent = `Previsto para: ${data.toLocaleDateString('pt-BR')}`;
 }
 
-async function _salvarRetirada() {
-  if (_ret.bens.length === 0) { mostrarToast('Adicione pelo menos um bem', 'erro'); return; }
+function _retColetar() {
+  if (_ret.bens.length === 0) { mostrarToast('Adicione pelo menos um bem', 'erro'); return null; }
   const empresaId = document.getElementById('ret-empresa-id')?.value;
   const motivo = document.getElementById('ret-motivo-tipo')?.value;
   const motivoDet = document.getElementById('ret-motivo-det')?.value.trim();
   const nomePessoa = document.getElementById('ret-retirou-nome')?.value.trim();
-  if (!empresaId) { mostrarToast('Informe a empresa destino', 'erro'); return; }
-  if (!motivo) { mostrarToast('Selecione o motivo', 'erro'); return; }
-  if (motivo === 'Outro' && !motivoDet) { mostrarToast('Informe o detalhe do motivo', 'erro'); return; }
-  if (!nomePessoa) { mostrarToast('Informe quem está retirando', 'erro'); return; }
-
-  await enfileirar('RETIRADA', {
+  if (!empresaId) { mostrarToast('Informe a empresa destino', 'erro'); return null; }
+  if (!motivo) { mostrarToast('Selecione o motivo', 'erro'); return null; }
+  if (motivo === 'Outro' && !motivoDet) { mostrarToast('Informe o detalhe do motivo', 'erro'); return null; }
+  if (!nomePessoa) { mostrarToast('Informe quem está retirando', 'erro'); return null; }
+  return {
     id: crypto.randomUUID(),
     destino_empresa_id: empresaId,
     destino_empresa_nome: _ret.empresaNome,
@@ -204,7 +209,13 @@ async function _salvarRetirada() {
     retirado_por_documento: document.getElementById('ret-retirou-doc')?.value.trim() || '',
     bens_ids: _ret.bens.map(b => b.id),
     data: document.getElementById('ret-data')?.value || new Date().toISOString().slice(0, 10),
-  });
+  };
+}
+
+async function _salvarRetirada() {
+  const dados = _retColetar();
+  if (!dados) return;
+  await enfileirar('RETIRADA', dados);
   _ret.bens = [];
   mostrarToast('Retirada registrada ✓', 'ok');
   navegar('inicio');
@@ -260,9 +271,12 @@ async function _htmlForaHospital() {
               <div style="font-size:12px;opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
               ${prazoTxt ? `<span class="prazo-chip ${prazoClass}" style="margin-top:6px;display:inline-block">${escHTML(prazoTxt)}</span>` : ''}
             </div>
-            <button class="btn-primario btn-incorporar" style="font-size:13px;padding:6px 12px;white-space:nowrap" onclick="registrarRetorno('${b.id}')">
-              Registrar retorno
-            </button>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <button class="btn-primario btn-incorporar" style="font-size:13px;padding:6px 12px;white-space:nowrap" onclick="registrarRetorno('${b.id}')">
+                Registrar retorno
+              </button>
+              <button class="btn-secundario" style="font-size:13px;padding:6px 12px" onclick="termoDoBem('${b.id}')">📄 Termo</button>
+            </div>
           </div>
         </div>
       `;

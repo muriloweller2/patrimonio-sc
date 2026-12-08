@@ -390,6 +390,8 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 
 #### 5.7.1 Assinatura do termo (no celular de cada pessoa)
 
+> **DECISÃO DO USUÁRIO (08/12/2026), vale sobre o texto abaixo:** o **responsável do setor** e o **responsável do financeiro** recebem o termo por **WhatsApp** (botão no app abre o WhatsApp com a mensagem e o link prontos) e só dão **"De acordo"** ou **"Não concordo"** (com motivo) pelo link, sem assinar com o dedo. **Quem retira** e o **responsável pelo patrimônio** (o usuário, opcional) **assinam com o dedo no celular do usuário**. O WhatsApp de cada responsável fica guardado (Setores: `responsavel_nome`, `responsavel_whatsapp`; ResponsaveisFinanceiro: `whatsapp`). O bem fica `FORA DO HOSPITAL` **assim que a retirada é registrada**. Com todos de acordo e assinados, o servidor gera o **PDF** na pasta da retirada e o liga aos bens (Documentos, tipo `termo assinado`). O texto de abertura e encerramento pode ser **editado em cada termo**.
+
 **Quem assina:**
 1. **Quem retira** (pessoa, empresa ou transportadora).
 2. **Um responsável do financeiro** (cadastrado em Responsáveis do financeiro).
@@ -407,7 +409,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 - Link **de uso único**, com **validade (padrão: 48 horas)**, e que **não funciona de novo** após a assinatura.
 - Registrar data, hora e dados do assinante.
 - É um **registro simples de aceite** (controle interno). Validade jurídica formal (certificado digital) **[A DECIDIR]** com o hospital.
-- O bem só passa a `FORA DO HOSPITAL` quando todas as assinaturas chegarem, ou assim que o usuário confirmar a saída? **[A DECIDIR]**.
+- O bem passa a `FORA DO HOSPITAL` **assim que o usuário registra a retirada** (decisão do usuário, 08/12/2026).
 
 **Layout do termo (herdado do app antigo; manter igual, ajustando só as assinaturas):**
 O PDF é gerado **no próprio celular** (funciona sem internet): cada página é desenhada em um canvas **A4 1240 × 1754 px (150 dpi)**, convertida em JPEG e empacotada em PDF. De cima para baixo:

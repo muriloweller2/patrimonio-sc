@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Termo de retirada de patrimônio</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #eef1f0; color: #111827; }
+  header { background: #0F6E56; color: #fff; padding: 14px 16px; font-weight: 600; }
+  header small { display: block; font-weight: 400; opacity: .85; margin-top: 2px; }
+  main { max-width: 820px; margin: 0 auto; padding: 14px; }
+  .papel { background: #fff; border-radius: 10px; padding: 18px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.08); overflow-x: auto; }
+  .caixa { background: #fff; border-radius: 12px; padding: 16px; margin: 14px 0; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .caixa h2 { font-size: 17px; margin: 0 0 6px; }
+  .caixa p { margin: 6px 0 12px; color: #4b5563; font-size: 15px; }
+  button { width: 100%; min-height: 52px; border-radius: 12px; border: none; font-size: 17px; font-weight: 600; cursor: pointer; margin-top: 8px; }
+  .sim { background: #0F6E56; color: #fff; }
+  .nao { background: #fff; color: #b42318; border: 1.5px solid #f1b5ae; }
+  textarea { width: 100%; min-height: 80px; border-radius: 10px; border: 1px solid #d1d5db; padding: 10px; font: inherit; font-size: 15px; }
+  .ok { color: #0a6b3d; font-weight: 600; } .erro { color: #b42318; font-weight: 600; }
+  .centro { text-align: center; padding: 40px 10px; color: #6b7280; }
+  a.pdf { display: block; text-align: center; background: #0F6E56; color: #fff; padding: 14px; border-radius: 12px; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>Termo de retirada de patrimônio<small id="sub">Carregando...</small></header>
+<main>
+  <div id="acao"></div>
+  <div id="doc" class="papel"><div class="centro">Carregando o termo...</div></div>
+  <div id="acao2"></div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const t = new URLSearchParams(location.search).get('t') || '';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function api(action, data) {
+  const r = await fetch(APP_CONFIG.BACKEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, data }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.erro || 'Erro');
+  return j;
+}
+
+async function carregar() {
+  try {
+    const d = await api('verTermo', { t });
+    $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
+    $('doc').innerHTML = d.html;
+    let html = '';
+    if (d.link_termo) html = `<div class="caixa"><h2>Termo completo ✅</h2><p>Todos deram o de acordo e assinaram.</p><a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a></div>`;
+    else if (d.pode_responder) html = `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
+      <p>Confira o termo abaixo e responda se está de acordo com o envio.</p>
+      <button class="sim" onclick="responder('APROVADO')">✅ Estou de acordo</button>
+      <button class="nao" onclick="naoConcordo(this)">Não concordo</button><div id="motivo"></div></div>`;
+    else if (d.resposta === 'APROVADO') html = `<div class="caixa"><p class="ok">✅ Você deu o de acordo em ${esc(d.respondido_em)}. Obrigado!</p></div>`;
+    else if (d.resposta === 'RECUSADO') html = `<div class="caixa"><p class="erro">Você respondeu que não concorda: ${esc(d.observacao)}</p></div>`;
+    else if (d.expirado) html = `<div class="caixa"><p class="erro">⏰ Este link venceu. Peça um novo link ao setor de patrimônio.</p></div>`;
+    else if (d.tipo === 'assinatura') html = `<div class="caixa"><p>Visualização do termo. A assinatura é feita no celular do setor de patrimônio.</p></div>`;
+    $('acao').innerHTML = html;
+    $('acao2').innerHTML = d.pode_responder ? html.replace('id="motivo"', 'id="motivo2"') : '';
+  } catch (e) {
+    $('sub').textContent = '';
+    $('doc').innerHTML = `<div class="centro">${esc(e.message)}</div>`;
+  }
+}
+
+function naoConcordo(btn) {
+  const alvo = btn.closest('.caixa').querySelector('[id^=motivo]');
+  alvo.innerHTML = `<p style="margin-top:14px">Escreva o motivo:</p><textarea id="obs-${alvo.id}"></textarea>
+    <button class="nao" onclick="responder('RECUSADO', document.getElementById('obs-${alvo.id}').value)">Enviar resposta</button>`;
+  alvo.querySelector('textarea').focus();
+}
+
+async function responder(resposta, observacao = '') {
+  if (resposta === 'RECUSADO' && !observacao.trim()) { alert('Escreva o motivo'); return; }
+  document.querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    await api('responderTermo', { t, resposta, observacao });
+    await carregar();
+    window.scrollTo(0, 0);
+  } catch (e) {
+    alert(e.message);
+    document.querySelectorAll('button').forEach(b => b.disabled = false);
+  }
+}
+
+if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else carregar();
+</script>
+</body>
+</html>

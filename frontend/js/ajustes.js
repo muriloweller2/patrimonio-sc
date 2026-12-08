@@ -4,7 +4,7 @@ const AJUSTES_PADRAO = {
   nome: '', setor_id: '', setor_nome: '', local_id: '', local_nome: '',
   lente: '', lente_nome: '', lembrar_lente: true, qualidade: 'alta', recorte: true,
   lanterna_scanner: false, vibrar: true, som: false, confirmar_ocr: true,
-  so_wifi: false, tema: '', fonte: 'normal',
+  so_wifi: false, tema: '', fonte: 'normal', termo_patrimonio: true,
 };
 
 const QUALIDADES_FOTO = {

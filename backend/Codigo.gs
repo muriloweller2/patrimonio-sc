@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-08b
+// Versão: 2026-12-08c
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -190,6 +190,10 @@ function doPost(e) {
     const body = JSON.parse(e.postData.contents);
     const { action, token, data } = body;
 
+    // Termo pelo link do WhatsApp: público, só com o código único do link
+    if (action === 'verTermo')       return resposta(verTermo(data || {}));
+    if (action === 'responderTermo') return resposta(responderTermo(data || {}));
+
     // Autenticação por token de identidade Google
     const email = verificarToken(token);
     if (!email) return resposta({ ok: false, erro: 'Não autorizado' });
@@ -223,6 +227,12 @@ function doPost(e) {
       // ── Link de assinatura ──
       case 'gerarLinkAssinatura': return resposta(gerarLinkAssinatura(data, quem));
       case 'registrarAssinatura': return resposta(registrarAssinatura(data));
+
+      // ── Termo de retirada com aprovação ──
+      case 'criarTermoRetirada': return resposta(criarTermoRetirada(data, quem));
+      case 'statusTermo':        return resposta(statusTermo(data));
+      case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
+      case 'assinarTermo':       return resposta(assinarTermo(data, quem));
 
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
@@ -323,7 +333,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08b',
+    versao_backend: '2026-12-08c',
     planilha_url: ss.getUrl(),
   };
 }
@@ -577,6 +587,9 @@ function salvarRetirada(dados, email) {
   const agora = new Date().toISOString();
   const id = dados.id || Utilities.getUuid();
 
+  // Retirada enviada pela fila (sem internet) chega sem código: o servidor gera
+  if (!dados.codigo) dados.codigo = gerarCodigoRetirada(email).codigo;
+
   // Pasta Drive
   const pastaRet = criarPastaRetirada(dados.codigo, dados.destino_empresa_nome);
 
@@ -829,6 +842,357 @@ function obterUrlApp() {
     if (row[0] === 'url_app') return row[1];
   }
   return '';
+}
+
+// ─── TERMO DE RETIRADA COM APROVAÇÃO POR WHATSAPP ────────────────────────────
+// Setor e financeiro dão "de acordo" pelo link (sem login).
+// Quem retira e o responsável pelo patrimônio assinam com o dedo no app.
+// Com todos de acordo e assinados, o PDF vai para a pasta da retirada no Drive.
+
+const PAPEIS_TERMO = {
+  setor:      { rotulo: 'RESPONSÁVEL DO SETOR',        tipo: 'aprovacao',  ordem: 1 },
+  financeiro: { rotulo: 'RESPONSÁVEL DO FINANCEIRO',   tipo: 'aprovacao',  ordem: 2 },
+  retirante:  { rotulo: 'RESPONSÁVEL PELA RETIRADA',   tipo: 'assinatura', ordem: 3 },
+  patrimonio: { rotulo: 'RESPONSÁVEL PELO PATRIMÔNIO', tipo: 'assinatura', ordem: 4 },
+};
+
+function _garantirColunasTermo() {
+  garantirColunas('Assinaturas', ['telefone', 'resposta', 'observacao', 'assinatura_arquivo']);
+  garantirColunas('Retiradas', ['termo_dados', 'termo_status']);
+  garantirColunas('Setores', ['responsavel_nome', 'responsavel_whatsapp']);
+  garantirColunas('ResponsaveisFinanceiro', ['whatsapp']);
+}
+
+function _soDigitos(v) { return String(v || '').replace(/\D/g, '').slice(0, 15); }
+function _telTxt(v) { const d = _soDigitos(v); return d ? "'" + d : ''; } // texto, para a planilha não virar número
+
+function _prazoLinkHoras() {
+  const rows = _abaSS('Config').getDataRange().getValues();
+  for (const r of rows) if (r[0] === 'prazo_assinatura_horas') return parseInt(r[1]) || 48;
+  return 48;
+}
+
+function criarTermoRetirada(dados, quem) {
+  _garantirColunasTermo();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let retId, codigo;
+  try {
+    // Bem já fora não sai de novo
+    const bens = _lerObjs('Bens');
+    for (const id of dados.retirada.bens_ids || []) {
+      const b = bens.find(x => x.id === id);
+      if (!b) return { ok: false, erro: 'Bem não encontrado na planilha' };
+      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está fora do hospital` };
+    }
+    codigo = gerarCodigoRetirada(quem).codigo;
+    const r = salvarRetirada({ ...dados.retirada, codigo }, quem);
+    retId = r.id;
+  } finally {
+    lock.releaseLock();
+  }
+
+  atualizarLinhaPorId('Retiradas', retId, {
+    termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
+    termo_status: 'AGUARDANDO',
+  });
+
+  // Lembrar contatos para as próximas retiradas
+  const s = dados.setor || {};
+  if (s.setor_id) atualizarLinhaPorId('Setores', s.setor_id, { responsavel_nome: s.nome || '', responsavel_whatsapp: _telTxt(s.whatsapp) });
+  const f = dados.financeiro || {};
+  if (f.nome) {
+    let fid = f.id;
+    if (!fid) {
+      const existe = _lerObjs('ResponsaveisFinanceiro').find(x => _normNome(x.nome) === _normNome(f.nome));
+      fid = existe ? existe.id : salvarCadastroItem('ResponsaveisFinanceiro', { id: Utilities.getUuid(), nome: f.nome, ativo: true }, quem).id;
+    }
+    if (fid) atualizarLinhaPorId('ResponsaveisFinanceiro', fid, { whatsapp: _telTxt(f.whatsapp) });
+  }
+
+  const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
+  const base = String(dados.base_url || obterUrlApp() || '');
+  const pessoas = [
+    { papel: 'setor', nome: s.nome, telefone: s.whatsapp },
+    { papel: 'financeiro', nome: f.nome, telefone: f.whatsapp },
+    { papel: 'retirante', nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento },
+  ];
+  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome });
+
+  for (const p of pessoas) {
+    if (!p.nome) continue;
+    const id = Utilities.getUuid();
+    salvarItem('Assinaturas', {
+      id, termo_tipo: 'RETIRADA', termo_id: retId, papel: p.papel, nome: p.nome,
+      documento: p.documento || '', telefone: _telTxt(p.telefone),
+      assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + id,
+      expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
+    }, quem);
+  }
+  return { ok: true, id: retId, codigo };
+}
+
+function _assinaturasDoTermo(retId) {
+  return _lerObjs('Assinaturas')
+    .filter(a => a.termo_id === retId && PAPEIS_TERMO[a.papel])
+    .sort((a, b) => PAPEIS_TERMO[a.papel].ordem - PAPEIS_TERMO[b.papel].ordem);
+}
+
+function _usado(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
+
+function statusTermo(dados) {
+  const ret = lerLinhaPorId('Retiradas', dados.retirada_id);
+  if (!ret) return { ok: false, erro: 'Retirada não encontrada' };
+  const agora = new Date();
+  const participantes = _assinaturasDoTermo(ret.id).map(a => ({
+    id: a.id, papel: a.papel, rotulo: PAPEIS_TERMO[a.papel].rotulo, tipo: PAPEIS_TERMO[a.papel].tipo,
+    nome: a.nome, documento: a.documento, telefone: String(a.telefone || ''), link: a.link_unico,
+    resposta: a.resposta, observacao: a.observacao, feito: _usado(a.usado),
+    assinado_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
+    expirado: !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < agora,
+  }));
+  const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id);
+  const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
+  const bens = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id)
+    .map(i => bensMap[i.bem_id]).filter(Boolean)
+    .map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao }));
+  return {
+    ok: true, id: ret.id, codigo: ret.codigo, motivo: ret.motivo, destino: empresa ? empresa.nome : '',
+    termo_status: ret.termo_status, link_termo: ret.link_termo, bens, participantes,
+  };
+}
+
+function novoLinkTermo(dados) {
+  const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
+  if (!a) return { ok: false, erro: 'Participante não encontrado' };
+  if (a.resposta === 'APROVADO' || a.resposta === 'ASSINADO') return { ok: false, erro: 'Já respondeu' };
+  atualizarLinhaPorId('Assinaturas', a.id, {
+    expira_em: new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString(),
+    usado: false, resposta: '', observacao: '', assinado_em: '',
+  });
+  if (dados.telefone !== undefined) atualizarLinhaPorId('Assinaturas', a.id, { telefone: _telTxt(dados.telefone) });
+  _atualizarStatusTermo(a.termo_id);
+  return { ok: true };
+}
+
+function assinarTermo(dados, quem) {
+  const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
+  if (!a) return { ok: false, erro: 'Participante não encontrado' };
+  if (PAPEIS_TERMO[a.papel]?.tipo !== 'assinatura') return { ok: false, erro: 'Este participante só dá o de acordo pelo link' };
+  if (_usado(a.usado)) return { ok: false, erro: 'Já assinado' };
+  const ret = lerLinhaPorId('Retiradas', a.termo_id);
+  const b64 = String(dados.imagem || '').replace(/^data:image\/\w+;base64,/, '');
+  if (!b64) return { ok: false, erro: 'Assinatura vazia' };
+  const blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', `${ret.codigo} - assinatura ${a.papel}.png`);
+  let pasta;
+  try { pasta = DriveApp.getFolderById(ret.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
+  const arq = pasta.createFile(blob);
+  atualizarLinhaPorId('Assinaturas', a.id, {
+    assinado_em: new Date().toISOString(), usado: true, resposta: 'ASSINADO', assinatura_arquivo: arq.getId(),
+    documento: dados.documento !== undefined ? String(dados.documento).slice(0, 40) : a.documento,
+    observacao: 'Assinado no app de ' + quem,
+  });
+  return { ok: true, termo_status: _atualizarStatusTermo(a.termo_id) };
+}
+
+// ── Público (link do WhatsApp, sem login) ──
+
+function verTermo(dados) {
+  const a = lerLinhaPorId('Assinaturas', String(dados.t || ''));
+  if (!a || !PAPEIS_TERMO[a.papel]) return { ok: false, erro: 'Link inválido' };
+  const ret = lerLinhaPorId('Retiradas', a.termo_id);
+  if (!ret) return { ok: false, erro: 'Termo não encontrado' };
+  const tipo = PAPEIS_TERMO[a.papel].tipo;
+  const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
+  return {
+    ok: true, html: _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
+    rotulo: PAPEIS_TERMO[a.papel].rotulo, tipo, resposta: a.resposta, observacao: a.observacao,
+    respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
+    pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado, expirado: !!expirado,
+    link_termo: ret.link_termo || '',
+  };
+}
+
+function responderTermo(dados) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let termoId;
+  try {
+    const a = lerLinhaPorId('Assinaturas', String(dados.t || ''));
+    if (!a || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
+    if (_usado(a.usado)) return { ok: false, erro: 'Este link já foi respondido' };
+    if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
+    const aprovado = dados.resposta === 'APROVADO';
+    const obs = String(dados.observacao || '').slice(0, 500);
+    if (!aprovado && !obs.trim()) return { ok: false, erro: 'Escreva o motivo' };
+    atualizarLinhaPorId('Assinaturas', a.id, {
+      assinado_em: new Date().toISOString(), usado: true,
+      resposta: aprovado ? 'APROVADO' : 'RECUSADO', observacao: obs,
+    });
+    termoId = a.termo_id;
+  } finally {
+    lock.releaseLock();
+  }
+  _atualizarStatusTermo(termoId);
+  return { ok: true };
+}
+
+// ── Situação do termo e PDF final ──
+
+function _atualizarStatusTermo(retId) {
+  const lista = _assinaturasDoTermo(retId);
+  let status;
+  const recusou = lista.filter(a => a.resposta === 'RECUSADO');
+  const faltam = lista.filter(a => !_usado(a.usado));
+  if (recusou.length) status = 'RECUSADO: ' + recusou.map(a => a.nome).join(', ');
+  else if (faltam.length) status = 'AGUARDANDO: ' + faltam.map(a => a.nome).join(', ');
+  else status = 'COMPLETO';
+  atualizarLinhaPorId('Retiradas', retId, { termo_status: status });
+  if (status === 'COMPLETO') {
+    const ret = lerLinhaPorId('Retiradas', retId);
+    if (!ret.link_termo) _gerarPdfTermo(ret);
+  }
+  return status;
+}
+
+function _gerarPdfTermo(ret) {
+  const html = '<html><head><meta charset="utf-8"></head><body>' + _htmlTermo(ret, true) + '</body></html>';
+  const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
+    .setName(`${ret.codigo} - termo de retirada assinado.pdf`);
+  let pasta;
+  try { pasta = DriveApp.getFolderById(ret.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
+  const arq = pasta.createFile(pdf);
+  arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const link = arq.getUrl();
+  atualizarLinhaPorId('Retiradas', ret.id, { link_termo: link });
+  const bemIds = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id).map(i => i.bem_id);
+  bemIds.forEach(bemId => salvarItem('Documentos', {
+    id: Utilities.getUuid(), bem_id: bemId, tipo: 'termo assinado', link, paginas: 1,
+  }, 'termo ' + ret.codigo));
+  _atualizarVisaoSeguro(bemIds);
+  return link;
+}
+
+function _tzPlanilha() {
+  try { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSpreadsheetTimeZone(); } catch (e) { return 'America/Sao_Paulo'; }
+}
+function _fmtDataHora(v) {
+  const d = new Date(v);
+  return isNaN(d) ? String(v) : Utilities.formatDate(d, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+}
+function _fmtData(v) {
+  if (!v) return '';
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(v);
+  return isNaN(d) ? String(v) : Utilities.formatDate(d, _tzPlanilha(), 'dd/MM/yyyy');
+}
+function _esc(t) {
+  return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function _imagemCabecalho() {
+  try {
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    const it = obterOuCriarPasta('Retiradas', raiz).searchFiles("title contains 'cabecalho' and trashed = false");
+    if (!it.hasNext()) return '';
+    const blob = it.next().getBlob();
+    return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+  } catch (e) { return ''; }
+}
+
+function textosPadraoTermo(motivo, qtd) {
+  const varios = qtd > 1;
+  return {
+    abertura: `Para fins de ciência e controle patrimonial, informamos que ${varios ? 'os equipamentos abaixo identificados foram retirados' : 'o equipamento abaixo identificado foi retirado'} das dependências desta instituição para ${String(motivo || 'manutenção').toLowerCase()}, encontrando-se temporariamente fora da instituição.`,
+    encerramento: `O presente comunicado tem como objetivo registrar a saída ${varios ? 'dos equipamentos' : 'do equipamento'} e manter a instituição ciente de sua localização externa durante o período necessário para a realização dos serviços.`,
+  };
+}
+
+function _htmlTermo(ret, paraPdf) {
+  const itens = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id);
+  const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
+  const setores = _mapaNomes('Setores');
+  const bens = itens.map(i => bensMap[i.bem_id]).filter(Boolean);
+  const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id) || {};
+  let td = {};
+  try { td = JSON.parse(ret.termo_dados || '{}'); } catch (e) {}
+  const padrao = textosPadraoTermo(ret.motivo, bens.length);
+  const abertura = td.abertura || padrao.abertura;
+  const encerramento = td.encerramento || padrao.encerramento;
+  const cab = _imagemCabecalho();
+  const lista = _assinaturasDoTermo(ret.id);
+
+  const linhasBens = bens.map(b => `<tr>
+    <td>${_esc(b.descricao)}</td><td>${_esc([b.marca, b.modelo].filter(Boolean).join(' / '))}</td>
+    <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td><b>${_esc(_pat(b.patrimonio))}</b></td></tr>`).join('');
+
+  const caixa = a => {
+    const tipo = PAPEIS_TERMO[a.papel].tipo;
+    let topo;
+    if (tipo === 'assinatura') {
+      let img = '';
+      if (a.assinatura_arquivo) {
+        try {
+          const bl = DriveApp.getFileById(a.assinatura_arquivo).getBlob();
+          img = `<img src="data:image/png;base64,${Utilities.base64Encode(bl.getBytes())}" style="height:70px;max-width:100%">`;
+        } catch (e) {}
+      }
+      topo = img || `<div class="t-pend">${_usado(a.usado) ? 'Assinado' : 'Aguardando assinatura'}</div>`;
+    } else if (a.resposta === 'APROVADO') {
+      topo = `<div class="t-ok">DE ACORDO<br><small>aprovado pelo link em ${_esc(_fmtDataHora(a.assinado_em))}</small></div>`;
+    } else if (a.resposta === 'RECUSADO') {
+      topo = `<div class="t-nao">NÃO CONCORDA<br><small>${_esc(a.observacao)}</small></div>`;
+    } else {
+      topo = `<div class="t-pend">Aguardando de acordo</div>`;
+    }
+    const quando = tipo === 'assinatura' && a.assinado_em ? `<div class="t-doc">assinado em ${_esc(_fmtDataHora(a.assinado_em))}</div>` : '';
+    return `<td class="t-ass"><div class="t-topo">${topo}</div><div class="t-linha"></div>
+      <div class="t-nome">${_esc(a.nome)}</div>${a.documento ? `<div class="t-doc">Doc.: ${_esc(a.documento)}</div>` : ''}
+      <div class="t-papel">${PAPEIS_TERMO[a.papel].rotulo}</div>${quando}</td>`;
+  };
+  let linhasAss = '';
+  for (let i = 0; i < lista.length; i += 2) linhasAss += `<tr>${caixa(lista[i])}${lista[i + 1] ? caixa(lista[i + 1]) : '<td></td>'}</tr>`;
+
+  const prev = ret.previsao_retorno ? _fmtData(ret.previsao_retorno) : 'não informada';
+  const css = `
+    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff}
+    .termo-doc .t-cab{text-align:center;margin-bottom:10px}.termo-doc .t-cab img{max-width:100%;max-height:120px}
+    .termo-doc h1{text-align:center;font-size:${paraPdf ? '14pt' : '18px'};margin:6px 0 2px}
+    .termo-doc .t-cod{text-align:center;color:#777;margin-bottom:14px}
+    .termo-doc p{text-align:justify;margin:10px 0}
+    .termo-doc table.t-bens{width:100%;border-collapse:collapse;margin:10px 0;font-size:${paraPdf ? '9.5pt' : '12px'}}
+    .termo-doc .t-bens th{background:#e9e9e9;text-align:left}
+    .termo-doc .t-bens th,.termo-doc .t-bens td{border:1px solid #999;padding:5px 6px;vertical-align:top}
+    .termo-doc .t-dados div{margin:3px 0}
+    .termo-doc table.t-assin{width:100%;border-collapse:collapse;margin-top:26px}
+    .termo-doc .t-ass{width:50%;text-align:center;vertical-align:bottom;padding:14px 12px}
+    .termo-doc .t-topo{min-height:74px;display:block}
+    .termo-doc .t-linha{border-top:1px solid #111;margin:4px 8px}
+    .termo-doc .t-nome{font-weight:bold}.termo-doc .t-doc{font-size:85%;color:#555}
+    .termo-doc .t-papel{font-size:80%;letter-spacing:.3px}
+    .termo-doc .t-ok{color:#0a6b3d;font-weight:bold;padding-top:30px}.termo-doc .t-nao{color:#b42318;font-weight:bold;padding-top:30px}
+    .termo-doc .t-pend{color:#999;padding-top:40px;font-style:italic}
+    .termo-doc .t-ok small,.termo-doc .t-nao small{font-weight:normal}
+    .termo-doc .t-rod{margin-top:24px;text-align:center;color:#888;font-size:80%}`;
+
+  return `<div class="termo-doc"><style>${css}</style>
+    ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
+    <h1>TERMO DE RETIRADA DE PATRIMÔNIO</h1>
+    <div class="t-cod">Nº ${_esc(ret.codigo)}</div>
+    <p>${_esc(abertura)}</p>
+    <table class="t-bens"><tr><th>DESCRIÇÃO</th><th>MARCA/MODELO</th><th>Nº SÉRIE</th><th>SETOR</th><th>PATRIMÔNIO</th></tr>${linhasBens}</table>
+    <div class="t-dados">
+      <div><b>Motivo:</b> ${_esc(ret.motivo)}</div>
+      <div><b>Destino (empresa):</b> ${_esc(empresa.nome || '')}${empresa.cnpj ? ' · CNPJ ' + _esc(empresa.cnpj) : ''}${empresa.telefone ? ' · Tel. ' + _esc(empresa.telefone) : ''}</div>
+      <div><b>Data da retirada:</b> ${_esc(_fmtData(ret.criado_em))}</div>
+      <div><b>Previsão de retorno:</b> ${_esc(prev)}</div>
+      <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}</div>
+    </div>
+    <p>${_esc(encerramento)}</p>
+    <table class="t-assin">${linhasAss}</table>
+    <div class="t-rod">${_esc(ret.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
+  </div>`;
 }
 
 // ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────

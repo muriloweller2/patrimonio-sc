@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v17';
+const CACHE = 'patrimonio-sc-v18';
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',
@@ -8,6 +8,7 @@ const ARQUIVOS = [
   BASE + '/css/tema.css',
   BASE + '/js/config.js',
   BASE + '/js/ajustes.js',
+  BASE + '/js/termo.js',
   BASE + '/js/db.js',
   BASE + '/js/api.js',
   BASE + '/js/auth.js',
@@ -50,6 +51,9 @@ self.addEventListener('fetch', e => {
   }
 
   // Navegação (abrir o app): sempre serve o index.html do cache
+  // Página pública do termo (link do WhatsApp): sempre da rede
+  if (url.includes('/termo.html')) return;
+
   if (e.request.mode === 'navigate') {
     e.respondWith(
       caches.match(BASE + '/index.html')
