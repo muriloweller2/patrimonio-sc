@@ -107,61 +107,95 @@ async function tentarNovamente(id) {
 }
 
 async function _processarEnvio(ids) {
-  if (!podeEnviarAgora()) return;
+  if (_enviando || !podeEnviarAgora()) return;
   _enviando = true;
   _atualizarStatusConexao('enviando');
-
-  const todos = await filaListar();
-  const itensParaEnviar = ids
-    .map(id => todos.find(i => i.id === id))
-    .filter(Boolean);
-
-  if (itensParaEnviar.length === 0) {
-    _enviando = false;
-    return;
-  }
-
-  // Preparar payload (sem fotos/docs ainda — serão enviados por arquivo separado)
-  const payload = itensParaEnviar.map(i => ({
-    id:     i.id,
-    action: i.action,
-    data:   i.data,
-  }));
+  const btn = document.getElementById('btn-enviar-selecionados');
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
 
   try {
-    const res = await enviarFila(payload);
-    let erros = 0;
+    const todos = await filaListar();
+    let itensParaEnviar = ids.map(id => todos.find(i => i.id === id)).filter(Boolean);
 
-    for (const resultado of (res.resultados || [])) {
-      if (resultado.ok) {
-        // Enviar arquivos pendentes
-        const item = itensParaEnviar.find(i => i.id === resultado.id);
-        if (item) await _enviarArquivosFila(item, resultado);
-        await filaRemover(resultado.id);
+    // Precaução: patrimônio repetido (no envio ou já cadastrado em outro bem)
+    const bloqueados = await _verificarPatrimonioRepetido(itensParaEnviar);
+    for (const [id, erro] of Object.entries(bloqueados)) await filaAtualizar(id, { estado: 'erro', erro });
+    itensParaEnviar = itensParaEnviar.filter(i => !bloqueados[i.id]);
+    const nBloq = Object.keys(bloqueados).length;
+
+    if (itensParaEnviar.length === 0) {
+      if (nBloq) { mostrarToast(`${nBloq} item(s) com patrimônio repetido — veja a lista`, 'erro'); _atualizarStatusConexao('erro'); }
+      return;
+    }
+
+    // Sai da tela na hora (evita tocar de novo e enviar repetido)
+    itensParaEnviar.forEach(i => document.querySelector(`.item-pendencia[data-id="${i.id}"]`)?.remove());
+
+    // Preparar payload (sem fotos/docs ainda — serão enviados por arquivo separado)
+    const payload = itensParaEnviar.map(i => ({ id: i.id, action: i.action, data: i.data }));
+
+    try {
+      const res = await enviarFila(payload);
+      let erros = nBloq;
+      const resultados = res.resultados || [];
+
+      for (let n = 0; n < itensParaEnviar.length; n++) {
+        const item = itensParaEnviar[n];
+        // Casa pelo id do item da fila; se não achar, pela posição
+        const resultado = resultados.find(r => r.id === item.id) || resultados[n];
+        if (!resultado) continue;
+        if (resultado.ok) {
+          if (!resultado.repetido) await _enviarArquivosFila(item, resultado);
+          await filaRemover(item.id);
+        } else {
+          await filaAtualizar(item.id, { estado: 'erro', erro: resultado.erro });
+          erros++;
+        }
+      }
+
+      if (erros === 0) {
+        mostrarToast(`${payload.length} item(s) enviado(s) com sucesso`, 'ok');
+        _atualizarStatusConexao('ok');
       } else {
-        await filaAtualizar(resultado.id, { estado: 'erro', erro: resultado.erro });
-        erros++;
+        mostrarToast(`${erros} item(s) com erro — veja a lista`, 'erro');
+        _atualizarStatusConexao('erro');
+      }
+      if (typeof carregarTudo === 'function') carregarTudo().catch(() => {});
+    } catch (err) {
+      mostrarToast('Erro de conexão: ' + err.message, 'erro');
+      _atualizarStatusConexao('erro');
+      for (const item of itensParaEnviar) {
+        await filaAtualizar(item.id, { estado: 'erro', erro: err.message });
       }
     }
+  } finally {
+    _enviando = false;
+    await renderizarPendencias();
+    await _atualizarBadgePendencias();
+  }
+}
 
-    if (erros === 0) {
-      mostrarToast(`${payload.length} item(s) enviado(s) com sucesso`, 'ok');
-      _atualizarStatusConexao('ok');
-    } else {
-      mostrarToast(`${erros} item(s) com erro — veja a lista`, 'erro');
-      _atualizarStatusConexao('erro');
-    }
-  } catch (err) {
-    mostrarToast('Erro de conexão: ' + err.message, 'erro');
-    _atualizarStatusConexao('erro');
-    for (const item of itensParaEnviar) {
-      await filaAtualizar(item.id, { estado: 'erro', erro: err.message });
+// Devolve { id_do_item: 'motivo' } dos itens com patrimônio repetido
+async function _verificarPatrimonioRepetido(itens) {
+  const bloq = {};
+  let bens = [];
+  try { bens = (await cacheLer('bens')) || []; } catch (e) {}
+  const pat = v => String(v || '').replace(/\D/g, '').padStart(6, '0');
+  const visto = {};
+  for (const item of itens) {
+    if (!['INCORPORACAO', 'RASCUNHO'].includes(item.action)) continue;
+    const d = item.data || {};
+    const meuId = d.id || item.id;
+    const nums = [d.patrimonio, d.patrimonio_alternativo].filter(Boolean).map(pat);
+    for (const n of nums) {
+      if (visto[n] && visto[n] !== meuId) { bloq[item.id] = `Patrimônio ${n} repetido em outro item deste envio`; break; }
+      const outro = bens.find(b => b.id !== meuId &&
+        (pat(b.patrimonio) === n || (b.patrimonio_alternativo && pat(b.patrimonio_alternativo) === n)));
+      if (outro) { bloq[item.id] = `Patrimônio ${n} já existe: ${outro.descricao || ''}`; break; }
+      visto[n] = meuId;
     }
   }
-
-  _enviando = false;
-  await renderizarPendencias();
-  await _atualizarBadgePendencias();
+  return bloq;
 }
 
 async function _enviarArquivosFila(item, resultado) {
@@ -175,7 +209,7 @@ async function _enviarArquivosFila(item, resultado) {
         tipo_mime: 'image/jpeg', base64: foto.base64,
         base64_editada: foto.base64_editada || '',
         foto_id: foto.foto_id || '', marcacoes: foto.marcacoes || '',
-        bem_id: resultado.id || item.bem_id, tipo_doc: 'foto',
+        bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });
     } catch (e) {
@@ -188,7 +222,7 @@ async function _enviarArquivosFila(item, resultado) {
       await uploadArquivo({
         pasta_id: pastaId, nome_arquivo: doc.nome,
         tipo_mime: 'application/pdf', base64: doc.base64,
-        bem_id: resultado.id || item.bem_id, tipo_doc: 'documento',
+        bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'documento',
         subtipo: doc.tipo, paginas: doc.paginas,
         projeto_base64: doc.projeto_json ? await textoParaBase64(doc.projeto_json) : '',
         substitui: doc.substitui || '',

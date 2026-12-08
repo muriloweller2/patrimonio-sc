@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-08c
+// Versão: 2026-12-08d
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -333,7 +333,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08c',
+    versao_backend: '2026-12-08d',
     planilha_url: ss.getUrl(),
   };
 }
@@ -413,31 +413,82 @@ function salvarCadastroItem(nomeAba, dados, email) {
 
 function processarFila(itens, email) {
   const resultados = [], mexidos = [];
-  for (const item of itens) {
-    try {
-      let res;
-      if (item.data) COLS_PAT.forEach(k => { if (item.data[k]) item.data[k] = _pat(item.data[k]); });
-      switch (item.action) {
-        case 'INCORPORACAO':   res = salvarIncorporacao(item.data, email); break;
-        case 'ALTERACAO':      res = salvarAlteracao(item.data, email); break;
-        case 'TRANSFERENCIA':  res = salvarTransferencia(item.data, email); break;
-        case 'RETIRADA':       res = salvarRetirada(item.data, email); break;
-        case 'RETORNO':        res = salvarRetorno(item.data, email); break;
-        case 'BAIXA':          res = salvarBaixa(item.data, email); break;
-        case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
-        case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
-        case 'ANEXO':          res = prepararAnexo(item.data, email); break;
-        default:
-          res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
+  // Trava: dois envios ao mesmo tempo (toque duplo, dois aparelhos) não gravam em dobro
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const abaEnv = _abaFilaEnviados();
+    const enviados = _filaEnviadosMapa(abaEnv);
+    const patsNoLote = {};
+    for (const item of itens) {
+      try {
+        // Já foi enviado antes: não grava de novo, só confirma para o app tirar da fila
+        if (item.id && enviados[item.id]) {
+          resultados.push({ ...enviados[item.id], id: item.id, ok: true, repetido: true });
+          continue;
+        }
+        if (item.data) COLS_PAT.forEach(k => { if (item.data[k]) item.data[k] = _pat(item.data[k]); });
+        // Patrimônio igual dentro do mesmo envio (precaução)
+        if (['INCORPORACAO', 'RASCUNHO'].includes(item.action) && item.data) {
+          const nums = [item.data.patrimonio, item.data.patrimonio_alternativo].filter(Boolean);
+          const rep = nums.find(n => patsNoLote[n] && patsNoLote[n] !== (item.data.id || item.id));
+          if (rep) { resultados.push({ id: item.id, ok: false, erro: `Patrimônio ${rep} repetido neste envio` }); continue; }
+          nums.forEach(n => { patsNoLote[n] = item.data.id || item.id; });
+        }
+        let res;
+        switch (item.action) {
+          case 'INCORPORACAO':   res = salvarIncorporacao(item.data, email); break;
+          case 'ALTERACAO':      res = salvarAlteracao(item.data, email); break;
+          case 'TRANSFERENCIA':  res = salvarTransferencia(item.data, email); break;
+          case 'RETIRADA':       res = salvarRetirada(item.data, email); break;
+          case 'RETORNO':        res = salvarRetorno(item.data, email); break;
+          case 'BAIXA':          res = salvarBaixa(item.data, email); break;
+          case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
+          case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
+          case 'ANEXO':          res = prepararAnexo(item.data, email); break;
+          default:
+            res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
+        }
+        // id = item da fila (para o app tirar da lista); registro_id = o que foi gravado
+        resultados.push({ ...res, id: item.id, registro_id: res && res.id });
+        if (res && res.ok) {
+          mexidos.push(item.data && (item.data.bem_id || item.data.id), res.id);
+          if (item.id) {
+            abaEnv.appendRow([item.id, item.action, res.id || '', res.pasta_drive || '', new Date().toISOString(), email]);
+            enviados[item.id] = { registro_id: res.id || '', pasta_drive: res.pasta_drive || '' };
+          }
+        }
+      } catch (err) {
+        resultados.push({ id: item.id, ok: false, erro: err.message });
       }
-      resultados.push({ id: item.id, ...res });
-      if (res && res.ok) mexidos.push(item.data && (item.data.bem_id || item.data.id), res.id);
-    } catch (err) {
-      resultados.push({ id: item.id, ok: false, erro: err.message });
     }
+  } finally {
+    lock.releaseLock();
   }
   _atualizarVisaoSeguro(mexidos);
   return { ok: true, resultados };
+}
+
+// Registro dos itens da fila já gravados (evita duplicar se o mesmo item chegar de novo)
+function _abaFilaEnviados() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  let aba = ss.getSheetByName('FilaEnviados');
+  if (!aba) {
+    aba = ss.insertSheet('FilaEnviados');
+    aba.appendRow(['fila_id', 'action', 'registro_id', 'pasta_drive', 'enviado_em', 'enviado_por']);
+    aba.setFrozenRows(1);
+  }
+  return aba;
+}
+
+function _filaEnviadosMapa(aba) {
+  const mapa = {};
+  const n = aba.getLastRow();
+  if (n <= 1) return mapa;
+  aba.getRange(2, 1, n - 1, 4).getValues().forEach(r => {
+    if (r[0]) mapa[r[0]] = { registro_id: r[2], pasta_drive: r[3] };
+  });
+  return mapa;
 }
 
 // ─── INCORPORAÇÃO ─────────────────────────────────────────────────────────────
@@ -453,6 +504,12 @@ function salvarIncorporacao(dados, email) {
 
   const agora = new Date().toISOString();
   const id = dados.id || Utilities.getUuid();
+
+  // Já gravado antes (reenvio): não cria linha nem pasta de novo
+  if (dados.id) {
+    const ja = encontrarBem(dados.id);
+    if (ja.bem) return { ok: true, id, pasta_drive: ja.bem.pasta_drive || '', repetido: true };
+  }
 
   // Criar pasta no Drive
   const nomePasta = `${dados.patrimonio} - ${dados.descricao}`;
