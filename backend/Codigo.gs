@@ -302,7 +302,7 @@ function carregarTudo(email) {
 
   return {
     ok: true,
-    bens: lerAba('Bens'),
+    bens: lerAba('Bens').map(b => { COLS_PAT.forEach(k => { if (b[k] !== '') b[k] = _pat(b[k]); }); return b; }),
     setores: lerAba('Setores'),
     locais: lerAba('Locais'),
     grupos: lerAba('Grupos'),
@@ -345,7 +345,7 @@ function salvarItem(nomeAba, dados, email) {
     dados.id = Utilities.getUuid();
   }
 
-  const linha = header.map(k => dados[k] !== undefined ? dados[k] : '');
+  const linha = header.map(k => dados[k] !== undefined ? _celPat(k, dados[k]) : '');
   aba.appendRow(linha);
   return { ok: true, id: dados.id };
 }
@@ -400,6 +400,7 @@ function processarFila(itens, email) {
   for (const item of itens) {
     try {
       let res;
+      if (item.data) COLS_PAT.forEach(k => { if (item.data[k]) item.data[k] = _pat(item.data[k]); });
       switch (item.action) {
         case 'INCORPORACAO':   res = salvarIncorporacao(item.data, email); break;
         case 'ALTERACAO':      res = salvarAlteracao(item.data, email); break;
@@ -510,7 +511,7 @@ function salvarAlteracao(dados, email) {
     if (erroNum) return { ok: false, erro: erroNum };
     alteracoes.patrimonio = { antes: bem.patrimonio, depois: dados.patrimonio };
     const col = header.indexOf('patrimonio') + 1;
-    abaBens.getRange(rowIndex, col).setValue(dados.patrimonio);
+    abaBens.getRange(rowIndex, col).setValue(_celPat('patrimonio', dados.patrimonio));
   }
 
   registrarMovimentacao({
@@ -695,7 +696,7 @@ function salvarRascunho(dados, email) {
     for (const campo of camposAtualizaveis) {
       if (dados[campo] !== undefined) {
         const col = header.indexOf(campo) + 1;
-        if (col > 0) abaBens.getRange(rowIndex, col).setValue(dados[campo]);
+        if (col > 0) abaBens.getRange(rowIndex, col).setValue(_celPat(campo, dados[campo]));
       }
     }
     if (dados.status === 'ATIVO') {
@@ -983,7 +984,50 @@ function encontrarBem(bemId) {
   return { rowIndex: null, bem: null };
 }
 
+// Número de patrimônio sempre com 6 dígitos, como texto (1792 → 001792)
+function _pat(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return /^\d{1,6}$/.test(s) ? ('000000' + s).slice(-6) : s;
+}
+const COLS_PAT = ['patrimonio', 'patrimonio_alternativo'];
+// O apóstrofo faz o Sheets guardar como texto e não comer os zeros
+function _celPat(k, v) { return COLS_PAT.includes(k) && v !== '' && v !== null && v !== undefined ? "'" + _pat(v) : v; }
+
+// Corrige a coluna inteira (formato texto + 6 dígitos)
+function _normalizarNumerosBens(aba) {
+  if (!aba || aba.getLastRow() <= 1) return;
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  COLS_PAT.forEach(k => {
+    const c = h.indexOf(k);
+    if (c < 0) return;
+    const r = aba.getRange(2, c + 1, aba.getMaxRows() - 1, 1);
+    r.setNumberFormat('@');
+    const n = aba.getLastRow() - 1;
+    const rv = aba.getRange(2, c + 1, n, 1);
+    const vals = rv.getValues();
+    if (vals.some(([v]) => v !== '' && String(v) !== _pat(v))) rv.setValues(vals.map(([v]) => [v === '' ? '' : _pat(v)]));
+  });
+}
+
+// Digitou na planilha? Completa com zeros na hora
+function onEdit(e) {
+  try {
+    const aba = e.range.getSheet();
+    if (aba.getName() !== 'Bens' || e.range.getRow() < 2) return;
+    const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+    const c0 = e.range.getColumn();
+    for (let j = 0; j < e.range.getNumColumns(); j++) {
+      if (!COLS_PAT.includes(h[c0 - 1 + j])) continue;
+      const cel = e.range.offset(0, j, e.range.getNumRows(), 1);
+      cel.setNumberFormat('@');
+      const vals = cel.getValues();
+      cel.setValues(vals.map(([v]) => [v === '' ? '' : _pat(v)]));
+    }
+  } catch (err) {}
+}
+
 function validarNumeroPatrimonio(numero, exemptId) {
+  numero = _pat(numero);
   if (!numero || String(numero).length !== 6 || !/^\d{6}$/.test(String(numero))) {
     return 'Número de patrimônio deve ter exatamente 6 dígitos numéricos';
   }
@@ -999,7 +1043,7 @@ function validarNumeroPatrimonio(numero, exemptId) {
 
   for (const row of rows) {
     if (row[colId] === exemptId) continue;
-    if (row[colPatrimonio] === numero || row[colAlt] === numero) {
+    if (_pat(row[colPatrimonio]) === numero || (row[colAlt] !== '' && _pat(row[colAlt]) === numero)) {
       if (row[colStatus] === 'BAIXADO') {
         return `Número ${numero} pertence a um bem baixado e não pode ser reutilizado`;
       }
@@ -1182,7 +1226,7 @@ function atualizarVisaoPlanilha(bemIds) {
   const abaBens = _abaSS('Bens');
   _garantirColunasVisao(abaBens, VISAO.Bens.apos, VISAO.Bens.cols);
   _garantirColunasVisao(abaBens, VISAO.Bens.apos2, VISAO.Bens.cols2);
-  if (!filtro) _ocultarColunas(abaBens, VISAO.Bens.ocultar);
+  if (!filtro) { _ocultarColunas(abaBens, VISAO.Bens.ocultar); _normalizarNumerosBens(abaBens); }
 
   if (abaBens.getLastRow() > 1) {
     const setores = _mapaNomes('Setores'), locais = _mapaNomes('Locais');
@@ -1391,7 +1435,7 @@ function onOpen() {
     .addSeparator()
     .addItem('3. Analisar importação (planilha antiga)', 'analisarImportacao')
     .addSeparator()
-    .addItem('🔄 Atualizar nomes, FOTOS e DOCUMENTOS', 'menuAtualizarVisao')
+    .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')

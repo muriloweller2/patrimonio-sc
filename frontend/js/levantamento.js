@@ -375,7 +375,7 @@ function _abrirRascunho(filaId) { return abrirItemFila(filaId); }
 
 // Procura um número em: bens cadastrados (inclui rascunhos já enviados) e fila do aparelho
 async function procurarPatrimonioRepetido(num, ignorarFilaId) {
-  num = String(num);
+  num = numPat(num);
   const locais = (await cacheLer('locais')) || [], setores = (await cacheLer('setores')) || [];
   const nomeLocal = (lid) => {
     const l = locais.find(x => x.id === lid); if (!l) return '';
@@ -384,14 +384,14 @@ async function procurarPatrimonioRepetido(num, ignorarFilaId) {
   };
   const fila = (await filaListar()) || [];
   const item = fila.find(i => i.id !== ignorarFilaId && ['RASCUNHO', 'INCORPORACAO'].includes(i.action) &&
-    (String(i.data?.patrimonio) === num || String(i.data?.patrimonio_alternativo) === num));
+    i.data && mesmoPat(i.data, num));
   if (item) return {
     onde: 'fila', item, quando: item.quando,
     texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (ainda não enviado)' : 'Incorporação aguardando envio',
     descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
   };
   const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => b.status !== 'BAIXADO' && (String(b.patrimonio) === num || String(b.patrimonio_alternativo) === num));
+  const bem = bens.find(b => b.status !== 'BAIXADO' && mesmoPat(b, num));
   if (bem) return {
     onde: 'bem', bem, quando: bem.criado_em,
     texto: bem.status === 'RASCUNHO' ? 'Já está salvo como rascunho' : `Já cadastrado (${bem.status || 'ATIVO'})`,

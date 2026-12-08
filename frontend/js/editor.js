@@ -32,7 +32,7 @@ async function abrirEditorImagem(fonte, opcoes = {}) {
   _ed.base = _edAplicarOps(_ed.orig, _ed.ops);
   _edCriarUI();
   _edAjustarTela();
-  if (opcoes.iniciarRecorte) _edCropIniciar(0.03);
+  if (opcoes.iniciarRecorte) _edCropIniciar(0);
 }
 
 async function _edCarregar(fonte) {
@@ -120,8 +120,8 @@ function _edCriarUI() {
     <div class="editor-area" id="ed-area">
       <canvas id="ed-canvas"></canvas>
       <div id="ed-crop" class="editor-crop" style="display:none">
-        <div class="editor-crop-canto" data-c="0"></div><div class="editor-crop-canto" data-c="1"></div>
-        <div class="editor-crop-canto" data-c="2"></div><div class="editor-crop-canto" data-c="3"></div>
+        <div class="editor-crop-grade"></div>
+        ${['0', '1', '2', '3', 'n', 'e', 's', 'w'].map(c => `<div class="editor-crop-canto" data-c="${c}"></div>`).join('')}
       </div>
     </div>
     <div class="editor-barra" id="ed-barra-crop" style="display:none">
@@ -579,7 +579,7 @@ function _edGirar() {
   _edAjustarTela();
 }
 
-function _edCropIniciar(margem = 0.1) {
+function _edCropIniciar(margem = 0) {
   _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0; _edAplicarVista();
   const W = _ed.base.width, H = _ed.base.height;
   _ed.crop = { x: W * margem, y: H * margem, w: W * (1 - 2 * margem), h: H * (1 - 2 * margem) };
@@ -629,16 +629,19 @@ function _edCropDown(e) {
     if (canto === undefined) { c.x = ini.x + dx; c.y = ini.y + dy; }
     else {
       let x1 = ini.x, y1 = ini.y, x2 = ini.x + ini.w, y2 = ini.y + ini.h;
-      if (canto === '0' || canto === '3') x1 += dx; else x2 += dx;
-      if (canto === '0' || canto === '1') y1 += dy; else y2 += dy;
+      // cantos 0..3 (sup-esq, sup-dir, inf-dir, inf-esq) e laterais n/e/s/w
+      const esq = '03w'.includes(canto), dir = '12e'.includes(canto);
+      const cima = '01n'.includes(canto), baixo = '23s'.includes(canto);
+      if (esq) x1 += dx; if (dir) x2 += dx;
+      if (cima) y1 += dy; if (baixo) y2 += dy;
       x1 = Math.max(0, x1); y1 = Math.max(0, y1);
       x2 = Math.min(_ed.base.width, x2); y2 = Math.min(_ed.base.height, y2);
-      const w = Math.max(min, x2 - x1);
+      let w = Math.max(min, x2 - x1);
       let h = Math.max(min, y2 - y1);
-      if (_ed.cropProp) h = w / _ed.cropProp;
+      if (_ed.cropProp) { if (esq || dir) h = w / _ed.cropProp; else w = h * _ed.cropProp; }
       c.w = w; c.h = h;
-      c.x = (canto === '0' || canto === '3') ? x2 - w : x1;
-      c.y = (canto === '0' || canto === '1') ? y2 - h : y1;
+      c.x = esq ? x2 - w : x1;
+      c.y = cima ? y2 - h : y1;
     }
     _edCropLimitar(); _edCropRender();
   };

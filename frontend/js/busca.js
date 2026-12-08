@@ -224,6 +224,16 @@ function _nomeLocal(localId, setorId) {
   return '';
 }
 
+// Número de patrimônio sempre com 6 dígitos (1792 → 001792)
+function numPat(v) {
+  const s = String(v ?? '').trim();
+  return /^\d{1,6}$/.test(s) ? s.padStart(6, '0') : s;
+}
+function mesmoPat(b, num) {
+  const n = numPat(num);
+  return !!n && (numPat(b.patrimonio) === n || numPat(b.patrimonio_alternativo) === n);
+}
+
 function escHTML(str) {
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }

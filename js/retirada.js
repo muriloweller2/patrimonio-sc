@@ -112,7 +112,7 @@ function _retAdicionarBem() {
     modo: 'plaqueta',
     onLeitura: async (num) => {
       const bens = (await cacheLer('bens')) || [];
-      const bem = bens.find(b => b.patrimonio === num || b.patrimonio_alternativo === num);
+      const bem = bens.find(b => mesmoPat(b, num));
       if (!bem) { mostrarToast(`Patrimônio ${num} não cadastrado`, 'erro'); return; }
       if (bem.status === 'FORA DO HOSPITAL') { mostrarToast('Bem já está fora do hospital', 'erro'); return; }
       if (bem.status === 'BAIXADO') { mostrarToast('Bem baixado não pode ser retirado', 'erro'); return; }
@@ -143,7 +143,7 @@ async function _retManualOk() {
   const v = document.getElementById('ret-num-man')?.value;
   if (!v || !/^\d{6}$/.test(v)) { mostrarToast('Digite 6 dígitos', 'erro'); return; }
   const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => b.patrimonio === v || b.patrimonio_alternativo === v);
+  const bem = bens.find(b => mesmoPat(b, v));
   if (!bem) { mostrarToast(`Patrimônio ${v} não cadastrado`, 'erro'); return; }
   if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Já adicionado', 'info'); fecharModal(); return; }
   _ret.bens.push(bem);

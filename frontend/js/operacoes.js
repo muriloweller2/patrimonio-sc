@@ -204,7 +204,7 @@ async function _trfBuscarBem(num) {
   if (!info) return;
   if (!num || num.length < 3) { info.innerHTML = ''; return; }
   const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => b.patrimonio === num || b.patrimonio_alternativo === num);
+  const bem = bens.find(b => mesmoPat(b, num));
   if (!bem) { info.innerHTML = `<p style="color:#d9483b;font-size:13px">Patrimônio ${num} não encontrado</p>`; return; }
   if (bem.status === 'BAIXADO') { info.innerHTML = `<p style="color:#d9483b;font-size:13px">Bem baixado não pode ser transferido</p>`; return; }
   if (bem.status === 'FORA DO HOSPITAL') { info.innerHTML = `<p style="color:#d9822b;font-size:13px">Bem está fora do hospital</p>`; return; }

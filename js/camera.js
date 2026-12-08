@@ -22,10 +22,12 @@ async function abrirCamera(opcoes = {}) {
   _cam.ultimaOCR = Date.now(); _cam.lanterna = false;
   if (!foto && window._carregarTesseract) window._carregarTesseract();
 
+  _cam.lenteManual = false;
   _criarUICamera();
   if (foto) _camModoFoto();
   try {
     await _camIniciarStream(_cam.deviceId);
+    if (_camEhFrontal(_cam.track)) { _cam.deviceId = null; await _camIniciarStream(null); }
     if (!foto) _camLoop();
   } catch {
     fecharCamera();
@@ -35,19 +37,28 @@ async function abrirCamera(opcoes = {}) {
   }
 }
 
-async function _camIniciarStream(deviceId) {
+async function _camIniciarStream(deviceId, vistas = new Set()) {
   _camPararStream();
   const res = _cam.hd ? { width: { ideal: 4096 }, height: { ideal: 2160 } }
                       : { width: { ideal: 2560 }, height: { ideal: 1440 } };
-  const video = deviceId
-    ? { deviceId: { exact: deviceId }, ...res }
-    : { facingMode: { ideal: 'environment' }, ...res };
-  try {
-    _cam.stream = await navigator.mediaDevices.getUserMedia({ video });
-  } catch {
-    _cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  // Sem lente escolhida: EXIGE a traseira (o "ideal" deixava alguns aparelhos abrirem a frontal)
+  const tentativas = deviceId
+    ? [{ deviceId: { exact: deviceId }, ...res }, { deviceId: { exact: deviceId } }]
+    : [{ facingMode: { exact: 'environment' }, ...res }, { facingMode: { exact: 'environment' } },
+       { facingMode: { ideal: 'environment' }, ...res }, { facingMode: 'environment' }];
+  let erro;
+  for (const video of tentativas) {
+    try { _cam.stream = await navigator.mediaDevices.getUserMedia({ video }); break; } catch (e) { erro = e; }
   }
+  if (!_cam.stream) throw erro;
   _cam.track = _cam.stream.getVideoTracks()[0];
+  // abriu a frontal mesmo assim? procura uma traseira
+  if (_camEhFrontal(_cam.track) && !_cam.lenteManual) {
+    await _camListarLentes();
+    vistas.add(_cam.track.getSettings?.().deviceId);
+    const alt = _cam.lentes.find(id => !vistas.has(id));
+    if (alt) return _camIniciarStream(alt, vistas);
+  }
   _cam.deviceId = _cam.track.getSettings?.().deviceId || deviceId || null;
 
   const vid = document.getElementById('cam-vid');
@@ -85,8 +96,14 @@ async function _camListarLentes() {
     const devs = await navigator.mediaDevices.enumerateDevices();
     const vids = devs.filter(d => d.kind === 'videoinput');
     const traseiras = vids.filter(d => /back|rear|traseira|environment/i.test(d.label));
-    _cam.lentes = (traseiras.length ? traseiras : vids).map(d => d.deviceId);
+    const semFrontal = vids.filter(d => !/front|frontal|user|selfie/i.test(d.label));
+    _cam.lentes = (traseiras.length ? traseiras : semFrontal.length ? semFrontal : vids).map(d => d.deviceId);
   } catch { _cam.lentes = []; }
+}
+
+function _camEhFrontal(track) {
+  try { return track?.getSettings?.().facingMode === 'user' || /front|frontal|selfie/i.test(track?.label || ''); }
+  catch { return false; }
 }
 
 async function _camProcurarLenteComLuz() {
@@ -98,7 +115,7 @@ async function _camProcurarLenteComLuz() {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id } } });
       const t = s.getVideoTracks()[0];
-      const temLuz = !!t.getCapabilities?.().torch;
+      const temLuz = !!t.getCapabilities?.().torch && !_camEhFrontal(t);
       s.getTracks().forEach(x => x.stop());
       if (temLuz) { await _camIniciarStream(id); return; }
     } catch {}
@@ -111,6 +128,7 @@ async function _camTrocarLente() {
   const i = _cam.lentes.indexOf(_cam.deviceId);
   const prox = _cam.lentes[(i + 1) % _cam.lentes.length];
   _cam.lanterna = false;
+  _cam.lenteManual = true;
   try {
     await _camIniciarStream(prox);
     mostrarToast(`Lente ${_cam.lentes.indexOf(prox) + 1} de ${_cam.lentes.length}`, 'info');
@@ -689,7 +707,7 @@ function abrirCameraIncorporacao(campo) {
     modo: 'plaqueta',
     onLeitura: async (num) => {
       const bens = (await cacheLer('bens')) || [];
-      const existe = bens.find(b => b.patrimonio === num || b.patrimonio_alternativo === num);
+      const existe = bens.find(b => mesmoPat(b, num));
       const inp = document.getElementById(campo === 'patrimonio' ? 'inc-patrimonio' : 'inc-patrimonio-alt');
       if (inp) inp.value = num;
       if (campo === 'patrimonio' && existe && existe.status !== 'BAIXADO') {
