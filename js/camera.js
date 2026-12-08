@@ -459,22 +459,62 @@ async function _camToqueFoco(e) {
 }
 
 async function _camToggleLuz() {
-  if (!_cam.track) return;
-  const caps = _camCaps();
-  if (!caps.torch) {
-    if (_cam.lentes.length > 1) mostrarToast('Esta lente não tem lanterna. Toque em 🔄 para trocar.', 'info');
-    else mostrarToast('Lanterna indisponível neste aparelho/navegador', 'info');
-    return;
-  }
+  if (!_cam.track || _cam.ligandoLuz) return;
+  _cam.ligandoLuz = true;
   const quer = !_cam.lanterna;
-  try {
-    await _cam.track.applyConstraints({ advanced: [{ torch: quer }] });
-    _cam.lanterna = quer;
-  } catch {
-    try { await _cam.track.applyConstraints({ torch: quer }); _cam.lanterna = quer; }
-    catch { mostrarToast('Não foi possível ligar a lanterna', 'erro'); }
+  const btn = document.getElementById('cam-btn-luz');
+  if (btn) btn.style.opacity = '.4';
+  let ok = await _camAplicarLuz(quer);
+
+  if (!ok && quer) {
+    // 2ª tentativa: reabre a mesma lente e liga logo em seguida
+    try { await _camIniciarStream(_cam.deviceId); ok = await _camAplicarLuz(true); } catch {}
   }
+  if (!ok && quer) {
+    // 3ª tentativa: outras lentes traseiras
+    const original = _cam.deviceId;
+    for (const id of _cam.lentes) {
+      if (id === original) continue;
+      try {
+        await _camIniciarStream(id);
+        if (!_camCaps().torch) continue;
+        if (await _camAplicarLuz(true)) { ok = true; mostrarToast('Lanterna ligada (troquei de lente)', 'info'); break; }
+      } catch {}
+    }
+    if (!ok) { try { await _camIniciarStream(original); } catch {} }
+  }
+
+  _cam.lanterna = ok ? quer : false;
+  _cam.ligandoLuz = false;
   _camAtualizarBotoes();
+  if (!ok && quer) {
+    const caps = _camCaps(), set = _cam.track?.getSettings?.() || {};
+    const n = _cam.lentes.indexOf(_cam.deviceId) + 1;
+    mostrarToast(`Lanterna não acendeu · lente ${n || '?'}/${_cam.lentes.length} · suporte:${caps.torch ? 'sim' : 'não'} · estado:${set.torch}`, 'erro');
+    console.warn('[camera] lanterna', { caps, set, lentes: _cam.lentes, ua: navigator.userAgent });
+  }
+}
+
+// Tenta várias formas de aplicar a lanterna e confere se ficou ligada de verdade
+async function _camAplicarLuz(v) {
+  const t = _cam.track;
+  if (!t) return false;
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  const formas = [
+    { advanced: [{ torch: v }] },
+    { torch: v },
+    { advanced: [{ torch: v, focusMode: 'continuous' }] },
+  ];
+  for (const c of formas) {
+    try {
+      await t.applyConstraints(c);
+      await espera(200);
+      const st = t.getSettings?.() || {};
+      if (st.torch === v) return true;
+      if (st.torch === undefined && _camCaps().torch) return true; // navegador não informa o estado
+    } catch {}
+  }
+  return false;
 }
 
 // ── Foto em resolução máxima (imagem parada) ─────────────────────

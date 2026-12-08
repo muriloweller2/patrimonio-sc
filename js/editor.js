@@ -6,6 +6,7 @@ const _ed = {
   base: null, objs: [], pilha: [], ferr: 'seta', cor: '#e53935', tam: 4,
   marcaTexto: false, opcoes: {}, esc: 1, arrastando: null, novo: null,
   crop: null, cropProp: 0,
+  zoom: 1, panX: 0, panY: 0, ptrs: new Map(), pinca: null, sel: null, selUndo: false, panArr: null,
 };
 const _ED_CORES = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#ffffff', '#000000'];
 const _ED_MAX = 3200;
@@ -13,6 +14,7 @@ const _ED_MAX = 3200;
 // fonte: Blob | URL | HTMLCanvasElement | ImageBitmap
 async function abrirEditorImagem(fonte, opcoes = {}) {
   _ed.opcoes = opcoes; _ed.objs = []; _ed.pilha = []; _ed.crop = null;
+  _ed.zoom = 1; _ed.panX = 0; _ed.panY = 0; _ed.ptrs = new Map(); _ed.pinca = null; _ed.sel = null;
   _ed.marcaTexto = !!opcoes.marcaTexto;
   _ed.ferr = _ed.marcaTexto ? 'marca' : 'seta';
   _ed.base = await _edCarregar(fonte);
@@ -52,6 +54,9 @@ function _edCriarUI() {
     <div class="editor-topo">
       <button class="editor-btn" onclick="_edCancelar()">✕</button>
       <span style="flex:1;text-align:center;font-weight:600">${escHTML(_ed.opcoes.titulo || 'Editar imagem')}</span>
+      <button class="editor-btn" onclick="_edZoomBotao(1.5)" title="Aproximar">＋</button>
+      <button class="editor-btn" onclick="_edZoomBotao(0)" title="Ajustar à tela">⤢</button>
+      <button class="editor-btn" onclick="_edZoomBotao(1/1.5)" title="Afastar">－</button>
       <button class="editor-btn" onclick="_edDesfazer()" title="Desfazer">↶</button>
       <button class="editor-btn editor-btn-ok" onclick="_edConcluir()">Concluir</button>
     </div>
@@ -73,7 +78,9 @@ function _edCriarUI() {
         ${ferrs.map(([f, i, t]) => `<button class="editor-ferr" data-f="${f}" title="${t}" onclick="_edFerr('${f}')">${i}</button>`).join('')}
         <button class="editor-ferr" title="Recortar" onclick="_edCropIniciar()">⛶</button>
         <button class="editor-ferr" title="Girar 90°" onclick="_edGirar()">⟳</button>
+        <button class="editor-ferr" id="ed-btn-apagar" title="Apagar marcação selecionada" onclick="_edApagarSel()" style="display:none;background:#d9483b">🗑</button>
       </div>
+      <div id="ed-dica" style="text-align:center;font-size:12px;opacity:.7;padding:0 12px">Dois dedos: zoom e mover · ✋ toque numa marcação para mudar cor/tamanho</div>
       <div class="editor-barra">
         ${_ED_CORES.map(c => `<button class="editor-cor" data-cor="${c}" style="background:${c}" onclick="_edCor('${c}')"></button>`).join('')}
         <input type="range" id="ed-tam" min="1" max="10" value="${_ed.tam}" oninput="_edTam(this.value)" style="flex:1;min-width:80px">
@@ -104,12 +111,32 @@ function _edAjustarTela() {
   if (!area || !cv || !_ed.base) return;
   const r = area.getBoundingClientRect();
   _ed.esc = Math.min(r.width / _ed.base.width, r.height / _ed.base.height);
+  _edAplicarVista();
+}
+
+// Aplica zoom/deslocamento: o canvas cresce (nitidez) e é deslocado com translate
+function _edAplicarVista() {
+  const area = document.getElementById('ed-area'), cv = document.getElementById('ed-canvas');
+  if (!area || !cv || !_ed.base) return;
+  const r = area.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  cv.style.width = `${_ed.base.width * _ed.esc}px`;
-  cv.style.height = `${_ed.base.height * _ed.esc}px`;
-  cv.width = Math.round(_ed.base.width * _ed.esc * dpr);
-  cv.height = Math.round(_ed.base.height * _ed.esc * dpr);
+  const cssW = _ed.base.width * _ed.esc * _ed.zoom, cssH = _ed.base.height * _ed.esc * _ed.zoom;
+  const limX = Math.max(0, (cssW - r.width) / 2), limY = Math.max(0, (cssH - r.height) / 2);
+  _ed.panX = Math.min(limX, Math.max(-limX, _ed.panX));
+  _ed.panY = Math.min(limY, Math.max(-limY, _ed.panY));
+  cv.style.width = `${cssW}px`; cv.style.height = `${cssH}px`;
+  cv.style.flexShrink = '0';
+  cv.style.transform = `translate(${_ed.panX}px, ${_ed.panY}px)`;
+  const pw = Math.min(_ed.base.width, Math.round(cssW * dpr));
+  if (cv.width !== pw) { cv.width = pw; cv.height = Math.round(pw * _ed.base.height / _ed.base.width); }
   _edDesenhar();
+}
+
+function _edZoomBotao(f) {
+  if (_ed.crop) return;
+  if (!f) { _ed.zoom = 1; _ed.panX = 0; _ed.panY = 0; }
+  else { _ed.zoom = Math.min(6, Math.max(1, _ed.zoom * f)); _ed.panX *= f; _ed.panY *= f; }
+  _edAplicarVista();
 }
 
 function _edAtualizarBotoes() {
@@ -117,9 +144,45 @@ function _edAtualizarBotoes() {
   document.querySelectorAll('#ed-wrap .editor-cor').forEach(b => b.classList.toggle('ativo', b.dataset.cor === _ed.cor));
 }
 
-function _edFerr(f) { _ed.ferr = f; _edAtualizarBotoes(); }
-function _edCor(c) { _ed.cor = c; _edAtualizarBotoes(); }
-function _edTam(v) { _ed.tam = +v; }
+function _edFerr(f) { _ed.ferr = f; if (f !== 'mover') _edSelecionar(null); _edAtualizarBotoes(); }
+function _edCor(c) {
+  _ed.cor = c; _edAtualizarBotoes();
+  if (_ed.sel) { _edSalvarEstadoSel(); _ed.sel.cor = c; _edDesenhar(); }
+}
+function _edTam(v) {
+  _ed.tam = +v;
+  if (_ed.sel) {
+    _edSalvarEstadoSel();
+    if (_ed.sel.t === 'texto') _ed.sel.tam = _edFonte(_ed.tam);
+    else if (_ed.sel.t !== 'marca') _ed.sel.esp = _edEsp(_ed.tam);
+    _edDesenhar();
+  }
+}
+// um único "desfazer" por seleção, mesmo arrastando o controle de tamanho
+function _edSalvarEstadoSel() { if (!_ed.selUndo) { _edSalvarEstado(); _ed.selUndo = true; } }
+
+function _edSelecionar(o) {
+  _ed.sel = o; _ed.selUndo = false;
+  const b = document.getElementById('ed-btn-apagar');
+  if (b) b.style.display = o ? '' : 'none';
+  if (o) {
+    _ed.cor = o.cor;
+    const inp = document.getElementById('ed-tam');
+    if (o.t === 'texto') _ed.tam = Math.round(o.tam / (_ed.base.width / 55));
+    else if (o.esp) _ed.tam = Math.round(o.esp / (_ed.base.width / 450));
+    _ed.tam = Math.min(10, Math.max(1, _ed.tam));
+    if (inp) inp.value = _ed.tam;
+    _edAtualizarBotoes();
+  }
+  _edDesenhar();
+}
+
+function _edApagarSel() {
+  if (!_ed.sel) return;
+  _edSalvarEstado();
+  _ed.objs = _ed.objs.filter(o => o !== _ed.sel);
+  _edSelecionar(null);
+}
 
 // Tamanhos proporcionais à imagem
 function _edEsp(tam) { return Math.max(2, tam * _ed.base.width / 450); }
@@ -137,6 +200,11 @@ function _edDesenhar() {
   ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const o of _ed.objs) _edDesenharObj(ctx, o);
   if (_ed.novo) _edDesenharObj(ctx, _ed.novo);
+  if (_ed.sel && _ed.objs.includes(_ed.sel)) {
+    const b = _edCaixa(_ed.sel);
+    ctx.save(); ctx.setLineDash([10 / k, 6 / k]); ctx.lineWidth = 2 / k; ctx.strokeStyle = '#00e5ff';
+    ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.restore();
+  }
 }
 
 function _edDesenharObj(ctx, o) {
@@ -186,8 +254,13 @@ function _edCaixa(o) {
 // ── Eventos de toque ─────────────────────────────────────────────
 
 function _edPonto(e) {
-  const r = e.currentTarget.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / _ed.esc, y: (e.clientY - r.top) / _ed.esc };
+  const r = document.getElementById('ed-canvas').getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * _ed.base.width, y: (e.clientY - r.top) / r.height * _ed.base.height };
+}
+
+function _edPincaDados() {
+  const [a, b] = [..._ed.ptrs.values()];
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 }
 
 function _edSalvarEstado() {
@@ -198,39 +271,77 @@ function _edSalvarEstado() {
 function _edDown(e) {
   if (_ed.crop) return;
   e.currentTarget.setPointerCapture(e.pointerId);
+  _ed.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (_ed.ptrs.size === 2) {
+    // segundo dedo: cancela o desenho e começa zoom/mover
+    if (_ed.novo) _ed.novo = null;
+    if (_ed.arrastando) { _edDesfazer(); _ed.arrastando = null; }
+    _ed.panArr = null;
+    const p = _edPincaDados(), ar = document.getElementById('ed-area').getBoundingClientRect();
+    _ed.pinca = { ...p, z: _ed.zoom, px: _ed.panX, py: _ed.panY, cx: ar.left + ar.width / 2, cy: ar.top + ar.height / 2 };
+    _edDesenhar();
+    return;
+  }
+  if (_ed.ptrs.size > 2 || _ed.pinca) return;
   const p = _edPonto(e);
   if (_ed.ferr === 'texto') { _edPedirTexto(p); return; }
   if (_ed.ferr === 'mover') {
     for (let i = _ed.objs.length - 1; i >= 0; i--) {
       const c = _edCaixa(_ed.objs[i]);
       if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) {
-        _edSalvarEstado();
+        _edSelecionar(_ed.objs[i]);
+        _edSalvarEstado(); _ed.movido = false;
         _ed.arrastando = { o: _ed.objs[i], px: p.x, py: p.y };
         return;
       }
     }
+    _edSelecionar(null);
+    // área vazia: arrasta a imagem ampliada
+    _ed.panArr = { x: e.clientX, y: e.clientY, px: _ed.panX, py: _ed.panY };
     return;
   }
+  _edSelecionar(null);
   _ed.novo = { t: _ed.ferr, x1: p.x, y1: p.y, x2: p.x, y2: p.y, cor: _ed.cor,
     esp: _ed.ferr === 'marca' ? 0 : _edEsp(_ed.tam) };
 }
 
 function _edMove(e) {
+  if (_ed.ptrs.has(e.pointerId)) _ed.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (_ed.pinca && _ed.ptrs.size >= 2) {
+    const q = _ed.pinca, p = _edPincaDados();
+    const z = Math.min(6, Math.max(1, q.z * p.d / q.d)), f = z / q.z;
+    _ed.zoom = z;
+    _ed.panX = p.mx - q.cx - (q.mx - q.cx - q.px) * f;
+    _ed.panY = p.my - q.cy - (q.my - q.cy - q.py) * f;
+    _edAplicarVista();
+    return;
+  }
+  if (_ed.panArr) {
+    _ed.panX = _ed.panArr.px + e.clientX - _ed.panArr.x;
+    _ed.panY = _ed.panArr.py + e.clientY - _ed.panArr.y;
+    _edAplicarVista();
+    return;
+  }
   if (!_ed.novo && !_ed.arrastando) return;
   const p = _edPonto(e);
   if (_ed.arrastando) {
     const a = _ed.arrastando, dx = p.x - a.px, dy = p.y - a.py;
     a.o.x1 += dx; a.o.x2 += dx; a.o.y1 += dy; a.o.y2 += dy;
-    a.px = p.x; a.py = p.y;
+    a.px = p.x; a.py = p.y; _ed.movido = true;
   } else { _ed.novo.x2 = p.x; _ed.novo.y2 = p.y; }
   _edDesenhar();
 }
 
-function _edUp() {
+function _edUp(e) {
+  _ed.ptrs.delete(e.pointerId);
+  if (_ed.pinca) { if (_ed.ptrs.size === 0) _ed.pinca = null; return; }
+  _ed.panArr = null;
   if (_ed.novo) {
     const n = _ed.novo; _ed.novo = null;
-    if (Math.hypot(n.x2 - n.x1, n.y2 - n.y1) > 8 / _ed.esc) { _edSalvarEstado(); _ed.objs.push(n); }
+    if (Math.hypot(n.x2 - n.x1, n.y2 - n.y1) > 8 / (_ed.esc * _ed.zoom)) { _edSalvarEstado(); _ed.objs.push(n); }
   }
+  if (_ed.arrastando && !_ed.movido) { _ed.pilha.pop(); } // só selecionou, não moveu
+  else if (_ed.arrastando) _ed.selUndo = true;
   _ed.arrastando = null;
   _edDesenhar();
 }
@@ -251,9 +362,10 @@ function _edTextoOk() {
   if (!txt) return;
   _edSalvarEstado();
   const tam = _edFonte(_ed.tam), p = _ed.textoPos;
-  _ed.objs.push({ t: 'texto', txt, tam, cor: _ed.cor, x1: p.x, y1: p.y - tam / 2, x2: p.x, y2: p.y - tam / 2 });
-  _edDesenhar();
+  const o = { t: 'texto', txt, tam, cor: _ed.cor, x1: p.x, y1: p.y - tam / 2, x2: p.x, y2: p.y - tam / 2 };
+  _ed.objs.push(o);
   _edFerr('mover'); // facilita arrastar o texto recém-criado
+  _edSelecionar(o);
 }
 
 // ── Desfazer, achatar, girar ─────────────────────────────────────
@@ -261,6 +373,8 @@ function _edTextoOk() {
 function _edDesfazer() {
   const s = _ed.pilha.pop();
   if (!s) { mostrarToast('Nada para desfazer', 'info'); return; }
+  _ed.sel = null; _ed.selUndo = false;
+  const b = document.getElementById('ed-btn-apagar'); if (b) b.style.display = 'none';
   const mudouBase = s.base !== _ed.base;
   _ed.base = s.base; _ed.objs = JSON.parse(s.objs);
   if (mudouBase) _edAjustarTela(); else _edDesenhar();
@@ -276,6 +390,7 @@ function _edAchatar() {
 }
 
 function _edGirar() {
+  _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0;
   _edSalvarEstado();
   const src = _edAchatar();
   const c = document.createElement('canvas');
@@ -289,6 +404,7 @@ function _edGirar() {
 // ── Recorte ──────────────────────────────────────────────────────
 
 function _edCropIniciar() {
+  _edSelecionar(null); _ed.zoom = 1; _ed.panX = _ed.panY = 0; _edAplicarVista();
   const W = _ed.base.width, H = _ed.base.height;
   _ed.crop = { x: W * 0.1, y: H * 0.1, w: W * 0.8, h: H * 0.8 };
   _ed.cropProp = 0;

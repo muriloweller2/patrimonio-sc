@@ -76,7 +76,7 @@ async function _scTelaCamera() {
     await vid.play().catch(() => {});
     try { await _sc.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch {}
     if (_sc.lanterna) { _sc.lanterna = false; _scToggleLuz(); }
-    _sc.ativo = true; _sc.historico = []; _sc.capturando = false;
+    _sc.ativo = true; _sc.capturando = false; _sc.quadroAnt = null; _sc.movMedio = null; _sc.paradoDesde = 0;
     _scLoop();
   } catch {
     mostrarToast('Câmera indisponível. Escolha uma imagem.', 'info');
@@ -124,36 +124,56 @@ function _scLoop() {
   if (vid && vid.readyState >= 2 && !_sc.capturando) {
     const det = _scDetectar(vid, vid.videoWidth, vid.videoHeight, _SC_DET);
     _sc.quadAtual = det;
-    _scDesenharOverlay(vid, det);
-    _scAvaliarAuto(det);
+    const mov = _scMovimento(vid);
+    const prog = _scAvaliarAuto(det, mov);
+    _scDesenharOverlay(vid, det, prog);
   }
-  _sc.loopT = setTimeout(_scLoop, 120);
+  _sc.loopT = setTimeout(_scLoop, 100);
 }
 
-// Estado: firme por ~1 s → captura sozinho; depois espera a folha mudar
-function _scAvaliarAuto(det) {
+// Movimento da câmera: diferença média entre quadros pequenos (0–255)
+function _scMovimento(vid) {
+  const W = 48, H = 36;
+  const c = _scMovimento._c || (_scMovimento._c = document.createElement('canvas'));
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(vid, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const g = new Uint8Array(W * H);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] + d[i + 1] * 2 + d[i + 2]) >> 2;
+  const ant = _sc.quadroAnt; _sc.quadroAnt = g;
+  if (!ant) return 0;
+  let soma = 0;
+  for (let j = 0; j < g.length; j++) soma += Math.abs(g[j] - ant[j]);
+  return soma / g.length;
+}
+
+// AUTO: câmera parada por ~1 s → captura sozinho.
+// Com a folha bem detectada, pula o ajuste de cantos; senão abre o ajuste.
+// Depois de capturar, espera a câmera/folha mudar antes da próxima página.
+const _SC_PARADO = 3.5, _SC_MUDOU = 10, _SC_TEMPO = 1000;
+function _scAvaliarAuto(det, mov) {
   const agora = Date.now();
-  if (!det || !det.bom) {
-    _sc.historico = [];
-    // folha saiu de vista por ~0,6 s: libera a próxima captura (mesmo no mesmo lugar)
-    _sc.falhas = (_sc.falhas || 0) + 1;
-    if (_sc.falhas >= 5) _sc.aguardandoMudanca = null;
-    _scSetTxt(det ? det.aviso : 'Procurando a folha...');
-    return;
-  }
-  _sc.falhas = 0;
-  const n = det.cantosNorm;
+  // média curta para não reagir a um quadro isolado
+  _sc.movMedio = _sc.movMedio == null ? mov : _sc.movMedio * 0.5 + mov * 0.5;
+  const parado = _sc.movMedio < _SC_PARADO;
+
   if (_sc.aguardandoMudanca) {
-    if (_scDistQuad(n, _sc.aguardandoMudanca) > 0.12) _sc.aguardandoMudanca = null;
-    else { _scSetTxt('Página capturada. Troque a folha ou toque em › '); return; }
+    if (_sc.movMedio > _SC_MUDOU || !det) _sc.aguardandoMudanca = null;
+    else { _scSetTxt(`✓ ${_sc.paginas.length} pág. — troque a folha ou toque em ›`); _sc.paradoDesde = 0; return 0; }
   }
-  _sc.historico.push({ t: agora, n });
-  _sc.historico = _sc.historico.filter(h => agora - h.t < 1200);
-  const estavel = _sc.historico.length >= 6 && _sc.historico.every(h => _scDistQuad(h.n, n) < 0.02)
-    && agora - _sc.historico[0].t > 900;
-  if (!_sc.auto) { _scSetTxt('Folha encontrada — toque em 📷'); return; }
-  if (estavel) { _scSetTxt('Segure firme...'); _scCapturar(true); }
-  else _scSetTxt('Folha encontrada — segure firme');
+  if (!parado) {
+    _sc.paradoDesde = 0;
+    _scSetTxt(det ? (det.bom ? 'Folha encontrada — segure firme' : det.aviso) : 'Aponte para a folha e segure firme');
+    return 0;
+  }
+  if (!_sc.paradoDesde) _sc.paradoDesde = agora;
+  const tempoNecessario = det ? _SC_TEMPO : _SC_TEMPO * 2; // sem folha detectada, espera um pouco mais
+  const prog = Math.min(1, (agora - _sc.paradoDesde) / tempoNecessario);
+  if (!_sc.auto) { _scSetTxt(det?.bom ? 'Folha encontrada — toque em 📷' : 'Toque em 📷'); return 0; }
+  if (prog >= 1) { _scSetTxt('📷 Capturando...'); _sc.paradoDesde = 0; _scCapturar(true); return 1; }
+  _scSetTxt(det?.bom ? 'Segure firme... capturando' : 'Segure firme...');
+  return prog;
 }
 
 function _scDistQuad(a, b) {
@@ -162,13 +182,20 @@ function _scDistQuad(a, b) {
   return m;
 }
 
-function _scDesenharOverlay(vid, det) {
+function _scDesenharOverlay(vid, det, prog = 0) {
   const cv = document.getElementById('sc-overlay');
   if (!cv) return;
   const r = cv.getBoundingClientRect();
   if (cv.width !== Math.round(r.width)) { cv.width = Math.round(r.width); cv.height = Math.round(r.height); }
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, cv.width, cv.height);
+  if (prog > 0) {
+    const cx = cv.width / 2, cy = cv.height / 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2);
+    ctx.strokeStyle = '#43a047'; ctx.stroke();
+  }
   if (!det) return;
   // vídeo em object-fit: cover
   const vw = vid.videoWidth, vh = vid.videoHeight;
@@ -233,8 +260,8 @@ function _scDetectar(fonte, fw, fh, largura) {
   const preench = melhor.n / Math.max(1, areaQuad);
   const fracao = areaQuad / (W * H);
   let bom = true, aviso = '';
-  if (fracao < 0.2) { bom = false; aviso = 'Aproxime a câmera da folha'; }
-  else if (toca > (W + H) * 0.08) { bom = false; aviso = 'A folha está cortada — afaste um pouco'; }
+  if (fracao < 0.12) { bom = false; aviso = 'Aproxime a câmera da folha'; }
+  else if (toca > (W + H) * 0.25) { bom = false; aviso = 'A folha está cortada — afaste um pouco'; }
   else if (preench < 0.7 || preench > 1.15) { bom = false; aviso = 'Folha não encontrada inteira'; }
   return {
     bom, aviso,
@@ -301,7 +328,7 @@ async function _scCapturar(auto) {
   const pag = { foto, cantos: cantosN.map(p => ({ x: p.x * foto.width, y: p.y * foto.height })), rot: 0, modo: 'documento', editada: null };
   await _scProcessarPagina(pag);
   _sc.paginas.push(pag);
-  if (quadVideo) _sc.aguardandoMudanca = quadVideo.cantosNorm;
+  _sc.aguardandoMudanca = true; _sc.movMedio = null; _sc.quadroAnt = null;
   _sc.historico = [];
   _sc.capturando = false;
 
@@ -532,7 +559,7 @@ function _scTelaPaginas() {
       ${_sc.paginas.map((p, i) => `
         <div style="text-align:center;cursor:pointer" onclick="_scTelaPagina(${i})">
           <img src="${_scMiniatura(p)}" style="width:100%;border-radius:6px;background:#fff">
-          <div style="font-size:12px;opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''}</div>
+          <div style="font-size:12px;opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''} · toque p/ editar</div>
         </div>`).join('')}
       <button class="scanner-opcao" style="min-height:140px;font-size:15px" onclick="_scTelaCamera()">＋<br>Mais páginas</button>
     </div>`;
@@ -566,7 +593,9 @@ function _scTelaPagina(i) {
     <div class="editor-barra">
       <button class="editor-chip" onclick="_scAjustarCantos(${i}, false)">⛶ Cantos</button>
       <button class="editor-chip" onclick="_scGirarPagina(${i})">⟳ Girar</button>
-      <button class="editor-chip" onclick="_scMarcar(${i})">✏️ Marcar</button>
+    </div>
+    <div class="editor-barra" style="padding-bottom:max(12px, env(safe-area-inset-bottom))">
+      <button class="editor-btn editor-btn-ok" style="width:100%;max-width:420px;height:48px" onclick="_scMarcar(${i})">✏️ Editar: formas, textos, cores, zoom</button>
     </div>`;
 }
 
