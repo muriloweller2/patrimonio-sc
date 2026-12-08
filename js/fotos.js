@@ -130,53 +130,93 @@ async function _novaFoto(file) {
 
 // ── Lista ────────────────────────────────────────────────────────
 
+// Carrossel: desliza com o dedo (scroll-snap). Toque na foto abre as opções.
+function _htmlSlideFotos(id, altura, aoTocar) {
+  const n = _fotosForm.length;
+  return `
+    <div id="${id}" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;scrollbar-width:none;-webkit-overflow-scrolling:touch">
+      ${_fotosForm.map((f, i) => `
+        <div style="flex:0 0 ${n > 1 && aoTocar ? '88%' : '100%'};scroll-snap-align:center;position:relative">
+          <img src="${f.url_editada || f.url_local}" ${aoTocar ? `onclick="${aoTocar}(${i})"` : ''}
+            style="width:100%;height:${altura}px;object-fit:contain;background:#0001;border-radius:10px;display:block;${aoTocar ? 'cursor:pointer' : ''}"
+            alt="${escHTML(f.legenda || 'Foto')}">
+          <span style="position:absolute;top:6px;right:8px;background:#000a;color:#fff;font-size:12px;padding:2px 8px;border-radius:10px">${i + 1}/${n}${i === 0 ? ' · principal' : ''}</span>
+          ${f.url_editada ? '<span style="position:absolute;top:6px;left:8px;background:#000a;border-radius:10px;padding:2px 6px;font-size:12px">✏️</span>' : ''}
+          ${f.legenda && aoTocar ? `<span style="position:absolute;bottom:6px;left:8px;right:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(f.legenda)}</span>` : ''}
+        </div>`).join('')}
+    </div>
+    ${n > 1 ? `<div style="text-align:center;font-size:11px;opacity:.55;margin-top:4px">⟵ deslize para ver as ${n} fotos ⟶</div>` : ''}`;
+}
+
 function _renderFotos() {
   const c = document.getElementById(_fotosContainerId);
   if (!c) return;
   _fotosForm.forEach((f, j) => f.ordem = j);
-  c.innerHTML = _fotosForm.map((f, i) => `
-    <div style="position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:3px">
-      <img src="${f.url_editada || f.url_local}"
-        style="width:80px;height:80px;object-fit:cover;border-radius:8px;cursor:pointer;border:2px solid var(--cor-borda)"
-        onclick="menuFoto(${i})" alt="${escHTML(f.legenda || 'Foto')}">
-      ${f.url_editada ? '<span style="position:absolute;top:2px;left:4px;font-size:12px">✏️</span>' : ''}
-      <span style="font-size:10px;max-width:80px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.6">${escHTML(f.legenda || '—')}</span>
-    </div>
-  `).join('');
+  c.innerHTML = _fotosForm.length ? _htmlSlideFotos('fotos-slide-form', 220, 'menuFoto') : '';
 }
 
+// Janela da foto: também desliza; legenda e ações valem para a foto visível
+let _fotoAtual = 0;
 function menuFoto(i) {
-  const f = _fotosForm[i];
-  if (!f) return;
+  if (!_fotosForm[i]) return;
+  _fotoAtual = i;
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h3>Foto ${i + 1} de ${_fotosForm.length}</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
+      <h3 id="foto-titulo">Foto ${i + 1} de ${_fotosForm.length}</h3>
+      <button onclick="_salvarLeg(_fotoAtual, true)" class="btn-icone">✕</button>
     </div>
-    <img src="${f.url_editada || f.url_local}" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;margin-bottom:12px">
+    <div style="margin-bottom:12px">${_htmlSlideFotos('fotos-slide-modal', 260, '')}</div>
     <div class="campo-grupo">
       <label>Legenda</label>
-      <input id="modal-leg" type="text" class="campo-input" value="${escHTML(f.legenda)}"
-        placeholder="Ex.: Arco, Mesa, Lateral direita..." onchange="_salvarLeg(${i}, false)">
+      <input id="modal-leg" type="text" class="campo-input" value="${escHTML(_fotosForm[i].legenda)}"
+        placeholder="Ex.: Arco, Mesa, Lateral direita..." onchange="_salvarLeg(_fotoAtual, false)">
     </div>
+    <div id="foto-acoes"></div>
+  `);
+  const sl = document.getElementById('fotos-slide-modal');
+  sl.scrollLeft = i * (sl.clientWidth + 8);
+  let t;
+  sl.addEventListener('scroll', () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const j = Math.round(sl.scrollLeft / (sl.clientWidth + 8));
+      if (j !== _fotoAtual && _fotosForm[j]) { _salvarLeg(_fotoAtual, false, true); _fotoAtual = j; _atualizarMenuFoto(); }
+    }, 80);
+  });
+  _atualizarMenuFoto();
+}
+
+function _atualizarMenuFoto() {
+  const i = _fotoAtual, f = _fotosForm[i];
+  if (!f) return;
+  document.getElementById('foto-titulo').textContent = `Foto ${i + 1} de ${_fotosForm.length}`;
+  document.getElementById('modal-leg').value = f.legenda || '';
+  document.getElementById('foto-acoes').innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-      <button class="btn-secundario" onclick="_salvarLeg(${i}, false);editarFoto(${i})">✏️ Marcar / recortar</button>
-      ${f.url_editada ? `<button class="btn-secundario" onclick="_voltarOriginal(${i})">↺ Usar original</button>` : '<span></span>'}
-      <button class="btn-secundario" ${i === 0 ? 'disabled' : ''} onclick="_salvarLeg(${i}, false);moverFoto(${i}, -1)">← Mover</button>
-      <button class="btn-secundario" ${i === _fotosForm.length - 1 ? 'disabled' : ''} onclick="_salvarLeg(${i}, false);moverFoto(${i}, 1)">Mover →</button>
+      <button class="btn-secundario" onclick="_salvarLeg(${i}, false, true);editarFoto(${i})">✏️ Marcar / recortar</button>
+      ${f.url_editada ? `<button class="btn-secundario" onclick="_voltarOriginal(${i})">↺ Usar original</button>`
+        : i > 0 ? `<button class="btn-secundario" onclick="_salvarLeg(${i}, false, true);tornarPrincipal(${i})">⭐ Tornar principal</button>` : '<span></span>'}
+      ${f.url_editada && i > 0 ? `<button class="btn-secundario" style="grid-column:span 2" onclick="_salvarLeg(${i}, false, true);tornarPrincipal(${i})">⭐ Tornar principal</button>` : ''}
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-secundario" style="flex:1;color:#d9483b" onclick="removerFotoForm(${i})">🗑️ Apagar</button>
       <button class="btn-primario btn-incorporar" style="flex:1" onclick="_salvarLeg(${i}, true)">Salvar</button>
-    </div>
-  `);
+    </div>`;
 }
 
-function _salvarLeg(i, fechar) {
+function _salvarLeg(i, fechar, semRender) {
   const inp = document.getElementById('modal-leg');
   if (_fotosForm[i] && inp) _fotosForm[i].legenda = inp.value.trim();
   if (fechar) fecharModal();
+  if (!semRender || fechar) _renderFotos();
+}
+
+// A foto principal (1ª) é a que aparece nas listas
+function tornarPrincipal(i) {
+  const [f] = _fotosForm.splice(i, 1);
+  _fotosForm.unshift(f);
   _renderFotos();
+  menuFoto(0);
 }
 
 // compatibilidade com chamadas antigas

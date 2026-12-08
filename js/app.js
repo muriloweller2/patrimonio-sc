@@ -417,7 +417,7 @@ function _htmlFormIncorporacao() {
 
   <div class="campo-grupo">
     <label>Fotos * (pelo menos 1)</label>
-    <div id="inc-fotos-lista" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"></div>
+    <div id="inc-fotos-lista" style="margin-bottom:8px"></div>
     <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
     <p class="texto-suave" style="font-size:12px;margin-top:4px">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
   </div>
