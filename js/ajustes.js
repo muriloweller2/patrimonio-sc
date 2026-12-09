@@ -36,9 +36,12 @@ function qualidadeFoto() { return QUALIDADES_FOTO[ajuste('qualidade')] || QUALID
 
 function aplicarFonte() {
   const f = ajuste('fonte');
-  // Tamanho da letra: escala de toda a tela (normal = 1)
-  const escala = { muito_pequeno: 0.65, pequeno: 0.8, normal: 1, grande: 1.12, muito_grande: 1.25 }[f] || 1;
-  document.documentElement.style.setProperty('--escala-fonte', escala);
+  // Texto muda bastante; ícones, botões e espaços mudam pouco (continuam fáceis de tocar)
+  const texto = { muito_pequeno: 0.65, pequeno: 0.8, normal: 1, grande: 1.12, muito_grande: 1.25 }[f] || 1;
+  const ui = { muito_pequeno: 0.92, pequeno: 0.96, normal: 1, grande: 1.04, muito_grande: 1.08 }[f] || 1;
+  const r = document.documentElement.style;
+  r.setProperty('--escala-fonte', ui);
+  r.setProperty('--ft', (texto / ui).toFixed(4));
 }
 
 function nomeUsuario() {

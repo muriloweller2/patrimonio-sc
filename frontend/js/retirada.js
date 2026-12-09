@@ -67,7 +67,7 @@ function _htmlFormRetirada() {
       <input id="ret-data-custom" type="date" class="campo-input" style="display:none;margin-top:8px"
         min="${new Date().toISOString().slice(0,10)}"
         onchange="document.getElementById('ret-previsao').value=this.value">
-      <div id="ret-previsao-info" style="font-size:13px;opacity:.6;margin-top:4px"></div>
+      <div id="ret-previsao-info" style="font-size:calc(13px * var(--ft, 1));opacity:.6;margin-top:4px"></div>
     </div>
 
     <div class="campo-grupo">
@@ -117,7 +117,7 @@ function _retRenderizarBens() {
     `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
       <div style="flex:1">
         <div style="font-weight:700">${escHTML(b.patrimonio)}</div>
-        <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
+        <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}</div>
       </div>
       <button onclick="_retRemoverBem(${i})" style="border:none;background:none;cursor:pointer;color:#d9483b;font-size:18px;padding:4px">✕</button>
     </div>`
@@ -214,7 +214,7 @@ async function _retBuscar(txt) {
     const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_retEscolher(${i})">
       <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
-      <div style="font-size:12px;opacity:.7">${escHTML(local)}${b._naFila ? ' · aguardando envio' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
+      <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${b._naFila ? ' · aguardando envio' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
     </div>`;
   }).join('');
 }
@@ -380,17 +380,17 @@ async function _htmlForaHospital() {
               style="width:64px;height:64px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#eee;cursor:pointer"
               onerror="this.style.display='none'">` : `<div style="width:64px;height:64px;border-radius:8px;flex-shrink:0;background:var(--cor-borda);display:flex;align-items:center;justify-content:center;font-size:24px">📦</div>`}
             <div style="flex:1;min-width:0">
-              <div style="font-weight:700;font-size:16px">${escHTML(b.patrimonio)}</div>
-              <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
-              <div style="font-size:12px;opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
-              ${r ? `<div style="font-size:12px;margin-top:2px"><b>${escHTML(r.codigo || '')}</b> · ${escHTML(r.motivo || '')} · ${termoTxt}</div>` : ''}
+              <div style="font-weight:700;font-size:calc(16px * var(--ft, 1))">${escHTML(b.patrimonio)}</div>
+              <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}</div>
+              <div style="font-size:calc(12px * var(--ft, 1));opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
+              ${r ? `<div style="font-size:calc(12px * var(--ft, 1));margin-top:2px"><b>${escHTML(r.codigo || '')}</b> · ${escHTML(r.motivo || '')} · ${termoTxt}</div>` : ''}
               ${prazoTxt ? `<span class="prazo-chip ${prazoClass}" style="margin-top:6px;display:inline-block">${escHTML(prazoTxt)}</span>` : ''}
             </div>
             <div style="display:flex;flex-direction:column;gap:6px">
-              <button class="btn-primario btn-incorporar" style="font-size:13px;padding:6px 12px;white-space:nowrap" onclick="registrarRetorno('${b.id}')">
+              <button class="btn-primario btn-incorporar" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px;white-space:nowrap" onclick="registrarRetorno('${b.id}')">
                 Registrar retorno
               </button>
-              <button class="btn-secundario" style="font-size:13px;padding:6px 12px" onclick="termoDoBem('${b.id}')">📄 Termo</button>
+              <button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="termoDoBem('${b.id}')">📄 Termo</button>
             </div>
           </div>
         </div>
@@ -412,7 +412,7 @@ async function registrarRetorno(id) {
     </div>
     <div style="padding:12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:16px">
       <div style="font-weight:700">${escHTML(bem.patrimonio)}</div>
-      <div style="font-size:13px;opacity:.7">${escHTML(bem.descricao || '—')}</div>
+      <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(bem.descricao || '—')}</div>
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Data do retorno</label>

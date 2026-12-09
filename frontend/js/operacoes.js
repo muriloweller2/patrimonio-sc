@@ -87,7 +87,7 @@ async function _htmlFormAlteracao(bem) {
         onchange="verificarDataRetroativa(this,'btn-alt')">
     </div>
 
-    <p style="font-size:13px;opacity:.6;margin-bottom:12px">⚠️ Para mudar o setor/local use Transferência</p>
+    <p style="font-size:calc(13px * var(--ft, 1));opacity:.6;margin-bottom:12px">⚠️ Para mudar o setor/local use Transferência</p>
 
     <button id="btn-alt" class="btn-primario btn-levantamento w100" onclick="_salvarAlteracao('${bem.id}')">
       Salvar alteração
@@ -148,7 +148,7 @@ async function _htmlFormTransferencia(bemInicial) {
     const localAtual = locais.find(l => l.id === bemInicial.local_id);
     bemHtml = `<div style="padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
       <strong>${escHTML(bemInicial.patrimonio)}</strong> — ${escHTML(bemInicial.descricao || '—')}
-      <div style="font-size:12px;opacity:.6">Atualmente: ${escHTML(setorAtual?.nome || '')} · ${escHTML(localAtual?.nome || '')}</div>
+      <div style="font-size:calc(12px * var(--ft, 1));opacity:.6">Atualmente: ${escHTML(setorAtual?.nome || '')} · ${escHTML(localAtual?.nome || '')}</div>
     </div>`;
   }
 
@@ -206,16 +206,16 @@ async function _trfBuscarBem(num) {
   if (!num || num.length < 3) { info.innerHTML = ''; return; }
   const bens = (await cacheLer('bens')) || [];
   const bem = bens.find(b => mesmoPat(b, num));
-  if (!bem) { info.innerHTML = `<p style="color:#d9483b;font-size:13px">Patrimônio ${num} não encontrado</p>`; return; }
-  if (bem.status === 'BAIXADO') { info.innerHTML = `<p style="color:#d9483b;font-size:13px">Bem baixado não pode ser transferido</p>`; return; }
-  if (bem.status === 'FORA DO HOSPITAL') { info.innerHTML = `<p style="color:#d9822b;font-size:13px">Bem está fora do hospital</p>`; return; }
+  if (!bem) { info.innerHTML = `<p style="color:#d9483b;font-size:calc(13px * var(--ft, 1))">Patrimônio ${num} não encontrado</p>`; return; }
+  if (bem.status === 'BAIXADO') { info.innerHTML = `<p style="color:#d9483b;font-size:calc(13px * var(--ft, 1))">Bem baixado não pode ser transferido</p>`; return; }
+  if (bem.status === 'FORA DO HOSPITAL') { info.innerHTML = `<p style="color:#d9822b;font-size:calc(13px * var(--ft, 1))">Bem está fora do hospital</p>`; return; }
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const s = setores.find(x => x.id === bem.setor_id);
   const l = locais.find(x => x.id === bem.local_id);
   info.innerHTML = `<div style="padding:10px;border-radius:8px;background:var(--cor-fundo-alt)">
     <strong>${escHTML(bem.patrimonio)}</strong> — ${escHTML(bem.descricao || '—')}
-    <div style="font-size:12px;opacity:.6">Atualmente: ${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
+    <div style="font-size:calc(12px * var(--ft, 1));opacity:.6">Atualmente: ${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
   </div>`;
   document.getElementById('trf-bem-id').value = bem.id;
 }

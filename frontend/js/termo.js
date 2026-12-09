@@ -10,7 +10,7 @@ function _htmlTermoForm() {
   _termo.textos = null; _termo.finId = '';
   return `
     <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
-    <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 12px">
       <b>Assina</b> aqui no celular: quem retira (e o responsável pelo patrimônio, se ligado).</p>
 
     ${cienciaHTML('tr-ci')}
@@ -38,7 +38,7 @@ function cienciaHTML(id) {
   _ciN[id] = 0;
   return `<div class="campo-grupo">
     <label class="campo-label">Ciência <span style="font-weight:400;opacity:.6">(opcional)</span></label>
-    <p class="texto-suave" style="font-size:12px;margin:0 0 8px">Quem precisa ficar ciente recebe o termo no WhatsApp e toca em "De acordo". Bem de pouco valor pode ir sem ninguém.</p>
+    <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:0 0 8px">Quem precisa ficar ciente recebe o termo no WhatsApp e toca em "De acordo". Bem de pouco valor pode ir sem ninguém.</p>
     <div id="${id}"></div>
     <button type="button" class="btn-secundario w100" onclick="cienciaAdd('${id}')">＋ Adicionar pessoa para dar ciência</button>
   </div>`;
@@ -116,7 +116,7 @@ async function pessoaBuscar(prefixo) {
   const exato = res.some(p => normalizar(p.nome) === t);
   let html = res.map((p, i) => `<div class="sugestao-item" onpointerdown="event.preventDefault()" onclick="_pessoaEscolher('${prefixo}',${i})">
       <b>${escHTML(p.nome)}</b>${p.cargo ? ` <span style="opacity:.6">· ${escHTML(p.cargo)}</span>` : ''}
-      ${p.whatsapp ? `<div style="font-size:12px;opacity:.6">📱 ${escHTML(_trTelVisivel(p.whatsapp))}</div>` : ''}</div>`).join('');
+      ${p.whatsapp ? `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">📱 ${escHTML(_trTelVisivel(p.whatsapp))}</div>` : ''}</div>`).join('');
   if (t && !exato) html += `<div class="sugestao-item" style="opacity:.7;cursor:default">＋ "${escHTML(inp.value.trim())}" é nova: fica cadastrada ao gerar o termo</div>`;
   if (!html) html = `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhuma pessoa cadastrada ainda. Digite o nome.</div>`;
   box.innerHTML = html;
@@ -185,7 +185,7 @@ function _trEditarTextos() {
       <h3>Texto do termo</h3>
       <button onclick="fecharModal()" class="btn-icone">✕</button>
     </div>
-    <p class="texto-suave" style="font-size:13px;margin-bottom:10px">A tabela dos bens, os dados da retirada e as assinaturas entram sozinhos.</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:10px">A tabela dos bens, os dados da retirada e as assinaturas entram sozinhos.</p>
     <div class="campo-grupo">
       <label class="campo-label">Abertura</label>
       <textarea id="tr-txt-abertura" class="campo-input" rows="6">${escHTML(t.abertura)}</textarea>
@@ -274,13 +274,13 @@ function _renderTermo() {
       <h2>Termo ${escHTML(t.codigo)}</h2>
     </div>
     <div style="margin-bottom:14px">${chip}</div>
-    <div style="padding:12px;border-radius:10px;background:var(--cor-fundo-alt);margin-bottom:14px;font-size:14px">
+    <div style="padding:12px;border-radius:10px;background:var(--cor-fundo-alt);margin-bottom:14px;font-size:calc(14px * var(--ft, 1))">
       ${t.bens.map(b => `<div><b>${escHTML(b.patrimonio)}</b> ${escHTML(b.descricao || '')}</div>`).join('')}
       <div style="opacity:.7;margin-top:6px">${t.tipo === 'BAIXA' ? '🗑️ Desincorporação · ' : ''}${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>
     </div>
     ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">📄 Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
     ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">💾 Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
-      <p class="texto-suave" style="font-size:12px;margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
+      <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">👁 Ver como está o termo</a>` : ''}
     ${t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'))).join('')}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">🔄 Atualizar</button>
@@ -314,7 +314,7 @@ function _htmlParticipante(p, cancelado) {
   return `<div class="tr-pessoa">
     <div class="tr-papel">${escHTML(p.rotulo)}</div>
     <div style="font-weight:600">${escHTML(p.nome)}<span style="font-weight:400;opacity:.6">${tel}</span></div>
-    <div style="font-size:13px;margin-top:2px">${estado}</div>
+    <div style="font-size:calc(13px * var(--ft, 1));margin-top:2px">${estado}</div>
     ${acoes ? `<div style="display:flex;gap:8px;margin-top:10px">${acoes}</div>` : ''}
   </div>`;
 }

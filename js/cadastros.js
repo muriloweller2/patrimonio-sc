@@ -76,15 +76,15 @@ async function _renderCadTab() {
     let extra = '';
     if (_cadTab === 'subgrupos' && item.grupo_id) {
       const g = grupos.find(g => g.id === item.grupo_id);
-      if (g) extra = `<div style="font-size:12px;opacity:.5">${escHTML(g.nome)}</div>`;
+      if (g) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.5">${escHTML(g.nome)}</div>`;
     }
     if (_cadTab === 'locais' && item.setor_id) {
       const s = setores.find(s => s.id === item.setor_id);
-      if (s) extra = `<div style="font-size:12px;opacity:.5">${escHTML(s.nome)}</div>`;
+      if (s) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.5">${escHTML(s.nome)}</div>`;
     }
     if (_cadTab === 'pessoas') {
       const partes = [item.cargo, item.whatsapp ? '📱 ' + _trTelVisivel(item.whatsapp) : '', item.documento ? 'Doc. ' + item.documento : ''].filter(Boolean);
-      if (partes.length) extra = `<div style="font-size:12px;opacity:.6">${escHTML(partes.join(' · '))}</div>`;
+      if (partes.length) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">${escHTML(partes.join(' · '))}</div>`;
     }
     return `
       <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--cor-borda);margin-bottom:6px">
@@ -306,7 +306,7 @@ async function abrirNovoCadastro(tipo, nomeInicial = '', onCriado) {
       <label class="campo-label">Nome *</label>
       <input id="novo-cad-nome" type="text" class="campo-input" value="${escHTML(nomeInicial)}"
         oninput="_novoCadAviso('${tipo}')" onkeydown="if(event.key==='Enter')_novoCadSalvar('${tipo}')">
-      <div id="novo-cad-aviso" style="font-size:12px;color:#d9483b;margin-top:4px"></div>
+      <div id="novo-cad-aviso" style="font-size:calc(12px * var(--ft, 1));color:#d9483b;margin-top:4px"></div>
     </div>
     ${opcoesPai}
     <div style="display:flex;gap:8px">
@@ -371,8 +371,8 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
 
   lista.innerHTML = botaoNovo + _buscaItens[listaId].map((item, idx) => {
     let extra = '';
-    if (item._grupoNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._grupoNome)}</span>`;
-    if (item._setorNome) extra = ` · <span style="opacity:.5;font-size:12px">${escHTML(item._setorNome)}</span>`;
+    if (item._grupoNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._grupoNome)}</span>`;
+    if (item._setorNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._setorNome)}</span>`;
     return `<div class="sugestao-item" onclick="_buscaCbIdx('${listaId}',${idx})">${escHTML(item.nome)}${extra}</div>`;
   }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhum ${rot} encontrado</div>` : '');
 }
@@ -405,7 +405,7 @@ async function _buscaNovoInline(listaId) {
     <div style="font-weight:600;margin-bottom:6px">Novo ${_CAD_ROTULO[tipo]}</div>
     <input id="${listaId}-novo-nome" type="text" class="campo-input" value="${escHTML(texto)}" placeholder="Nome"
       oninput="_buscaNovoAviso('${listaId}')" onkeydown="if(event.key==='Enter')_buscaNovoSalvar('${listaId}')">
-    <div id="${listaId}-novo-aviso" style="font-size:12px;color:#d9483b;margin-top:4px"></div>
+    <div id="${listaId}-novo-aviso" style="font-size:calc(12px * var(--ft, 1));color:#d9483b;margin-top:4px"></div>
     ${selPai}
     <div style="display:flex;gap:8px;margin-top:8px">
       <button class="btn-secundario" style="flex:1" onclick="document.getElementById('${listaId}').innerHTML=''">Cancelar</button>

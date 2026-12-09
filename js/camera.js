@@ -169,7 +169,7 @@ function _criarUICamera() {
     <div id="cam-res" class="camera-resultado" style="display:none"></div>
     <div id="cam-ocr-box" style="display:none;position:absolute;bottom:120px;left:50%;transform:translateX(-50%);text-align:center;z-index:10">
       <div style="background:rgba(0,0,0,.85);color:#fff;padding:14px 24px;border-radius:14px;margin-bottom:12px">
-        <div style="font-size:12px;color:#ffd700;margin-bottom:6px">⚠️ Lido pelo número impresso. Confira!</div>
+        <div style="font-size:calc(12px * var(--ft, 1));color:#ffd700;margin-bottom:6px">⚠️ Lido pelo número impresso. Confira!</div>
         <div id="cam-ocr-num" style="font-size:32px;font-weight:700;letter-spacing:.12em"></div>
       </div>
       <div style="display:flex;gap:12px;justify-content:center">
@@ -191,7 +191,7 @@ function _criarUICamera() {
     <button onclick="fecharCamera()"
       style="position:absolute;top:16px;right:16px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;z-index:10">✕</button>
     <button id="cam-btn-digitar" onclick="fecharCamera();_camAbrirDigitar()"
-      style="position:absolute;bottom:120px;left:50%;transform:translateX(-50%);padding:8px 18px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.3);color:#fff;font-size:13px;cursor:pointer;white-space:nowrap">⌨ Digitar número</button>
+      style="position:absolute;bottom:120px;left:50%;transform:translateX(-50%);padding:8px 18px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.3);color:#fff;font-size:calc(13px * var(--ft, 1));cursor:pointer;white-space:nowrap">⌨ Digitar número</button>
   `;
   document.body.appendChild(wrap);
 

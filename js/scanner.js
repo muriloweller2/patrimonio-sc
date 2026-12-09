@@ -600,9 +600,9 @@ function _scTelaPaginas() {
       ${_sc.paginas.map((p, i) => `
         <div style="text-align:center;cursor:pointer" onclick="_scTelaPagina(${i})">
           <img src="${_scMiniatura(p)}" style="width:100%;border-radius:6px;background:#fff">
-          <div style="font-size:12px;opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''} · toque p/ editar</div>
+          <div style="font-size:calc(12px * var(--ft, 1));opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''} · toque p/ editar</div>
         </div>`).join('')}
-      <button class="scanner-opcao" style="min-height:140px;font-size:15px" onclick="_scTelaCamera()">＋<br>Mais páginas</button>
+      <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scTelaCamera()">＋<br>Mais páginas</button>
     </div>`;
 }
 

@@ -230,7 +230,7 @@ async function _htmlFichaBem(bem) {
   <div class="pagina-cabecalho">
     <button onclick="navegar('busca')" class="btn-icone" title="Voltar">←</button>
     <h2 style="font-variant-numeric:tabular-nums">${escHTML(bem.patrimonio)}</h2>
-    <span class="chip-status-${(bem.status||'').replace(/ /g,'-')}" style="font-size:12px;padding:4px 10px;border-radius:12px">${bem.status||'—'}</span>
+    <span class="chip-status-${(bem.status||'').replace(/ /g,'-')}" style="font-size:calc(12px * var(--ft, 1));padding:4px 10px;border-radius:12px">${bem.status||'—'}</span>
   </div>
 
   ${bem.status === 'BAIXADO' ? (() => {
@@ -240,11 +240,11 @@ async function _htmlFichaBem(bem) {
     return `<div class="aviso-desinc">
       <b>⛔ BEM DESINCORPORADO</b>
       <div>${d ? `${escHTML(d.codigo)} · ${_dataMov(d.data || d.criado_em)}` : mb ? _dataMov(mb.data_hora) : ''}${d?.motivo ? ' · ' + escHTML(d.motivo) : ''}</div>
-      <div style="font-size:12px;margin-top:4px">Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem nem em transferência, retirada ou inventário.</div>
+      <div style="font-size:calc(12px * var(--ft, 1));margin-top:4px">Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem nem em transferência, retirada ou inventário.</div>
     </div>`; })() : ''}
 
   <div class="fotos-slider" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:4px">
-    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 1000))}" style="height:260px;max-width:88vw;object-fit:cover;border-radius:10px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
+    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 1000))}" style="height:260px;max-width:88vw;object-fit:cover;border-radius:10px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:calc(11px * var(--ft, 1));opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
     ${fotos.length === 0 ? '<div style="height:180px;width:100%;border-radius:10px;background:var(--cor-fundo-alt);display:flex;align-items:center;justify-content:center;font-size:40px">📦</div>' : ''}
   </div>
 
@@ -264,7 +264,7 @@ async function _htmlFichaBem(bem) {
   ${docs.length ? `<h3 class="secao-titulo">Documentos</h3>
   <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">
     ${docs.map(d => `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
-      <a href="${escHTML(d.link)}" target="_blank" rel="noopener" style="flex:1;text-decoration:none;color:inherit;font-size:14px">📄 ${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')} · ${d.paginas || 1} pág. <span class="texto-suave" style="font-size:12px">${(d.criado_em || '').slice(0, 10)}</span></a>
+      <a href="${escHTML(d.link)}" target="_blank" rel="noopener" style="flex:1;text-decoration:none;color:inherit;font-size:calc(14px * var(--ft, 1))">📄 ${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')} · ${d.paginas || 1} pág. <span class="texto-suave" style="font-size:calc(12px * var(--ft, 1))">${(d.criado_em || '').slice(0, 10)}</span></a>
       ${d.projeto_id ? `<button class="btn-icone" title="Editar / adicionar páginas" onclick="editarDocBem('${d.id}')">✏️</button>` : ''}
     </div>`).join('')}
   </div>` : ''}
@@ -290,9 +290,9 @@ async function _htmlFichaBem(bem) {
   <div style="display:flex;flex-direction:column;gap:6px">
     ${mov.length === 0 ? '<p class="texto-suave">Sem histórico</p>' :
       mov.map(m => `
-      <div style="font-size:13px;padding:8px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
+      <div style="font-size:calc(13px * var(--ft, 1));padding:8px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
         <strong>${_TIPO_MOV[m.tipo] || m.tipo}</strong> · ${_dataMov(m.data_hora)}
-        ${(() => { const d = _textoMov(m, ctxMov); return d ? `<div class="texto-suave" style="font-size:12px;margin-top:2px">${escHTML(d)}</div>` : ''; })()}
+        ${(() => { const d = _textoMov(m, ctxMov); return d ? `<div class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin-top:2px">${escHTML(d)}</div>` : ''; })()}
       </div>`).join('')
     }
   </div>`;
@@ -460,7 +460,7 @@ function _htmlFormIncorporacao() {
     <button onclick="${voltar}" class="btn-icone">←</button>
     <h2>${titulo}</h2>
   </div>
-  ${rasc ? `<p class="texto-suave" style="font-size:13px;margin:-6px 0 12px">Rascunho do levantamento. Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
+  ${rasc ? `<p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-6px 0 12px">Rascunho do levantamento. Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
 
   <div class="campo-grupo">
     <label>Patrimônio *</label>
@@ -471,7 +471,7 @@ function _htmlFormIncorporacao() {
       <button class="btn-icone" onclick="abrirCameraIncorporacao('patrimonio')" title="Escanear" style="font-size:22px">📷</button>
     </div>
     <span id="inc-patrimonio-erro" class="campo-erro oculto"></span>
-    <div id="inc-patrimonio-sugestao" style="font-size:13px;margin-top:4px"></div>
+    <div id="inc-patrimonio-sugestao" style="font-size:calc(13px * var(--ft, 1));margin-top:4px"></div>
   </div>
 
   <div class="campo-grupo">
@@ -532,7 +532,7 @@ function _htmlFormIncorporacao() {
     <label>Fotos * (pelo menos 1)</label>
     <div id="inc-fotos-lista" style="margin-bottom:8px"></div>
     <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
-    <p class="texto-suave" style="font-size:12px;margin-top:4px">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
+    <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin-top:4px">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
   </div>
 
   <div class="campo-grupo">
@@ -860,8 +860,8 @@ function abrirNotificacoes() {
       ${l.map(n => `<div onclick="_notAbrir('${n.id}')" style="display:flex;gap:10px;padding:10px 8px;border-bottom:1px solid var(--cor-borda);cursor:${n.acao ? 'pointer' : 'default'};${n.lida ? 'opacity:.65' : ''}">
         <span style="width:8px;height:8px;border-radius:50%;margin-top:7px;flex-shrink:0;background:${n.lida ? 'transparent' : cor[n.tipo] || cor.info}"></span>
         <div style="flex:1;min-width:0">
-          <div style="font-size:14px;${n.lida ? '' : 'font-weight:600'}">${escHTML(n.texto)}</div>
-          <div class="texto-suave" style="font-size:12px;margin-top:2px">${quando(n.quando)}${n.acao ? ' · toque para abrir' : ''}</div>
+          <div style="font-size:calc(14px * var(--ft, 1));${n.lida ? '' : 'font-weight:600'}">${escHTML(n.texto)}</div>
+          <div class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin-top:2px">${quando(n.quando)}${n.acao ? ' · toque para abrir' : ''}</div>
         </div>
       </div>`).join('')}
     </div>

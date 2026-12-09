@@ -97,7 +97,7 @@ async function _htmlLevScan() {
       <button onclick="iniciarLevantamento()" class="btn-icone">←</button>
       <div>
         <h2>Levantamento</h2>
-        <p style="font-size:13px;opacity:.6">${escHTML(_lev.setorNome ? _lev.setorNome + ' · ' : '')}${escHTML(_lev.localNome)}</p>
+        <p style="font-size:calc(13px * var(--ft, 1));opacity:.6">${escHTML(_lev.setorNome ? _lev.setorNome + ' · ' : '')}${escHTML(_lev.localNome)}</p>
       </div>
       <span id="lev-contador" class="badge-contador">0 bens</span>
     </div>
@@ -143,8 +143,8 @@ function _levAtualizarBemAtual() {
       ${_levAtual.fotos.length ? `<img src="${(_levAtual.fotos[_levAtual.fotos.length-1].url_editada || _levAtual.fotos[_levAtual.fotos.length-1].url_local)}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
       <div style="flex:1;min-width:0">
         <div style="font-size:22px;font-weight:700">${escHTML(_levAtual.patrimonio || '—')}</div>
-        ${_levAtual.subgrupoNome ? `<div style="font-size:13px;opacity:.7">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
-        ${_levAtual.fotos.length ? `<div style="font-size:12px;opacity:.6">📸 ${_levAtual.fotos.length} foto(s)</div>` : ''}
+        ${_levAtual.subgrupoNome ? `<div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
+        ${_levAtual.fotos.length ? `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">📸 ${_levAtual.fotos.length} foto(s)</div>` : ''}
       </div>
       <button onclick="_levLimparAtual()" style="border:none;background:none;cursor:pointer;font-size:20px;color:#d9483b;flex-shrink:0">✕</button>
     </div>`;
@@ -234,8 +234,8 @@ function _levAvisoRepetido(num, rep) {
       <h3 style="margin:6px 0">${escHTML(num)} ${rep.baixado ? 'é de um bem desincorporado' : 'já foi escaneado'}</h3>
       <p style="opacity:.8;margin-bottom:4px">${escHTML(rep.texto)}</p>
       ${rep.descricao ? `<p style="font-weight:600">${escHTML(rep.descricao)}</p>` : ''}
-      ${rep.local ? `<p style="font-size:13px;opacity:.7">📍 ${escHTML(rep.local)}</p>` : ''}
-      ${quando ? `<p style="font-size:12px;opacity:.6">${quando}</p>` : ''}
+      ${rep.local ? `<p style="font-size:calc(13px * var(--ft, 1));opacity:.7">📍 ${escHTML(rep.local)}</p>` : ''}
+      ${quando ? `<p style="font-size:calc(12px * var(--ft, 1));opacity:.6">${quando}</p>` : ''}
     </div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn-secundario" style="flex:1" onclick="fecharModal();${ver}">Ver</button>
@@ -309,9 +309,9 @@ async function _levSalvar() {
   if (lista) {
     lista.innerHTML = _lev.bens.slice().reverse().map(b =>
       `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;border:1px solid var(--cor-borda);margin-bottom:6px">
-        <span style="font-size:14px;font-weight:700">${escHTML(b.patrimonio || '—')}</span>
-        ${b.subgrupo ? `<span style="font-size:13px;opacity:.7">${escHTML(b.subgrupo)}</span>` : ''}
-        <span style="margin-left:auto;font-size:12px;background:#d4f5e9;color:#0a5c3c;padding:2px 8px;border-radius:10px">Salvo</span>
+        <span style="font-size:calc(14px * var(--ft, 1));font-weight:700">${escHTML(b.patrimonio || '—')}</span>
+        ${b.subgrupo ? `<span style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.subgrupo)}</span>` : ''}
+        <span style="margin-left:auto;font-size:calc(12px * var(--ft, 1));background:#d4f5e9;color:#0a5c3c;padding:2px 8px;border-radius:10px">Salvo</span>
       </div>`
     ).join('');
   }
@@ -358,9 +358,9 @@ async function _htmlRascunhos() {
             onclick="_abrirRascunho('${r.id}')">
             <div style="flex:1">
               <div style="font-weight:600">${escHTML(r.data?.patrimonio || '—')}</div>
-              <div style="font-size:13px;opacity:.6">${escHTML(r.data?.descricao || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</div>
+              <div style="font-size:calc(13px * var(--ft, 1));opacity:.6">${escHTML(r.data?.descricao || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</div>
             </div>
-            <span style="font-size:13px;opacity:.5">→</span>
+            <span style="font-size:calc(13px * var(--ft, 1));opacity:.5">→</span>
           </div>
         `).join('')}
       </div>

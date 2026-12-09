@@ -62,12 +62,12 @@ function _htmlFormDes() {
     </div>
 
     <h3 class="secao-titulo" style="margin-top:8px">Fotos para o termo</h3>
-    <p class="texto-suave" style="font-size:13px;margin:-4px 0 8px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 8px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
     <div id="des-fotos" style="margin-bottom:8px"></div>
     <button class="btn-secundario w100" style="margin-bottom:20px" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
 
     <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
-    <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
     ${cienciaHTML('des-ci')}
 
     <label class="aj-linha" style="margin-bottom:6px">
@@ -128,7 +128,7 @@ function _desRenderizarBens() {
     `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
       <div style="flex:1">
         <div style="font-weight:700">${escHTML(b.patrimonio)}</div>
-        <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}${b.status === 'FORA DO HOSPITAL' ? ' · <b>fora do hospital</b>' : ''}</div>
+        <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}${b.status === 'FORA DO HOSPITAL' ? ' · <b>fora do hospital</b>' : ''}</div>
       </div>
       <button onclick="_des.bens.splice(${i},1);_desRenderizarBens()" style="border:none;background:none;cursor:pointer;color:#d9483b;font-size:18px;padding:4px">✕</button>
     </div>`).join('');
@@ -183,7 +183,7 @@ async function _desBuscar(txt) {
     const obs = bloq ? (b.status === 'BAIXADO' || b._baixaPendente ? ' · já baixado' : ' · ainda não enviado') : ja ? ' · já adicionado' : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_desEscolher(${i})">
       <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
-      <div style="font-size:12px;opacity:.7">${escHTML(local)}${obs}</div>
+      <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${obs}</div>
     </div>`;
   }).join('');
 }
@@ -231,7 +231,7 @@ function _desEditarTextos() {
       <h3>Texto do termo</h3>
       <button onclick="fecharModal()" class="btn-icone">✕</button>
     </div>
-    <p class="texto-suave" style="font-size:13px;margin-bottom:10px">A tabela dos bens, o motivo, a data e as assinaturas entram sozinhos.</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:10px">A tabela dos bens, o motivo, a data e as assinaturas entram sozinhos.</p>
     <div class="campo-grupo"><label class="campo-label">Abertura</label>
       <textarea id="des-txt-abertura" class="campo-input" rows="6">${escHTML(t.abertura)}</textarea></div>
     <div class="campo-grupo"><label class="campo-label">Encerramento</label>
@@ -355,11 +355,11 @@ async function iniciarListaDesincorporacoes() {
         <div style="display:flex;gap:10px;align-items:flex-start">
           <div style="flex:1">
             <div style="font-weight:700">${escHTML(d.codigo || '')} <span style="font-weight:400;opacity:.6">${escHTML(data)}</span></div>
-            <div style="font-size:13px">${escHTML(d.motivo || '')}${d.destino ? ' → ' + escHTML(d.destino) : ''}</div>
-            <div style="font-size:12px;opacity:.7;margin-top:2px">${itens.filter(i => i.desincorporacao_id === d.id).map(i => { const b = porId[i.bem_id]; return b ? `${escHTML(b.patrimonio)} ${escHTML(b.descricao || '')}${i.estornado_em ? ' <b style="color:#d9822b">(estornado)</b>' : ''}` : ''; }).filter(Boolean).join(' · ')}</div>
-            <div style="font-size:12px;margin-top:4px">${chip(d.termo_status)}</div>
+            <div style="font-size:calc(13px * var(--ft, 1))">${escHTML(d.motivo || '')}${d.destino ? ' → ' + escHTML(d.destino) : ''}</div>
+            <div style="font-size:calc(12px * var(--ft, 1));opacity:.7;margin-top:2px">${itens.filter(i => i.desincorporacao_id === d.id).map(i => { const b = porId[i.bem_id]; return b ? `${escHTML(b.patrimonio)} ${escHTML(b.descricao || '')}${i.estornado_em ? ' <b style="color:#d9822b">(estornado)</b>' : ''}` : ''; }).filter(Boolean).join(' · ')}</div>
+            <div style="font-size:calc(12px * var(--ft, 1));margin-top:4px">${chip(d.termo_status)}</div>
           </div>
-          ${d.termo_status ? `<button class="btn-secundario" style="font-size:13px;padding:6px 12px" onclick="abrirTermo('${d.id}')">📄 Termo</button>` : ''}
+          ${d.termo_status ? `<button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="abrirTermo('${d.id}')">📄 Termo</button>` : ''}
         </div>
       </div>`;
     }).join('')}`;
@@ -373,7 +373,7 @@ function estornarDesincorporacao(bemId) {
       <h3>↩️ Estornar desincorporação</h3>
       <button onclick="fecharModal()" class="btn-icone">✕</button>
     </div>
-    <p style="font-size:14px;margin-bottom:10px">Use só se a baixa foi feita <b>por engano</b>. O bem volta a <b>ATIVO</b> com o mesmo número.
+    <p style="font-size:calc(14px * var(--ft, 1));margin-bottom:10px">Use só se a baixa foi feita <b>por engano</b>. O bem volta a <b>ATIVO</b> com o mesmo número.
       A desincorporação continua no histórico, seguida do estorno.</p>
     <div class="campo-grupo">
       <label class="campo-label">Justificativa *</label>

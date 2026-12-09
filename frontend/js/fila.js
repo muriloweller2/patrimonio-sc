@@ -74,10 +74,10 @@ function itemPendenciaHTML(item) {
       <div class="item-pendencia-tipo">${icone} ${nomeAcao}</div>
       <div class="item-pendencia-desc">${escHTML(desc)}</div>
       <div class="item-pendencia-hora">${hora}${item.estado === 'arquivos' ? ' · ⏳ registro enviado, fotos ainda subindo' : ''}</div>
-      ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:12px;text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
+      ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:calc(12px * var(--ft, 1));text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
     </div>
-    ${editavel ? `<span style="opacity:.4;font-size:14px">✏️</span>` : ''}
-    <button onclick="cancelarItemFila('${item.id}')" class="btn-icone" title="Cancelar" style="color:var(--cor-texto-suave);font-size:14px">✕</button>
+    ${editavel ? `<span style="opacity:.4;font-size:calc(14px * var(--ft, 1))">✏️</span>` : ''}
+    <button onclick="cancelarItemFila('${item.id}')" class="btn-icone" title="Cancelar" style="color:var(--cor-texto-suave);font-size:calc(14px * var(--ft, 1))">✕</button>
   </div>`;
 }
 

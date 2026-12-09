@@ -136,7 +136,7 @@ async function iniciarInventario() {
       : `Iniciado em ${_invData(i.inicio)}`;
     return `<div class="card-bem" style="cursor:pointer" onclick="abrirInventario('${i.id}')">
       <div class="card-bem-info">
-        <div class="card-bem-numero" style="font-size:15px">${escHTML(i.nome || 'Inventário')}</div>
+        <div class="card-bem-numero" style="font-size:calc(15px * var(--ft, 1))">${escHTML(i.nome || 'Inventário')}</div>
         <div class="card-bem-local">${escHTML(resumo)}</div>
       </div>
     </div>`;
@@ -299,8 +299,8 @@ async function _invRender() {
   tela.innerHTML = `
     <div class="pagina-cabecalho">
       <button onclick="iniciarInventario()" class="btn-icone" title="Pausar e voltar">←</button>
-      <div style="min-width:0"><h2 style="font-size:17px">${escHTML(inv.nome)}</h2>
-        <p style="font-size:12px;opacity:.6">Em andamento · pode pausar e voltar depois</p></div>
+      <div style="min-width:0"><h2 style="font-size:calc(17px * var(--ft, 1))">${escHTML(inv.nome)}</h2>
+        <p style="font-size:calc(12px * var(--ft, 1));opacity:.6">Em andamento · pode pausar e voltar depois</p></div>
     </div>
 
     <div class="cards-resumo" style="margin-bottom:14px">
@@ -368,9 +368,9 @@ function _invHtmlAba(c, nomes) {
       return c.foraLugar.map(l => {
         const transferido = /transferido/.test(l.observacao || '');
         const foraHosp = /fora do hospital/.test(l.observacao || '');
-        const acao = transferido ? '<span style="color:#1e8c46;font-size:13px">✓ Transferido</span>'
-          : foraHosp ? '<span style="font-size:12px;opacity:.7">Consta fora do hospital: registre o retorno</span>'
-          : `<button class="btn-secundario" style="padding:6px 10px;font-size:13px" onclick="_invTransferir('${l.id}')">Transferir agora</button>`;
+        const acao = transferido ? '<span style="color:#1e8c46;font-size:calc(13px * var(--ft, 1))">✓ Transferido</span>'
+          : foraHosp ? '<span style="font-size:calc(12px * var(--ft, 1));opacity:.7">Consta fora do hospital: registre o retorno</span>'
+          : `<button class="btn-secundario" style="padding:6px 10px;font-size:calc(13px * var(--ft, 1))" onclick="_invTransferir('${l.id}')">Transferir agora</button>`;
         return `<div class="item-pendencia"><div class="item-pendencia-info">
           <div class="item-pendencia-tipo">${escHTML(l.patrimonio_lido)} · ${escHTML(bens[l.bem_id]?.descricao || '')}</div>
           <div class="item-pendencia-hora">Cadastrado em ${escHTML(nomes.local(l.local_esperado_id))} → achado em ${escHTML(nomes.local(l.local_encontrado_id))}</div>
@@ -382,8 +382,8 @@ function _invHtmlAba(c, nomes) {
         return `<div class="item-pendencia"><div class="item-pendencia-info">
           <div class="item-pendencia-tipo">${escHTML(l.patrimonio_lido)}</div>
           <div class="item-pendencia-hora">Lido em ${escHTML(nomes.local(l.local_encontrado_id))} · ${hora(l.data_hora)}</div>
-        </div>${feito ? '<span style="color:#1e8c46;font-size:13px">✓ Rascunho criado</span>'
-          : `<button class="btn-secundario" style="padding:6px 10px;font-size:13px" onclick="_invCriarRascunho('${l.id}')">Criar rascunho</button>`}</div>`;
+        </div>${feito ? '<span style="color:#1e8c46;font-size:calc(13px * var(--ft, 1))">✓ Rascunho criado</span>'
+          : `<button class="btn-secundario" style="padding:6px 10px;font-size:calc(13px * var(--ft, 1))" onclick="_invCriarRascunho('${l.id}')">Criar rascunho</button>`}</div>`;
       }).join('') || vazio('Nenhuma plaqueta sem cadastro.');
     case 'forahosp':
       return c.foraHospital.map(b => _invLinhaBem(b, nomes, ' · não conta como faltando')).join('') || vazio('Nenhum bem fora do hospital.');
@@ -534,13 +534,13 @@ async function _invEncerrar() {
       <button onclick="_invRender()" class="btn-icone">←</button>
       <h2>Encerrar inventário</h2>
     </div>
-    <p style="font-size:14px;margin-bottom:12px">${escHTML(inv.nome)}</p>
+    <p style="font-size:calc(14px * var(--ft, 1));margin-bottom:12px">${escHTML(inv.nome)}</p>
     ${_invHtmlResumo({
       esperados: c.contam.length, conferidos: c.conferidos.length, fora_do_lugar: c.foraLugar.length,
       nao_cadastrados: c.naoCad.length, nao_encontrados: c.faltam.length, fora_hospital: c.foraHospital.length,
     })}
     <h3 class="secao-titulo" style="margin-top:16px">Não encontrados (${c.faltam.length})</h3>
-    <p class="texto-suave" style="font-size:13px;margin-bottom:8px">Sem motivo, o bem fica como <b>pendente de investigação</b>.</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:8px">Sem motivo, o bem fica como <b>pendente de investigação</b>.</p>
     ${c.faltam.map(b => {
       const ant = motivoAnt[b.id] || '';
       const sel = INV_MOTIVOS.includes(ant) ? ant : (ant && ant !== 'pendente de investigação' ? 'outro' : '');
@@ -555,7 +555,7 @@ async function _invEncerrar() {
           value="${sel === 'outro' && !INV_MOTIVOS.includes(ant) ? escHTML(ant) : ''}">
       </div>`;
     }).join('') || '<p class="texto-suave">Todos os esperados foram conferidos. 👏</p>'}
-    <p class="texto-suave" style="font-size:13px;margin:14px 0">Concluir <b>não apaga nem dá baixa</b> em nenhum bem. Depois de concluído, não aceita novas leituras, mas pode ser reaberto.</p>
+    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:14px 0">Concluir <b>não apaga nem dá baixa</b> em nenhum bem. Depois de concluído, não aceita novas leituras, mas pode ser reaberto.</p>
     <button class="btn-primario w100" onclick="_invConcluir()">✅ Concluir inventário</button>
     <div style="height:20px"></div>
   `;
@@ -614,8 +614,8 @@ async function _invRenderConcluido(inv) {
   document.getElementById('tela-inventario').innerHTML = `
     <div class="pagina-cabecalho">
       <button onclick="iniciarInventario()" class="btn-icone">←</button>
-      <div style="min-width:0"><h2 style="font-size:17px">${escHTML(inv.nome)}</h2>
-        <p style="font-size:12px;opacity:.6">Concluído em ${_invData(inv.fim)}</p></div>
+      <div style="min-width:0"><h2 style="font-size:calc(17px * var(--ft, 1))">${escHTML(inv.nome)}</h2>
+        <p style="font-size:calc(12px * var(--ft, 1));opacity:.6">Concluído em ${_invData(inv.fim)}</p></div>
     </div>
     ${_invHtmlResumo(_invTotais(inv))}
     ${grupo('Não encontrados', leituras.filter(l => l.resultado === 'NAO_ENCONTRADO'),

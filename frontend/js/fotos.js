@@ -146,12 +146,12 @@ function _htmlSlideFotos(id, altura, aoTocar) {
           <img src="${f.url_editada || f.url_local}" ${aoTocar ? `onclick="${aoTocar}(${i})"` : ''}
             style="width:100%;height:${altura}px;object-fit:contain;background:#0001;border-radius:10px;display:block;${aoTocar ? 'cursor:pointer' : ''}"
             alt="${escHTML(f.legenda || 'Foto')}">
-          <span style="position:absolute;top:6px;right:8px;background:#000a;color:#fff;font-size:12px;padding:2px 8px;border-radius:10px">${i + 1}/${n}${i === 0 ? ' · principal' : ''}</span>
-          ${f.url_editada ? '<span style="position:absolute;top:6px;left:8px;background:#000a;border-radius:10px;padding:2px 6px;font-size:12px">✏️</span>' : ''}
-          ${f.legenda && aoTocar ? `<span style="position:absolute;bottom:6px;left:8px;right:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(f.legenda)}</span>` : ''}
+          <span style="position:absolute;top:6px;right:8px;background:#000a;color:#fff;font-size:calc(12px * var(--ft, 1));padding:2px 8px;border-radius:10px">${i + 1}/${n}${i === 0 ? ' · principal' : ''}</span>
+          ${f.url_editada ? '<span style="position:absolute;top:6px;left:8px;background:#000a;border-radius:10px;padding:2px 6px;font-size:calc(12px * var(--ft, 1))">✏️</span>' : ''}
+          ${f.legenda && aoTocar ? `<span style="position:absolute;bottom:6px;left:8px;right:8px;background:#000a;color:#fff;font-size:calc(12px * var(--ft, 1));padding:3px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(f.legenda)}</span>` : ''}
         </div>`).join('')}
     </div>
-    ${n > 1 ? `<div style="text-align:center;font-size:11px;opacity:.55;margin-top:4px">⟵ deslize para ver as ${n} fotos ⟶</div>` : ''}`;
+    ${n > 1 ? `<div style="text-align:center;font-size:calc(11px * var(--ft, 1));opacity:.55;margin-top:4px">⟵ deslize para ver as ${n} fotos ⟶</div>` : ''}`;
 }
 
 function _renderFotos() {
@@ -301,7 +301,7 @@ function _renderDocs() {
   c.innerHTML = _docsForm.map((d, i) => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--cor-borda);border-radius:8px">
       ${d.miniatura ? `<img src="${d.miniatura}" style="width:40px;height:52px;object-fit:cover;border-radius:4px;background:#fff">` : '📄'}
-      <div style="flex:1;font-size:13px">
+      <div style="flex:1;font-size:calc(13px * var(--ft, 1))">
         <strong>${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')}</strong><br>
         <span class="texto-suave">${d.paginas} página(s) · PDF</span>
       </div>

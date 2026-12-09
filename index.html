@@ -269,7 +269,7 @@
     window.onerror = function(msg, src, line, col, err) {
       var div = document.getElementById('erros-js');
       if (!div) { div = document.createElement('div'); div.id = 'erros-js';
-        div.style.cssText = 'position:fixed;bottom:80px;left:0;right:0;background:#c00;color:#fff;padding:12px;font-size:13px;z-index:9999;max-height:200px;overflow:auto;';
+        div.style.cssText = 'position:fixed;bottom:80px;left:0;right:0;background:#c00;color:#fff;padding:12px;font-size:calc(13px * var(--ft, 1));z-index:9999;max-height:200px;overflow:auto;';
         document.body.appendChild(div); }
       div.innerHTML += '<p>⚠ ' + escapeHTML(msg) + ' (' + escapeHTML(src||'') + ':' + line + ')</p>';
     };

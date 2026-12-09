@@ -110,7 +110,7 @@ function _edCriarUI() {
   wrap.innerHTML = `
     <div class="editor-topo">
       <button class="editor-btn" onclick="_edCancelar()">✕</button>
-      <span style="flex:1;text-align:center;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(_ed.opcoes.titulo || 'Editar imagem')}</span>
+      <span style="flex:1;text-align:center;font-weight:600;font-size:calc(14px * var(--ft, 1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHTML(_ed.opcoes.titulo || 'Editar imagem')}</span>
       <button class="editor-btn" onclick="_edZoomBotao(1/1.5)" title="Afastar">－</button>
       <button class="editor-btn" onclick="_edZoomBotao(0)" title="Ajustar à tela">⤢</button>
       <button class="editor-btn" onclick="_edZoomBotao(1.5)" title="Aproximar">＋</button>
@@ -131,7 +131,7 @@ function _edCriarUI() {
       <button class="editor-chip editor-btn-ok" onclick="_edCropAplicar()">✓ Recortar</button>
     </div>
     <div id="ed-barra-sel" class="editor-barra" style="display:none;background:rgba(0,229,255,.12)">
-      <span style="font-size:13px;opacity:.85">Selecionado:</span>
+      <span style="font-size:calc(13px * var(--ft, 1));opacity:.85">Selecionado:</span>
       <button class="editor-chip" id="ed-btn-txt" onclick="_edEditarTextoSel()">✎ Editar texto</button>
       <button class="editor-chip" onclick="_edDuplicarSel()">⧉ Duplicar</button>
       <button class="editor-chip" style="background:#d9483b;border-color:#d9483b" onclick="_edApagarSel()">🗑 Apagar</button>
