@@ -175,8 +175,15 @@ async function _atualizarContadoresTela() {
   _setText('total-wareline',  wareline);
   _pillMais('mais-cont-fora', fora); _pillMais('mais-cont-lanc', wareline); _pillMais('mais-cont-rasc', rascunhos);
 
-  // Ocultar card de fora se zero
-  document.getElementById('card-fora')?.classList.toggle('oculto', fora === 0);
+  document.getElementById('card-fora')?.classList.toggle('card-destaque', fora > 0);
+
+  // Desincorporações do mês
+  const des = (await cacheLer('desincorporacoes')) || [];
+  const mesAtual = new Date().toISOString().slice(0, 7);
+  const doMes = des.filter(d => String(d.data || d.criado_em || '').slice(0, 7) === mesAtual).length;
+  const aguardando = des.filter(d => d.termo_status && d.termo_status !== 'COMPLETO' && !String(d.termo_status).startsWith('RECUSADO')).length;
+  _setText('total-desinc-mes', doMes);
+  _setText('desinc-sub', `${doMes} este mês` + (aguardando ? ` · ${aguardando} aguardando termo` : ''));
 
   // Verificar retiradas atrasadas
   const retiradas  = (await cacheLer('retiradas'))    || [];
@@ -193,8 +200,8 @@ async function _atualizarContadoresTela() {
   const alertaRet = document.getElementById('alerta-retiradas');
   if (alertas && atrasadas.length > 0 && !alertaRet) {
     alertas.insertAdjacentHTML('afterbegin',
-      `<div id="alerta-retiradas" class="alerta-erro" onclick="iniciarForaHospital()">
-        🔴 ${atrasadas.length} retirada(s) em atraso — ver detalhes
+      `<div id="alerta-retiradas" class="alerta-banner alerta-banner-erro" onclick="iniciarForaHospital()">
+        <span class="alerta-banner-ic">${ic('alerta')}</span><span class="alerta-banner-txt">${atrasadas.length === 1 ? '1 retirada com retorno atrasado' : atrasadas.length + ' retiradas com retorno atrasado'}</span>
       </div>`);
   } else if (alertaRet && atrasadas.length === 0) {
     alertaRet.remove();

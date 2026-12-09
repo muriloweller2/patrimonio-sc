@@ -115,46 +115,53 @@
 
         <!-- Cartões de resumo -->
         <div class="cards-resumo">
-          <div class="card-resumo">
+          <div class="card-resumo" onclick="navegar('busca')">
+            <span class="card-ic c-verde">📦</span>
             <span class="card-numero" id="total-bens">—</span>
             <span class="card-label">Bens ativos</span>
           </div>
-          <div class="card-resumo card-alerta" id="card-fora" onclick="iniciarForaHospital()">
+          <div class="card-resumo" id="card-fora" onclick="iniciarForaHospital()">
+            <span class="card-ic c-laranja">🚚</span>
             <span class="card-numero" id="total-fora">—</span>
             <span class="card-label">Retiradas</span>
           </div>
           <div class="card-resumo" id="card-rascunhos" onclick="navegar('rascunhos')">
+            <span class="card-ic c-amarelo">✏️</span>
             <span class="card-numero" id="total-rascunhos">—</span>
             <span class="card-label">Rascunhos</span>
           </div>
           <div class="card-resumo" id="card-wareline" onclick="navegar('wareline')">
+            <span class="card-ic c-azul">🧾</span>
             <span class="card-numero" id="total-wareline">—</span>
             <span class="card-label">Lançamentos pendentes</span>
+          </div>
+          <div class="card-resumo card-largo" id="card-desinc" onclick="iniciarListaDesincorporacoes()">
+            <span class="card-ic c-vermelho">🗑️</span>
+            <span class="card-largo-txt">
+              <span class="card-label">Desincorporações</span>
+              <span class="card-sub" id="desinc-sub">—</span>
+            </span>
+            <span class="card-numero" id="total-desinc-mes">—</span>
           </div>
         </div>
 
         <!-- Ações rápidas -->
         <h3 class="secao-titulo">Ações rápidas</h3>
         <div class="acoes-rapidas">
-          <button class="btn-acao btn-incorporar" onclick="iniciarIncorporacao()">
-            <span class="btn-acao-icone">➕</span>
-            <span>Incorporar bem</span>
+          <button class="acao-rapida" onclick="iniciarIncorporacao()">
+            <span class="acao-rapida-ic acao-principal">➕</span><span>Incorporar</span>
           </button>
-          <button class="btn-acao btn-levantamento" onclick="iniciarLevantamento()">
-            <span class="btn-acao-icone">📋</span>
-            <span>Levantamento rápido</span>
+          <button class="acao-rapida" onclick="iniciarLevantamento()">
+            <span class="acao-rapida-ic c-azul">📋</span><span>Levantar</span>
           </button>
-          <button class="btn-acao btn-transferir" onclick="iniciarTransferencia()">
-            <span class="btn-acao-icone">⇄</span>
-            <span>Transferir</span>
+          <button class="acao-rapida" onclick="iniciarTransferencia()">
+            <span class="acao-rapida-ic c-roxo">⇄</span><span>Transferir</span>
           </button>
-          <button class="btn-acao btn-retirar" onclick="iniciarRetirada()">
-            <span class="btn-acao-icone">🚚</span>
-            <span>Retirar para manutenção</span>
+          <button class="acao-rapida" onclick="iniciarRetirada()">
+            <span class="acao-rapida-ic c-laranja">🚚</span><span>Retirar</span>
           </button>
-          <button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao()">
-            <span class="btn-acao-icone">🗑️</span>
-            <span>Desincorporar</span>
+          <button class="acao-rapida" onclick="iniciarDesincorporacao()">
+            <span class="acao-rapida-ic c-vermelho">🗑️</span><span>Baixa</span>
           </button>
         </div>
 

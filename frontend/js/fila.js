@@ -310,8 +310,8 @@ async function _atualizarBadgePendencias() {
     const alerta = document.getElementById('alerta-fila-antiga');
     if (antigos.length > 0) {
       if (!alerta) alertas.insertAdjacentHTML('afterbegin',
-        `<div id="alerta-fila-antiga" class="alerta-aviso" onclick="navegar('pendencias')">
-          ⚠️ Há ${antigos.length} item(s) de dias anteriores aguardando envio
+        `<div id="alerta-fila-antiga" class="alerta-banner alerta-banner-aviso" onclick="navegar('pendencias')">
+          <span class="alerta-banner-ic">${ic('nuvem')}</span><span class="alerta-banner-txt">${antigos.length === 1 ? '1 item de dias anteriores' : antigos.length + ' itens de dias anteriores'} aguardando envio</span>
         </div>`);
     } else if (alerta) alerta.remove();
   }
