@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v25';
+const CACHE = 'patrimonio-sc-v26';
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',
@@ -31,7 +31,8 @@ const ARQUIVOS = [
 self.addEventListener('install', e => {
   e.waitUntil(
     caches.open(CACHE)
-      .then(c => c.addAll(ARQUIVOS))
+      // cache: 'reload' busca direto do servidor (sem pegar cópia velha guardada pelo navegador)
+      .then(c => c.addAll(ARQUIVOS.map(u => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

@@ -309,7 +309,18 @@
   <!-- Service Worker -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(console.error);
+      // Versão nova do app: recarrega sozinho uma vez quando ela assume
+      var _recarregou = false;
+      var _tinhaControle = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!_tinhaControle || _recarregou) return;
+        _recarregou = true;
+        location.reload();
+      });
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        reg.update();
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) reg.update(); });
+      }).catch(console.error);
     }
   </script>
 </body>
