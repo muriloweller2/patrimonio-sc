@@ -12,7 +12,7 @@ async function enfileirar(action, dados, opcoesExtra = {}) {
     docs:   opcoesExtra.docs  || [],
   });
   await _atualizarBadgePendencias();
-  mostrarToast(`Salvo ✓ · aguardando envio`, 'ok');
+  if (!opcoesExtra.silencioso) mostrarToast(`Salvo ✓ · aguardando envio`, 'ok');
   return item;
 }
 

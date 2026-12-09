@@ -212,6 +212,7 @@ function doPost(e) {
 
       // ── Leitura geral (carga inicial do app) ──
       case 'carregarTudo':       return resposta(carregarTudo(email));
+      case 'lerInventarioItens': return resposta(lerInventarioItens(data));
 
       // ── Cadastros (envio automático) ──
       case 'salvarSetor':        return resposta(salvarCadastroItem('Setores', data, quem));
@@ -336,16 +337,23 @@ function carregarTudo(email) {
     retiradas: lerAba('Retiradas'),
     retiradaItens: lerAba('RetiradaItens'),
     inventarios: lerAba('Inventarios'),
+    inventarioItens: _itensInventariosAbertos(),
     fotos: lerAba('Fotos'),
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-08h',
+    versao_backend: '2026-12-09a',
     planilha_url: ss.getUrl(),
   };
 }
 
 // ─── SALVAR ITEM DE CADASTRO ──────────────────────────────────────────────────
+
+// Leituras dos inventários em andamento (para retomar em outro celular)
+function _itensInventariosAbertos() {
+  const abertos = new Set(_lerObjs('Inventarios').filter(i => i.status !== 'CONCLUÍDO').map(i => i.id));
+  return abertos.size ? _lerObjs('InventarioItens').filter(i => abertos.has(i.inventario_id)) : [];
+}
 
 function salvarItem(nomeAba, dados, email) {
   const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
@@ -454,6 +462,7 @@ function processarFila(itens, email) {
           case 'RETORNO':        res = salvarRetorno(item.data, email); break;
           case 'BAIXA':          res = salvarBaixa(item.data, email); break;
           case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
+          case 'INVENTARIO':     res = salvarInventario(item.data, email); break;
           case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
           case 'ANEXO':          res = prepararAnexo(item.data, email); break;
           default:
@@ -633,6 +642,7 @@ function salvarTransferencia(dados, email) {
       setor_destino_id: dados.setor_destino_id,
       local_destino_id: dados.local_destino_id,
       motivo: dados.motivo || '',
+      inventario_id: dados.inventario_id || '',
     }),
     data_hora: dados.data || new Date().toISOString(),
   }, email);
@@ -824,8 +834,38 @@ function salvarRascunho(dados, email) {
 
 // ─── INVENTÁRIO ───────────────────────────────────────────────────────────────
 
+// Leitura do inventário: o mesmo id atualiza a linha (motivo, transferido, rascunho criado)
 function salvarInventarioItem(dados, email) {
-  return salvarItem('InventarioItens', dados, email);
+  return _upsertLinha('InventarioItens', dados, email);
+}
+
+// Inventário: criar, concluir ou reabrir (mesmo id atualiza)
+function salvarInventario(dados, email) {
+  ['escopo', 'totais'].forEach(k => { if (dados[k] && typeof dados[k] !== 'string') dados[k] = JSON.stringify(dados[k]); });
+  return _upsertLinha('Inventarios', dados, email);
+}
+
+// Itens de um inventário (para abrir um concluído em outro celular)
+function lerInventarioItens(dados) {
+  return { ok: true, itens: _lerObjs('InventarioItens').filter(i => i.inventario_id === dados.inventario_id) };
+}
+
+// Atualiza a linha com o mesmo id (só as colunas enviadas); se não existir, cria
+function _upsertLinha(nomeAba, dados, email) {
+  const aba = _abaSS(nomeAba);
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const iId = h.indexOf('id');
+  if (dados.id && aba.getLastRow() > 1) {
+    const ids = aba.getRange(2, iId + 1, aba.getLastRow() - 1, 1).getValues().flat();
+    const k = ids.indexOf(dados.id);
+    if (k >= 0) {
+      const faixa = aba.getRange(k + 2, 1, 1, h.length);
+      const atual = faixa.getValues()[0];
+      faixa.setValues([h.map((c, i) => ['id', 'criado_em', 'criado_por'].includes(c) || dados[c] === undefined ? atual[i] : _celPat(c, dados[c]))]);
+      return { ok: true, id: dados.id, atualizado: true };
+    }
+  }
+  return salvarItem(nomeAba, dados, email);
 }
 
 // ─── CÓDIGO DE RETIRADA (sequencial por dia, do servidor) ────────────────────
@@ -1514,7 +1554,7 @@ function _pat(v) {
   const s = String(v === null || v === undefined ? '' : v).trim();
   return /^\d{1,6}$/.test(s) ? ('000000' + s).slice(-6) : s;
 }
-const COLS_PAT = ['patrimonio', 'patrimonio_alternativo'];
+const COLS_PAT = ['patrimonio', 'patrimonio_alternativo', 'patrimonio_lido'];
 // O apóstrofo faz o Sheets guardar como texto e não comer os zeros
 function _celPat(k, v) { return COLS_PAT.includes(k) && v !== '' && v !== null && v !== undefined ? "'" + _pat(v) : v; }
 

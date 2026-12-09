@@ -19,7 +19,7 @@ async function abrirCamera(opcoes = {}) {
   if (foto) { _cam.zoomLeitura = _cam.zoom; _cam.zoom = 1; }
   else if (_cam.zoomLeitura) { _cam.zoom = _cam.zoomLeitura; _cam.zoomLeitura = 0; }
   _cam.leituras = {}; _cam.confirmandoOCR = false; _cam.numOCR = null; _cam.congelada = false;
-  _cam.ultimaOCR = Date.now(); _cam.lanterna = false;
+  _cam.ultimaOCR = Date.now(); _cam.lanterna = false; _cam.ultimoCont = null;
   if (!foto && window._carregarTesseract) window._carregarTesseract();
 
   _cam.lenteManual = false;
@@ -259,6 +259,7 @@ function _camNum6(str) {
 }
 
 function _camRegistrar(num, tipo) {
+  if (_cam.opcoes.continuo && num === _cam.ultimoCont) return; // mesma plaqueta ainda na frente da câmera
   const chave = tipo + '_' + num;
   _cam.leituras[chave] = (_cam.leituras[chave] || 0) + 1;
   _camSetTxt(`${num}...`);
@@ -373,7 +374,7 @@ async function _camOCRAoVivo(vid) {
     const contraste = _cam.ocrTentativa % 2 === 1; // alterna normal / contraste forte
     _cam.ocrTentativa++;
     const r = await _camOCRRotacoes(vid, a.x, a.y, a.w, a.h, [0, 180], contraste);
-    if (r && r.conf >= 60 && !_cam.confirmandoOCR && !_cam.congelada) {
+    if (r && r.conf >= 60 && !_cam.confirmandoOCR && !_cam.congelada && !(_cam.opcoes.continuo && r.num === _cam.ultimoCont)) {
       const chave = 'ocr_' + r.num;
       _cam.leituras[chave] = (_cam.leituras[chave] || 0) + 1;
       _camSetTxt(`${r.num}?${r.graus ? ' (invertida)' : ''}`);
@@ -411,6 +412,7 @@ function _camMostrarDigitar(sim) {
 
 function _camConcluir(num) {
   avisoLeitura(100);
+  if (_cam.opcoes.continuo) { _camConcluirContinuo(num); return; }
   const res = document.getElementById('cam-res');
   if (res) { res.textContent = `${num} lido ✓`; res.style.display = 'block'; }
   document.getElementById('cam-ocr-box')?.style.setProperty('display', 'none');
@@ -419,6 +421,29 @@ function _camConcluir(num) {
   const cb = _cam.opcoes.onLeitura;
   _cam.confirmandoOCR = true; // trava o loop
   setTimeout(() => { fecharCamera(); if (cb) cb(num); }, 700);
+}
+
+// Modo contínuo (inventário): a câmera fica aberta e mostra o resultado de cada leitura
+const _CAM_COR_RES = { ok: 'rgba(30,140,70,.92)', aviso: 'rgba(217,130,43,.95)', erro: 'rgba(200,50,40,.95)', info: 'rgba(60,60,60,.9)' };
+async function _camConcluirContinuo(num) {
+  _cam.confirmandoOCR = true; _cam.ultimoCont = num;
+  document.getElementById('cam-ocr-box')?.style.setProperty('display', 'none');
+  let msg = null;
+  try { msg = await _cam.opcoes.onLeitura?.(num); } catch (e) { msg = { texto: 'Erro: ' + e.message, tipo: 'erro' }; }
+  const res = document.getElementById('cam-res');
+  if (res) {
+    res.textContent = msg?.texto || `${num} lido ✓`;
+    res.style.display = 'block'; res.style.whiteSpace = 'normal'; res.style.maxWidth = '90vw'; res.style.textAlign = 'center';
+    res.style.background = _CAM_COR_RES[msg?.tipo] || '';
+  }
+  if (msg?.vibrar && ajuste('vibrar') && navigator.vibrate) navigator.vibrate(msg.vibrar);
+  _camSetTxt(msg?.contador || 'Aponte para a próxima plaqueta');
+  _camMostrarDigitar(true);
+  setTimeout(() => {
+    if (!_cam.ativa) return;
+    _cam.leituras = {}; _cam.numOCR = null; _cam.confirmandoOCR = false;
+    _cam.ocrTentativa = 0; _cam.ultimaOCR = Date.now();
+  }, 900);
 }
 
 function _camSetTxt(msg) {
@@ -701,10 +726,13 @@ function _camAbrirDigitar() {
 function _camDigitarOk() {
   const num = document.getElementById('cam-dig')?.value.trim();
   if (!num || !/^\d{6}$/.test(num)) { mostrarToast('Digite 6 dígitos', 'erro'); return; }
-  const cb = _cam.opcoes.onLeitura;
+  const op = _cam.opcoes, cb = op.onLeitura;
   _cam.opcoes = {};
   fecharModal();
-  if (cb) cb(num);
+  if (!cb) return;
+  Promise.resolve(cb(num)).then(m => {
+    if (op.continuo && m?.texto) mostrarToast(m.texto, m.tipo === 'ok' ? 'ok' : m.tipo === 'erro' ? 'erro' : 'info');
+  });
 }
 
 // ── Ponto de entrada para incorporação ──────────────────────────
