@@ -314,6 +314,9 @@ async function _htmlForaHospital() {
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const fora = bens.filter(b => b.status === 'FORA DO HOSPITAL');
+  const fotos = (await cacheLer('fotos')) || [];
+  const fotoDo = id => { const f = fotos.filter(x => x.bem_id === id).sort((a, b) => (a.ordem || 0) - (b.ordem || 0))[0];
+    return f ? linkImagemDrive(f.link_editada || f.link_original, 200) : ''; };
   const rets = (await cacheLer('retiradas')) || [];
   const retItens = (await cacheLer('retiradaItens')) || [];
   const retDoBem = id => retItens.filter(i => i.bem_id === id && !i.retornou_em)
@@ -355,7 +358,10 @@ async function _htmlForaHospital() {
       return `
         <div style="padding:14px;border-radius:12px;border:1px solid var(--cor-borda);margin-bottom:10px">
           <div style="display:flex;align-items:flex-start;gap:10px">
-            <div style="flex:1">
+            ${fotoDo(b.id) ? `<img src="${escHTML(fotoDo(b.id))}" alt="Foto" loading="lazy" onclick="abrirBem('${b.id}')"
+              style="width:64px;height:64px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#eee;cursor:pointer"
+              onerror="this.style.display='none'">` : `<div style="width:64px;height:64px;border-radius:8px;flex-shrink:0;background:var(--cor-borda);display:flex;align-items:center;justify-content:center;font-size:24px">📦</div>`}
+            <div style="flex:1;min-width:0">
               <div style="font-weight:700;font-size:16px">${escHTML(b.patrimonio)}</div>
               <div style="font-size:13px;opacity:.7">${escHTML(b.descricao || '—')}</div>
               <div style="font-size:12px;opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>

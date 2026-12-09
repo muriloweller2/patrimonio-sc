@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09m',
+    versao_backend: '2026-12-09n',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1489,7 +1489,7 @@ function _htmlTermo(ret, paraPdf) {
 
 function _cssTermo(paraPdf) {
   return `
-    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff;border:1px solid #444;padding:${paraPdf ? '18px 22px' : '14px 16px'}}
+    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff;border:1px solid #444;box-sizing:border-box;max-width:100%;overflow-wrap:break-word;padding:${paraPdf ? '18px 22px;min-height:279mm' : '12px 10px'}}
     .termo-doc table.t-fotos{width:100%;border-collapse:collapse;margin:8px 0 4px}
     .termo-doc .t-fotos td{text-align:center;vertical-align:top;padding:4px}
     .termo-doc .t-fotos img{max-width:100%;max-height:${paraPdf ? '300px' : '320px'};border:1px solid #999}
@@ -1500,7 +1500,9 @@ function _cssTermo(paraPdf) {
     .termo-doc h1{text-align:center;font-size:${paraPdf ? '14pt' : '18px'};margin:6px 0 2px}
     .termo-doc .t-cod{text-align:center;color:#777;margin-bottom:14px}
     .termo-doc p{text-align:justify;margin:10px 0}
-    .termo-doc table.t-bens{width:100%;border-collapse:collapse;margin:10px 0;font-size:${paraPdf ? '9.5pt' : '12px'}}
+    .termo-doc table.t-bens{width:100%;border-collapse:collapse;margin:10px 0;table-layout:fixed;font-size:${paraPdf ? '9.5pt' : '11px'}}
+    .termo-doc .t-bens th,.termo-doc .t-bens td{word-break:break-word;hyphens:auto}
+    .termo-doc img{max-width:100%;height:auto}
     .termo-doc .t-bens th{background:#e9e9e9;text-align:left}
     .termo-doc .t-bens th,.termo-doc .t-bens td{border:1px solid #999;padding:5px 6px;vertical-align:top}
     .termo-doc .t-dados div{margin:3px 0}
