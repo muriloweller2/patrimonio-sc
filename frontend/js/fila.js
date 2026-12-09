@@ -56,7 +56,7 @@ async function renderizarPendencias() {
 }
 
 function itemPendenciaHTML(item) {
-  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'🔄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', DESINCORPORACAO:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊', ANEXO:'📎' }[item.action] || '📋';
+  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'⇄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', DESINCORPORACAO:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊', ANEXO:'📎' }[item.action] || '📋';
   const estadoClass = item.estado === 'erro' ? 'color:#d9483b' : '';
   const hora = item.quando.slice(11, 16);
   const d = item.data || {};

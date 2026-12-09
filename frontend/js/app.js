@@ -278,7 +278,7 @@ async function _htmlFichaBem(bem) {
   <div class="acoes-rapidas" style="margin-bottom:16px">
     ${bem.status === 'RASCUNHO' ? `<button class="btn-acao btn-incorporar" onclick="completarRascunhoServidor('${bem.id}')"><span class="btn-acao-icone">✓</span>Completar cadastro</button>` : ''}
     ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-levantamento" onclick="editarBem('${bem.id}')"><span class="btn-acao-icone">✏️</span>Alterar</button>` : ''}
-    ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-transferir" onclick="iniciarTransferencia('${bem.id}')"><span class="btn-acao-icone">🔄</span>Transferir</button>` : ''}
+    ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-transferir" onclick="iniciarTransferencia('${bem.id}')"><span class="btn-acao-icone">⇄</span>Transferir</button>` : ''}
     ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-retirar" onclick="iniciarRetirada('${bem.id}')"><span class="btn-acao-icone">🚚</span>Retirar</button>` : ''}
     ${bem.status === 'FORA DO HOSPITAL' ? `<button class="btn-acao btn-retirar" onclick="registrarRetorno('${bem.id}')"><span class="btn-acao-icone">↩️</span>Retorno</button>` : ''}
     ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">🗑️</span>Desincorporar</button>` : ''}
@@ -718,7 +718,7 @@ function abrirBotaoFlutuante() {
     <div style="display:flex;flex-direction:column;gap:10px">
       <button class="btn-acao btn-incorporar w100" onclick="fecharModal();iniciarIncorporacao()"><span>➕</span> Incorporar bem</button>
       <button class="btn-acao btn-levantamento w100" onclick="fecharModal();iniciarLevantamento()"><span>📋</span> Levantamento rápido</button>
-      <button class="btn-acao btn-transferir w100" onclick="fecharModal();iniciarTransferencia()"><span>🔄</span> Transferir</button>
+      <button class="btn-acao btn-transferir w100" onclick="fecharModal();iniciarTransferencia()"><span>⇄</span> Transferir</button>
       <button class="btn-acao btn-retirar w100" onclick="fecharModal();iniciarRetirada()"><span>🚚</span> Retirar para manutenção</button>
       <button class="btn-acao btn-baixa w100" onclick="fecharModal();iniciarDesincorporacao()"><span>🗑️</span> Desincorporar</button>
     </div>

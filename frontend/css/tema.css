@@ -21,19 +21,22 @@
   --cor-toast-erro-txt: #991B1B;
   --cor-toast-info:   #EFF6FF;
   --cor-toast-info-txt: #1E40AF;
+  --cor-ok:           #059669;
+  --cor-erro:         #DC2626;
+  --cor-aviso:        #D97706;
 }
 
 /* ── TEMA ESCURO ─────────────────────────────────────── */
 .tema-escuro {
-  --cor-fundo:        #111827;
-  --cor-fundo-alt:    #1F2937;
-  --cor-cartao:       #1F2937;
-  --cor-borda:        #374151;
-  --cor-texto:        #F9FAFB;
-  --cor-texto-suave:  #9CA3AF;
+  --cor-fundo:        #0E1312;
+  --cor-fundo-alt:    #141B19;
+  --cor-cartao:       #18201E;
+  --cor-borda:        #2A3431;
+  --cor-texto:        #F3F4F6;
+  --cor-texto-suave:  #9AA3A0;
   --cor-primario:     #10B981;
-  --cor-primario-txt: #FFFFFF;
-  --cor-nav:          #1F2937;
+  --cor-primario-txt: #04241B;
+  --cor-nav:          #18201E;
   --cor-nav-ativo:    #10B981;
   --cor-shadow:       rgba(0,0,0,0.3);
   --cor-input-foco:   #10B981;
@@ -44,6 +47,9 @@
   --cor-toast-erro-txt: #FCA5A5;
   --cor-toast-info:   #1E3A5F;
   --cor-toast-info-txt: #BAE6FD;
+  --cor-ok:           #34D399;
+  --cor-erro:         #F87171;
+  --cor-aviso:        #FCD34D;
 }
 
 /* ── APLICAÇÃO DAS VARIÁVEIS ─────────────────────────── */
@@ -166,3 +172,12 @@ button, select, input, textarea { color: inherit; }
 select option { background: var(--cor-cartao); color: var(--cor-texto); }
 .btn-chip, .sugestao-item, .tab-btn { color: var(--cor-texto); }
 .btn-chip.ativo, .tab-btn.tab-ativo { color: #fff; }
+
+/* Ícones de traço (js/icones.js): acompanham o texto, mas nunca ficam menores que 16px */
+.ic { width: max(1.15em, 16px); height: max(1.15em, 16px); display: inline-block; vertical-align: -0.22em; flex-shrink: 0; }
+.ic-ok    { color: var(--cor-ok); }
+.ic-erro  { color: var(--cor-erro); }
+.ic-aviso { color: var(--cor-aviso); }
+.nav-icone .ic, .btn-acao-icone .ic, .logo-icone .ic, .card-bem-sem-foto .ic, .btn-icone .ic { width: 1em; height: 1em; vertical-align: middle; }
+.btn-icone .ic { width: 20px; height: 20px; }
+.logo-icone { color: var(--cor-primario); }

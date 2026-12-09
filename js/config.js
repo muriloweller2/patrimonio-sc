@@ -12,5 +12,5 @@ const APP_CONFIG = {
   VERSAO: '1.0.0',
 
   // Tema padrão: 'claro', 'escuro' ou 'auto'
-  TEMA_PADRAO: 'auto',
+  TEMA_PADRAO: 'escuro',
 };

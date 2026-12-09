@@ -213,7 +213,7 @@ async function _renderAjustes() {
 
     <div class="aj-secao">
       <h3>🎨 Aparência</h3>
-      ${_ajOpcoes('tema', 'Tema', [['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']])}
+      ${_ajOpcoes('tema', 'Tema', [['escuro', 'Escuro'], ['claro', 'Claro'], ['auto', 'Automático']])}
       ${_ajOpcoes('fonte', 'Tamanho da letra', [['muito_pequeno', 'Muito pequeno'], ['pequeno', 'Pequeno'], ['normal', 'Normal'], ['grande', 'Grande'], ['muito_grande', 'Muito grande']])}
     </div>
 
