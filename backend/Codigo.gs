@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09n',
+    versao_backend: '2026-12-09o',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1315,7 +1315,7 @@ function verTermo(dados) {
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
     pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado, expirado: !!expirado,
-    link_termo: ret.link_termo || '',
+    link_termo: ret.link_termo || '', completo: String(ret.termo_status || '') === 'COMPLETO',
   };
 }
 
