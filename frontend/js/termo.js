@@ -9,8 +9,7 @@ const _termo = { textos: null, finId: '', atual: null };
 function _htmlTermoForm() {
   _termo.textos = null; _termo.finId = '';
   return `
-    <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 12px">
+    <p class="form-dica" style="margin:0 0 12px">
       <b>Assina</b> aqui no celular: quem retira (e o responsável pelo patrimônio, se ligado).</p>
 
     ${cienciaHTML('tr-ci')}
@@ -27,7 +26,7 @@ function _htmlTermoForm() {
       <div id="tr-eu-lista" class="lista-sugestoes"></div>
     </div>
 
-    <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_trEditarTextos()">✏️ Editar o texto do termo</button>
+    <button class="btn-secundario w100" onclick="_trEditarTextos()">✏️ Editar o texto do termo</button>
   `;
 }
 

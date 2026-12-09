@@ -20,54 +20,49 @@ async function iniciarDesincorporacao(id) {
 function _htmlFormDes() {
   const hoje = new Date().toISOString().slice(0, 10);
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
-      <h2>Desincorporar</h2>
-    </div>
-    <button class="btn-link w100" style="margin:-6px 0 10px;text-align:left" onclick="iniciarListaDesincorporacoes()">📄 Ver desincorporações e termos</button>
+    ${cabForm("voltarTela('inicio')", 'Desincorporar', 'Baixa definitiva')}
+    <button class="btn-link form-link-topo" onclick="iniciarListaDesincorporacoes()">📄 Ver desincorporações e termos</button>
 
-    <h3 class="secao-titulo">Bens a desincorporar</h3>
-    <div id="des-lista-bens" style="margin-bottom:12px"></div>
+    ${formCard('Bens a desincorporar', 'caixa', 'vermelho', `
+    <div id="des-lista-bens"></div>
     <div class="campo-grupo" style="margin-bottom:8px">
       <input id="des-busca" type="text" class="campo-input" autocomplete="off"
-        placeholder="Digite o nº do patrimônio (ex.: 1792) ou a descrição"
+        placeholder="Nº do patrimônio (ex.: 1792) ou descrição"
         oninput="_desBuscar(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_desBuscarEnter()}">
       <div id="des-busca-lista" class="lista-sugestoes"></div>
     </div>
-    <button class="btn-secundario w100" style="margin-bottom:20px" onclick="_desEscanear()">📷 Escanear bem</button>
+    <button class="btn-secundario w100" onclick="_desEscanear()">📷 Escanear bem</button>`)}
 
+    ${formCard('Motivo', 'alerta', 'vermelho', `
     <div class="campo-grupo">
       <label class="campo-label">Motivo *</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="form-chips">
         ${MOTIVOS_BAIXA.map(m => `<button class="btn-chip btn-motivo-des" onclick="_desMotivo('${m}',this)">${m}</button>`).join('')}
       </div>
       <input type="hidden" id="des-motivo-tipo">
       <input id="des-motivo-det" type="text" class="campo-input" style="margin-top:8px"
         placeholder="Detalhe (opcional; obrigatório em Outro). Ex.: placa queimada, sem conserto">
     </div>
-
     <div class="campo-grupo">
-      <label class="campo-label">Destino <span style="font-weight:400;opacity:.6">(opcional)</span></label>
+      <label class="campo-label">Destino <span class="form-opc">opcional</span></label>
       <input id="des-destino" type="text" class="campo-input" placeholder="Ex.: empresa de reciclagem, instituição que recebe a doação">
     </div>
-
     <div class="campo-grupo">
       <label class="campo-label">Data da desincorporação</label>
       <input type="date" id="des-data" class="campo-input" value="${hoje}" max="${hoje}" onchange="verificarDataRetroativa(this,'btn-des-termo')">
     </div>
-
     <div class="campo-grupo">
-      <label class="campo-label">Observações <span style="font-weight:400;opacity:.6">(opcional)</span></label>
+      <label class="campo-label">Observações <span class="form-opc">opcional</span></label>
       <textarea id="des-obs" class="campo-input" rows="2" placeholder="Ex.: laudo técnico nº 123"></textarea>
-    </div>
+    </div>`)}
 
-    <h3 class="secao-titulo" style="margin-top:8px">Fotos para o termo</h3>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 8px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
+    ${formCard('Fotos para o termo', 'camera', 'laranja', `
+    <p class="form-dica" style="margin:0 0 10px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
     <div id="des-fotos" style="margin-bottom:8px"></div>
-    <button class="btn-secundario w100" style="margin-bottom:20px" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
+    <button class="btn-secundario w100" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>`, 'opcional')}
 
-    <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-4px 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
+    ${formCard('Termo', 'termo', 'verde', `
+    <p class="form-dica" style="margin:0 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
     ${cienciaHTML('des-ci')}
 
     <label class="aj-linha" style="margin-bottom:6px">
@@ -82,7 +77,7 @@ function _htmlFormDes() {
       <div id="des-eu-lista" class="lista-sugestoes"></div>
     </div>
 
-    <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_desEditarTextos()">✏️ Editar o texto do termo</button>
+    <button class="btn-secundario w100" onclick="_desEditarTextos()">✏️ Editar o texto do termo</button>`)}
 
     <button id="btn-des-termo" class="btn-primario btn-baixa w100" onclick="_desGerarTermo()">📝 Gerar termo e enviar</button>
     <button class="btn-link w100" style="margin-top:10px" onclick="_desSalvarSemTermo()">Registrar sem termo (funciona sem internet)</button>
@@ -121,17 +116,11 @@ function _desRenderizarBens() {
   const lista = document.getElementById('des-lista-bens');
   if (!lista) return;
   if (!_des.bens.length) {
-    lista.innerHTML = `<div style="padding:14px;border-radius:8px;border:1px dashed var(--cor-borda);text-align:center;opacity:.6">Nenhum bem adicionado</div>`;
+    lista.innerHTML = `<div class="form-vazio">Nenhum bem adicionado</div>`;
     return;
   }
-  lista.innerHTML = _des.bens.map((b, i) =>
-    `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
-      <div style="flex:1">
-        <div style="font-weight:700">${escHTML(b.patrimonio)}</div>
-        <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}${b.status === 'FORA DO HOSPITAL' ? ' · <b>fora do hospital</b>' : ''}</div>
-      </div>
-      <button onclick="_des.bens.splice(${i},1);_desRenderizarBens()" style="border:none;background:none;cursor:pointer;color:#d9483b;font-size:18px;padding:4px">✕</button>
-    </div>`).join('');
+  lista.innerHTML = _des.bens.map((b, i) => _bemMini(b, b.status === 'FORA DO HOSPITAL' ? '<b>fora do hospital</b>' : '',
+    `_des.bens.splice(${i},1);_desRenderizarBens()`)).join('');
 }
 
 function _desEscanear() {

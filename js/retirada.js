@@ -19,23 +19,19 @@ async function iniciarRetirada(id) {
 
 function _htmlFormRetirada() {
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
-      <h2>Retirar para manutenção</h2>
-    </div>
+    ${cabForm("voltarTela('inicio')", 'Retirar para manutenção', 'Saída do hospital')}
 
-    <h3 class="secao-titulo">Bens a retirar</h3>
-    <div id="ret-lista-bens" style="margin-bottom:12px"></div>
+    ${formCard('Bens a retirar', 'caixa', 'laranja', `
+    <div id="ret-lista-bens"></div>
     <div class="campo-grupo" style="margin-bottom:8px">
       <input id="ret-busca" type="text" class="campo-input" autocomplete="off"
-        placeholder="Digite o nº do patrimônio (ex.: 1792) ou a descrição"
+        placeholder="Nº do patrimônio (ex.: 1792) ou descrição"
         oninput="_retBuscar(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();_retBuscarEnter()}">
       <div id="ret-busca-lista" class="lista-sugestoes"></div>
     </div>
-    <div style="display:flex;gap:8px;margin-bottom:20px">
-      <button class="btn-secundario" style="flex:1" onclick="_retAdicionarBem()">📷 Escanear bem</button>
-    </div>
+    <button class="btn-secundario w100" onclick="_retAdicionarBem()">📷 Escanear bem</button>`)}
 
+    ${formCard('Para onde vai', 'caminhao', 'laranja', `
     <div class="campo-grupo">
       <label class="campo-label">Empresa destino *</label>
       <input type="text" id="ret-empresa" class="campo-input" placeholder="Buscar empresa..." autocomplete="off"
@@ -43,10 +39,9 @@ function _htmlFormRetirada() {
       <input type="hidden" id="ret-empresa-id">
       <div id="ret-empresa-lista" class="lista-sugestoes"></div>
     </div>
-
     <div class="campo-grupo">
       <label class="campo-label">Motivo *</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div class="form-chips">
         ${['Conserto','Manutenção','Manutenção preventiva','Calibração','Outro'].map(m =>
           `<button class="btn-chip btn-motivo-ret" onclick="_retSelecionarMotivo('${m}',this)">${m}</button>`
         ).join('')}
@@ -54,10 +49,9 @@ function _htmlFormRetirada() {
       <input type="hidden" id="ret-motivo-tipo">
       <input id="ret-motivo-det" type="text" class="campo-input" placeholder="Detalhe (obrigatório para Outro)" style="display:none;margin-top:8px">
     </div>
-
     <div class="campo-grupo">
       <label class="campo-label">Previsão de retorno *</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div class="form-chips">
         ${['7 dias','15 dias','30 dias','Sem previsão'].map(p =>
           `<button class="btn-chip btn-prazo-ret" onclick="_retSelecionarPrazo('${p}',this)">${p}</button>`
         ).join('')}
@@ -67,11 +61,12 @@ function _htmlFormRetirada() {
       <input id="ret-data-custom" type="date" class="campo-input" style="display:none;margin-top:8px"
         min="${new Date().toISOString().slice(0,10)}"
         onchange="document.getElementById('ret-previsao').value=this.value">
-      <div id="ret-previsao-info" style="font-size:calc(13px * var(--ft, 1));opacity:.6;margin-top:4px"></div>
-    </div>
+      <div id="ret-previsao-info" class="form-dica"></div>
+    </div>`)}
 
+    ${formCard('Quem leva', 'usuario', 'azul', `
     <div class="campo-grupo">
-      <label class="campo-label">Quem está retirando * <span style="font-weight:400;opacity:.6">(técnico, empresa ou transportadora)</span></label>
+      <label class="campo-label">Quem está retirando * <span class="form-opc">técnico, empresa ou transportadora</span></label>
       <input type="text" id="ret-retirou-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
         oninput="pessoaDigitou('ret-retirou')" onfocus="pessoaBuscar('ret-retirou')">
       <input type="hidden" id="ret-retirou-pid">
@@ -80,20 +75,19 @@ function _htmlFormRetirada() {
       <input type="tel" id="ret-retirou-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD — opcional">
     </div>
     <div class="campo-grupo">
-      <label class="campo-label">Transportadora (se for ela quem leva)</label>
+      <label class="campo-label">Transportadora <span class="form-opc">se for ela quem leva</span></label>
       <input type="text" id="ret-transp" class="campo-input" placeholder="Opcional — buscar transportadora..." autocomplete="off"
         oninput="document.getElementById('ret-transp-id').value='';buscaCadastroGenerico('transportadora',this.value,'ret-transp-lista',(id,nome)=>{document.getElementById('ret-transp').value=nome;document.getElementById('ret-transp-id').value=id;document.getElementById('ret-transp-lista').innerHTML=''})">
       <input type="hidden" id="ret-transp-id">
       <div id="ret-transp-lista" class="lista-sugestoes"></div>
     </div>
-
     <div class="campo-grupo">
       <label class="campo-label">Data da retirada</label>
       <input type="date" id="ret-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
-        onchange="verificarDataRetroativa(this,'btn-ret')">
-    </div>
+        onchange="verificarDataRetroativa(this,'btn-ret-termo')">
+    </div>`)}
 
-    ${_htmlTermoForm()}
+    ${formCard('Termo', 'termo', 'verde', _htmlTermoForm())}
 
     <button id="btn-ret-termo" class="btn-primario btn-retirar w100" onclick="_retGerarTermo()">
       📝 Gerar termo e enviar
@@ -109,19 +103,11 @@ function _retRenderizarBens() {
   const lista = document.getElementById('ret-lista-bens');
   if (!lista) return;
   if (_ret.bens.length === 0) {
-    lista.innerHTML = `<div style="padding:14px;border-radius:8px;border:1px dashed var(--cor-borda);text-align:center;opacity:.6">Nenhum bem adicionado</div>`;
+    lista.innerHTML = `<div class="form-vazio">Nenhum bem adicionado</div>`;
     return;
   }
   _termoPreencherSetor();
-  lista.innerHTML = _ret.bens.map((b, i) =>
-    `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
-      <div style="flex:1">
-        <div style="font-weight:700">${escHTML(b.patrimonio)}</div>
-        <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}</div>
-      </div>
-      <button onclick="_retRemoverBem(${i})" style="border:none;background:none;cursor:pointer;color:#d9483b;font-size:18px;padding:4px">✕</button>
-    </div>`
-  ).join('');
+  lista.innerHTML = _ret.bens.map((b, i) => _bemMini(b, '', `_retRemoverBem(${i})`)).join('');
 }
 
 function _retRemoverBem(i) { _ret.bens.splice(i, 1); _retRenderizarBens(); }

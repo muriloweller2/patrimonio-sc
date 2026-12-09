@@ -111,6 +111,20 @@ function mostrarTelaLogin() {
 // ── NAVEGAÇÃO ─────────────────────────────────────────────────
 
 // Histórico de telas: o voltar (do celular ou o ← da tela) refaz o caminho.
+// Blocos visuais dos formulários (cartão com título e ícone colorido)
+function formCard(titulo, icone, cor, corpo, sub = '') {
+  return `<section class="form-card">
+    <div class="form-card-tit"><span class="form-card-ic c-${cor}">${ic(icone)}</span><span>${titulo}</span>${sub ? `<span class="form-card-sub">${sub}</span>` : ''}</div>
+    ${corpo}
+  </section>`;
+}
+function cabForm(voltarJs, titulo, sub = '') {
+  return `<div class="pagina-cabecalho form-cabecalho">
+    <button onclick="${voltarJs}" class="btn-quadrado" title="Voltar">${ic('voltar')}</button>
+    <div class="ficha-cab-txt">${sub ? `<span class="texto-suave">${sub}</span>` : ''}<h2>${titulo}</h2></div>
+  </div>`;
+}
+
 let _pilhaTelas = [];
 let _navVoltando = false;
 function _telaAtual() {
@@ -541,40 +555,38 @@ function _htmlFormIncorporacao() {
   const rasc = _incFila?.action === 'RASCUNHO' || !!_incServ;
   const titulo = rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
   const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('pendencias')" : "voltarTela('inicio')";
+  const cam = (q) => `<button class="btn-quadrado form-btn-cam" onclick="abrirCameraIncorporacao('${q}')" title="Escanear">${ic('camera')}</button>`;
   return `
-  <div class="pagina-cabecalho">
-    <button onclick="${voltar}" class="btn-icone">←</button>
-    <h2>${titulo}</h2>
-  </div>
-  ${rasc ? `<p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:-6px 0 12px">Rascunho do levantamento. Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
+  ${cabForm(voltar, titulo, rasc ? 'Rascunho do levantamento' : 'Novo cadastro')}
+  ${rasc ? `<p class="form-intro">Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
 
+  ${formCard('Identificação', 'caixa', 'verde', `
   <div class="campo-grupo">
     <label>Patrimônio *</label>
-    <div style="display:flex;gap:8px">
+    <div class="form-campo-linha">
       <input type="text" id="inc-patrimonio" class="campo-input campo-numero"
         placeholder="000000" maxlength="6" inputmode="numeric"
-        oninput="validarPatrimonioInput(this)" style="flex:1">
-      <button class="btn-icone" onclick="abrirCameraIncorporacao('patrimonio')" title="Escanear" style="font-size:22px">📷</button>
+        oninput="validarPatrimonioInput(this)">
+      ${cam('patrimonio')}
     </div>
     <span id="inc-patrimonio-erro" class="campo-erro oculto"></span>
     <div id="inc-patrimonio-sugestao" style="font-size:calc(13px * var(--ft, 1));margin-top:4px"></div>
   </div>
-
   <div class="campo-grupo">
-    <label>Patrimônio alternativo (placa antiga)</label>
-    <div style="display:flex;gap:8px">
+    <label>Patrimônio alternativo <span class="form-opc">placa antiga</span></label>
+    <div class="form-campo-linha">
       <input type="text" id="inc-patrimonio-alt" class="campo-input campo-numero"
-        placeholder="Opcional" maxlength="6" inputmode="numeric" style="flex:1">
-      <button class="btn-icone" onclick="abrirCameraIncorporacao('alternativo')" title="Escanear" style="font-size:22px">📷</button>
+        placeholder="Opcional" maxlength="6" inputmode="numeric">
+      ${cam('alternativo')}
     </div>
   </div>
-
   <div class="campo-grupo">
     <label>Descrição *</label>
     <input type="text" id="inc-descricao" class="campo-input" placeholder="Ex.: Ar-condicionado split 12.000 BTU">
-  </div>
+  </div>`)}
 
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+  ${formCard('Classificação', 'pastas', 'azul', `
+  <div class="form-grade2">
     <div class="campo-grupo">
       <label>Grupo *</label>
       <input type="text" id="inc-grupo" class="campo-input" placeholder="Buscar..." autocomplete="off" oninput="buscaCadastro('grupo', this.value, 'inc-grupo-lista')">
@@ -587,9 +599,10 @@ function _htmlFormIncorporacao() {
       <input type="hidden" id="inc-subgrupo-id">
       <div id="inc-subgrupo-lista" class="lista-sugestoes"></div>
     </div>
-  </div>
+  </div>`)}
 
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+  ${formCard('Localização', 'local', 'roxo', `
+  <div class="form-grade2">
     <div class="campo-grupo">
       <label>Setor *</label>
       <input type="text" id="inc-setor" class="campo-input" placeholder="Buscar..." autocomplete="off" oninput="buscaCadastro('setor', this.value, 'inc-setor-lista')">
@@ -602,36 +615,38 @@ function _htmlFormIncorporacao() {
       <input type="hidden" id="inc-local-id">
       <div id="inc-local-lista" class="lista-sugestoes"></div>
     </div>
-  </div>
+  </div>`)}
 
+  ${formCard('Estado de conservação *', 'estrela', 'amarelo', `
   <div class="campo-grupo">
-    <label>Estado de conservação *</label>
     <div class="botoes-estado">
       ${['ÓTIMO','BOM','REGULAR','RUIM','PÉSSIMO'].map(e =>
         `<button class="btn-estado chip-${e}" onclick="selecionarEstado('${e}', this)">${e}</button>`
       ).join('')}
     </div>
     <input type="hidden" id="inc-estado">
-  </div>
+  </div>`)}
 
+  ${formCard('Fotos *', 'camera', 'laranja', `
   <div class="campo-grupo">
-    <label>Fotos * (pelo menos 1)</label>
-    <div id="inc-fotos-lista" style="margin-bottom:8px"></div>
+    <div id="inc-fotos-lista"></div>
     <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
-    <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin-top:4px">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
-  </div>
+    <p class="form-dica">Pelo menos 1. Toque numa foto para legenda, marcações, ordem ou apagar.</p>
+  </div>`, 'mín. 1')}
 
+  ${formCard('Documentos', 'documento', 'azul', `
   <div class="campo-grupo">
-    <label>Documentos (nota fiscal, termo...)</label>
-    <div id="inc-docs-lista" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
+    <div id="inc-docs-lista" style="display:flex;flex-direction:column;gap:8px"></div>
     <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar documento</button>
-  </div>
+    <p class="form-dica">Nota fiscal, termo de doação...</p>
+  </div>`, 'opcional')}
 
+  ${formCard('Mais detalhes', 'lapis', 'verde', `
   <div class="campo-grupo">
     <label>Marca</label>
     <input type="text" id="inc-marca" class="campo-input" placeholder="Opcional">
   </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+  <div class="form-grade2">
     <div class="campo-grupo">
       <label>Modelo</label>
       <input type="text" id="inc-modelo" class="campo-input" placeholder="Opcional">
@@ -641,19 +656,17 @@ function _htmlFormIncorporacao() {
       <input type="text" id="inc-serie" class="campo-input" placeholder="Opcional">
     </div>
   </div>
-
   <div class="campo-grupo">
     <label>Data do registro</label>
     <input type="date" id="inc-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
       onchange="verificarDataRetroativa(this, 'btn-salvar-inc')">
   </div>
-
   <div class="campo-grupo">
     <label>Observações</label>
     <textarea id="inc-observacoes" class="campo-input" rows="3" placeholder="Opcional"></textarea>
-  </div>
+  </div>`)}
 
-  ${rasc ? `<button class="btn-secundario w100" style="margin-top:8px" onclick="salvarRascunhoForm()">💾 Salvar rascunho (completar depois)</button>` : ''}
+  ${rasc ? `<button class="btn-secundario w100" style="margin-top:4px" onclick="salvarRascunhoForm()">💾 Salvar rascunho (completar depois)</button>` : ''}
   <button id="btn-salvar-inc" class="btn-primario btn-incorporar w100" style="margin-top:8px" onclick="salvarIncorporacao()">
     ${rasc ? '✓ Finalizar cadastro' : _incFila ? 'Salvar correção' : 'Salvar bem'}
   </button>

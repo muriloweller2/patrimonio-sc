@@ -142,61 +142,65 @@ async function _htmlFormTransferencia(bemInicial) {
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
 
-  let bemHtml = '';
-  if (bemInicial) {
-    const setorAtual = setores.find(s => s.id === bemInicial.setor_id);
-    const localAtual = locais.find(l => l.id === bemInicial.local_id);
-    bemHtml = `<div style="padding:10px 12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:6px">
-      <strong>${escHTML(bemInicial.patrimonio)}</strong> — ${escHTML(bemInicial.descricao || '—')}
-      <div style="font-size:calc(12px * var(--ft, 1));opacity:.6">Atualmente: ${escHTML(setorAtual?.nome || '')} · ${escHTML(localAtual?.nome || '')}</div>
-    </div>`;
-  }
+  const bemHtml = bemInicial ? _bemMini(bemInicial,
+    `Atualmente: ${escHTML(setores.find(s => s.id === bemInicial.setor_id)?.nome || '')} · ${escHTML(locais.find(l => l.id === bemInicial.local_id)?.nome || '')}`) : '';
 
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="${bemInicial ? `abrirBem('${bemInicial.id}')` : "voltarTela('inicio')"}" class="btn-icone">←</button>
-      <h2>Transferir bem</h2>
-    </div>
+    ${cabForm(bemInicial ? `abrirBem('${bemInicial.id}')` : "voltarTela('inicio')", 'Transferir bem', 'Mudar de local')}
 
+    ${formCard('Bem a transferir', 'caixa', 'roxo', `
     <div class="campo-grupo">
-      <label class="campo-label">Bem a transferir *</label>
-      ${bemHtml}
-      <div style="display:flex;gap:8px">
-        <input type="text" id="trf-bem-busca" class="campo-input" placeholder="${bemInicial ? escHTML(bemInicial.patrimonio) : '000000'}"
+      <div class="form-campo-linha">
+        <input type="text" id="trf-bem-busca" class="campo-input campo-numero" placeholder="000000"
           value="${bemInicial ? escHTML(bemInicial.patrimonio) : ''}" maxlength="6" inputmode="numeric"
           oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6);_trfBuscarBem(this.value)">
-        <button class="btn-icone" style="font-size:22px"
-          onclick="abrirCamera({modo:'plaqueta',onLeitura:(n)=>{document.getElementById('trf-bem-busca').value=n;_trfBuscarBem(n)}})">📷</button>
+        <button class="btn-quadrado form-btn-cam" title="Escanear"
+          onclick="abrirCamera({modo:'plaqueta',onLeitura:(n)=>{document.getElementById('trf-bem-busca').value=n;_trfBuscarBem(n)}})">${ic('camera')}</button>
       </div>
-      <div id="trf-bem-info" style="margin-top:6px"></div>
+      <div id="trf-bem-info">${bemHtml}</div>
       <input type="hidden" id="trf-bem-id" value="${bemInicial?.id || ''}">
-    </div>
+    </div>`)}
 
+    ${formCard('Destino', 'local', 'roxo', `
     <div class="campo-grupo">
-      <label class="campo-label">Destino: Local *</label>
+      <label class="campo-label">Local *</label>
       <input type="text" id="trf-local-dest" class="campo-input" placeholder="Buscar local..." autocomplete="off"
         oninput="buscaCadastroGenerico('local',this.value,'trf-local-lista',(id,nome,item)=>{document.getElementById('trf-local-id').value=id;document.getElementById('trf-local-dest').value=nome;document.getElementById('trf-setor-id').value=item?.setor_id||'';document.getElementById('trf-local-lista').innerHTML=''})">
       <input type="hidden" id="trf-local-id">
       <input type="hidden" id="trf-setor-id">
       <div id="trf-local-lista" class="lista-sugestoes"></div>
-    </div>
+      <p class="form-dica">O setor vem junto com o local.</p>
+    </div>`)}
 
+    ${formCard('Detalhes', 'lapis', 'azul', `
     <div class="campo-grupo">
-      <label class="campo-label">Motivo (opcional)</label>
+      <label class="campo-label">Motivo <span class="form-opc">opcional</span></label>
       <input type="text" id="trf-motivo" class="campo-input" placeholder="Ex.: Reorganização de setor">
     </div>
-
     <div class="campo-grupo">
       <label class="campo-label">Data</label>
       <input type="date" id="trf-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
         onchange="verificarDataRetroativa(this,'btn-trf')">
-    </div>
+    </div>`)}
 
     <button id="btn-trf" class="btn-primario btn-transferir w100" onclick="_salvarTransferencia()">
       Registrar transferência
     </button>
     <div style="height:20px"></div>
   `;
+}
+
+// Cartãozinho de um bem escolhido (formulários)
+function _bemMini(b, linha2, removerJs) {
+  return `<div class="bem-mini">
+    <span class="bem-mini-ic c-roxo">${ic('caixa')}</span>
+    <div class="bem-mini-txt">
+      <div class="bem-mini-num">${escHTML(b.patrimonio || '—')}</div>
+      <div class="bem-mini-desc">${escHTML(b.descricao || '—')}</div>
+      ${linha2 ? `<div class="bem-mini-desc">${linha2}</div>` : ''}
+    </div>
+    ${removerJs ? `<button class="bem-mini-x" onclick="${removerJs}" title="Remover">${ic('fechar')}</button>` : ''}
+  </div>`;
 }
 
 async function _trfBuscarBem(num) {
@@ -206,17 +210,15 @@ async function _trfBuscarBem(num) {
   if (!num || num.length < 3) { info.innerHTML = ''; return; }
   const bens = (await cacheLer('bens')) || [];
   const bem = bens.find(b => mesmoPat(b, num));
-  if (!bem) { info.innerHTML = `<p style="color:#d9483b;font-size:calc(13px * var(--ft, 1))">Patrimônio ${num} não encontrado</p>`; return; }
-  if (bem.status === 'BAIXADO') { info.innerHTML = `<p style="color:#d9483b;font-size:calc(13px * var(--ft, 1))">Bem baixado não pode ser transferido</p>`; return; }
-  if (bem.status === 'FORA DO HOSPITAL') { info.innerHTML = `<p style="color:#d9822b;font-size:calc(13px * var(--ft, 1))">Bem está fora do hospital</p>`; return; }
+  const aviso = (t, cls) => `<p class="form-aviso ${cls}">${ic('alerta')} ${t}</p>`;
+  if (!bem) { info.innerHTML = aviso(`Patrimônio ${num} não encontrado`, 'c-vermelho'); return; }
+  if (bem.status === 'BAIXADO') { info.innerHTML = aviso('Bem baixado não pode ser transferido', 'c-vermelho'); return; }
+  if (bem.status === 'FORA DO HOSPITAL') { info.innerHTML = aviso('Bem está fora do hospital', 'c-laranja'); return; }
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const s = setores.find(x => x.id === bem.setor_id);
   const l = locais.find(x => x.id === bem.local_id);
-  info.innerHTML = `<div style="padding:10px;border-radius:8px;background:var(--cor-fundo-alt)">
-    <strong>${escHTML(bem.patrimonio)}</strong> — ${escHTML(bem.descricao || '—')}
-    <div style="font-size:calc(12px * var(--ft, 1));opacity:.6">Atualmente: ${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
-  </div>`;
+  info.innerHTML = _bemMini(bem, `Atualmente: ${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}`);
   document.getElementById('trf-bem-id').value = bem.id;
 }
 
@@ -247,12 +249,6 @@ function verificarDataRetroativa(input, btnId) {
   const hoje = new Date().toISOString().slice(0, 10);
   const btn = document.getElementById(btnId);
   if (btn) {
-    if (input.value && input.value !== hoje) {
-      btn.style.background = '#b7860b';
-      btn.style.borderColor = '#b7860b';
-    } else {
-      btn.style.background = '';
-      btn.style.borderColor = '';
-    }
+    btn.classList.toggle('btn-retroativo', !!input.value && input.value !== hoje);
   }
 }
