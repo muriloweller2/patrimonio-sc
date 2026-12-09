@@ -73,7 +73,7 @@ function itemPendenciaHTML(item) {
     <div class="item-pendencia-info" ${editavel ? `onclick="abrirItemFila('${item.id}')" style="cursor:pointer"` : ''}>
       <div class="item-pendencia-tipo">${icone} ${nomeAcao}</div>
       <div class="item-pendencia-desc">${escHTML(desc)}</div>
-      <div class="item-pendencia-hora">${hora}</div>
+      <div class="item-pendencia-hora">${hora}${item.estado === 'arquivos' ? ' · ⏳ registro enviado, fotos ainda subindo' : ''}</div>
       ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:12px;text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
     </div>
     ${editavel ? `<span style="opacity:.4;font-size:14px">✏️</span>` : ''}
@@ -146,8 +146,17 @@ async function _processarEnvio(ids) {
         const resultado = resultados.find(r => r.id === item.id) || resultados[n];
         if (!resultado) continue;
         if (resultado.ok) {
-          if (!resultado.repetido) await _enviarArquivosFila(item, resultado);
-          await filaRemover(item.id);
+          // Registro gravado. Agora as fotos/documentos, um por um; só sai da fila quando todos subirem.
+          // (Mesmo se o servidor disser "repetido", sobe o que faltou: o servidor ignora arquivo já recebido.)
+          await filaAtualizar(item.id, { estado: 'arquivos', erro: '', registro_id: resultado.registro_id || '', pasta_drive: resultado.pasta_drive || '' });
+          const falta = await _enviarArquivosFila(item, resultado);
+          if (falta) {
+            await filaAtualizar(item.id, { estado: 'erro', erro: `Registro enviado, mas ${falta} arquivo(s) não subiram. Toque em Tentar de novo` });
+            erros++;
+          } else {
+            await filaRemover(item.id);
+          }
+          await _atualizarBadgePendencias();
         } else {
           await filaAtualizar(item.id, { estado: 'erro', erro: resultado.erro });
           erros++;
@@ -199,13 +208,26 @@ async function _verificarPatrimonioRepetido(itens) {
   return bloq;
 }
 
+// Sobe fotos e documentos do item, um por vez. Cada um que sobe sai do item guardado no celular,
+// e leva um código único (upload_id) para o servidor não gravar o mesmo arquivo duas vezes.
+// Devolve quantos arquivos ficaram faltando.
 async function _enviarArquivosFila(item, resultado) {
+  const fotos = (item.fotos || []).map((f, i) => ({ ...f, _up: f._up || `${item.id}-f${i}` }));
+  const docs = (item.docs || []).map((d, i) => ({ ...d, _up: d._up || `${item.id}-d${i}` }));
+  if (!fotos.length && !docs.length) return 0;
   const pastaId = resultado.pasta_drive;
-  if (!pastaId) return;
+  if (!pastaId) return fotos.length + docs.length;
+  await filaAtualizar(item.id, { fotos, docs });
+  const restoF = [...fotos], restoD = [...docs];
+  const total = fotos.length + docs.length;
+  let feitos = 0;
+  const progresso = () => mostrarToast(`Enviando arquivos ${++feitos} de ${total}…`, 'info');
 
-  for (const foto of (item.fotos || [])) {
+  for (const foto of fotos) {
     try {
+      progresso();
       await uploadArquivo({
+        upload_id: foto._up,
         pasta_id: pastaId, nome_arquivo: foto.nome,
         tipo_mime: 'image/jpeg', base64: foto.base64,
         base64_editada: foto.base64_editada || '',
@@ -213,14 +235,18 @@ async function _enviarArquivosFila(item, resultado) {
         bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });
+      restoF.splice(restoF.indexOf(foto), 1);
+      await filaAtualizar(item.id, { fotos: restoF });
     } catch (e) {
       console.warn('Erro ao enviar foto:', e);
     }
   }
 
-  for (const doc of (item.docs || [])) {
+  for (const doc of docs) {
     try {
+      progresso();
       await uploadArquivo({
+        upload_id: doc._up,
         pasta_id: pastaId, nome_arquivo: doc.nome,
         tipo_mime: 'application/pdf', base64: doc.base64,
         bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'documento',
@@ -228,10 +254,13 @@ async function _enviarArquivosFila(item, resultado) {
         projeto_base64: doc.projeto_json ? await textoParaBase64(doc.projeto_json) : '',
         substitui: doc.substitui || '',
       });
+      restoD.splice(restoD.indexOf(doc), 1);
+      await filaAtualizar(item.id, { docs: restoD });
     } catch (e) {
       console.warn('Erro ao enviar doc:', e);
     }
   }
+  return restoF.length + restoD.length;
 }
 
 async function cancelarItemFila(id) {

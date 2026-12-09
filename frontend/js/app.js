@@ -226,8 +226,8 @@ async function _htmlFichaBem(bem) {
   </div>
 
   <div class="fotos-slider" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:4px">
-    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 400))}" style="height:120px;border-radius:8px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
-    ${fotos.length === 0 ? '<div style="height:120px;width:100%;border-radius:8px;background:var(--cor-fundo-alt);display:flex;align-items:center;justify-content:center;font-size:32px">📦</div>' : ''}
+    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 1000))}" style="height:260px;max-width:88vw;object-fit:cover;border-radius:10px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
+    ${fotos.length === 0 ? '<div style="height:180px;width:100%;border-radius:10px;background:var(--cor-fundo-alt);display:flex;align-items:center;justify-content:center;font-size:40px">📦</div>' : ''}
   </div>
 
   <div class="card-resumo" style="align-items:flex-start;padding:16px;gap:8px;margin-bottom:16px">

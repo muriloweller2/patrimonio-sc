@@ -228,7 +228,7 @@ function chipStatus(status) {
 function _fotoParaBem(bemId) {
   const f = _fotosCached.filter(f => f.bem_id === bemId && (f.link_editada || f.link_original))
     .sort((a, b) => (+a.ordem || 0) - (+b.ordem || 0))[0];
-  return f ? linkImagemDrive(f.link_editada || f.link_original, 300) : null;
+  return f ? linkImagemDrive(f.link_editada || f.link_original, 400) : null;
 }
 
 function _nomeLocal(localId, setorId) {

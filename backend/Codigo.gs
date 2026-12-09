@@ -347,7 +347,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09b',
+    versao_backend: '2026-12-09c',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1599,6 +1599,16 @@ function uploadArquivo(dados, email) {
     return { ok: false, erro: 'Pasta não encontrada no Drive' };
   }
 
+  // Arquivo já recebido antes (reenvio depois de queda de internet): não grava de novo
+  if (dados.upload_id) {
+    const abaUp = tipo_doc === 'foto' ? 'Fotos' : tipo_doc === 'documento' ? 'Documentos' : '';
+    if (abaUp) {
+      garantirColunas(abaUp, ['upload_id']);
+      const ja = _lerObjs(abaUp).find(x => x.upload_id === dados.upload_id);
+      if (ja) return { ok: true, repetido: true, link: ja.link_original || ja.link || '' };
+    }
+  }
+
   // Dentro da pasta do bem: fotos/ e documentos/
   if (tipo_doc === 'foto') pasta = obterOuCriarPasta('fotos', pasta);
   else if (tipo_doc === 'documento') pasta = obterOuCriarPasta('documentos', pasta);
@@ -1633,7 +1643,7 @@ function uploadArquivo(dados, email) {
       salvarItem('Fotos', {
         bem_id, link_original: link, link_editada: linkEditada,
         legenda: dados.legenda || '', ordem: dados.ordem || 0,
-        marcacoes: dados.marcacoes || '',
+        marcacoes: dados.marcacoes || '', upload_id: dados.upload_id || '',
       }, email);
       _atualizarVisaoSeguro([bem_id]);
     }
@@ -1652,7 +1662,7 @@ function uploadArquivo(dados, email) {
     }
     const novo = salvarItem('Documentos', {
       bem_id, tipo: dados.subtipo || 'outro', link, paginas: dados.paginas || 1,
-      link_projeto: linkProjeto, projeto_id: projetoId,
+      link_projeto: linkProjeto, projeto_id: projetoId, upload_id: dados.upload_id || '',
     }, email);
     // nova versão de um documento: a antiga fica guardada, marcada como substituída
     if (dados.substitui && novo.id) atualizarLinhaPorId('Documentos', dados.substitui, { substituido_por: novo.id });
