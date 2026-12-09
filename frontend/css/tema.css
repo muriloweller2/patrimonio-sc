@@ -432,6 +432,8 @@ body:not(.tema-escuro) .alerta-banner-erro  { color: #B91C1C; }
 .ficha-foto figcaption { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: calc(11px * var(--ft, 1)); }
 .ficha-sem-foto { width: 100%; height: 180px; border-radius: 16px; border: 1.5px dashed var(--cor-borda); background: var(--cor-fundo-alt); color: var(--cor-texto-suave); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: inherit; cursor: pointer; }
 .ficha-sem-foto .ic { width: 32px; height: 32px; }
+.inc-fotos-serv .ficha-fotos { margin: 0 0 6px; padding: 0 0 4px; }
+.inc-fotos-serv .ficha-foto img { height: 170px; }
 .ficha-fotos-conta { font-size: calc(12px * var(--ft, 1)); margin: 0 0 4px; }
 .ficha-titulo { font-size: calc(20px * var(--ft, 1)); font-weight: 700; margin: 12px 0 2px; line-height: 1.25; color: var(--cor-texto); }
 .ficha-alt { font-size: calc(13px * var(--ft, 1)); margin: 0; }

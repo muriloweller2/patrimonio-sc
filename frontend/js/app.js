@@ -493,6 +493,19 @@ function iniciarIncorporacao(dadosIniciais, filaItem, bemServidor) {
   docsInit('inc-docs-lista');
   if (filaItem) { fotosCarregar(filaItem.fotos); docsCarregar(filaItem.docs); }
   if (dadosIniciais) _preencherFormInc(dadosIniciais);
+  if (bemServidor) _fotosServidorForm(bemServidor.id);
+}
+
+// Fotos que o rascunho já enviou (estão no Drive): aparecem no formulário e continuam no bem
+async function _fotosServidorForm(bemId) {
+  const c = document.getElementById('inc-fotos-serv');
+  if (!c) return;
+  const fotos = ((await cacheLer('fotos')) || []).filter(f => f.bem_id === bemId)
+    .sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+  if (!fotos.length) { c.innerHTML = ''; return; }
+  c.innerHTML = `<div class="ficha-fotos">${fotos.map(f => { const l = f.link_editada || f.link_original;
+    return `<figure class="ficha-foto"><img src="${escHTML(linkImagemDrive(l, 800))}" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption>${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}</div>
+    <p class="form-dica">${fotos.length === 1 ? 'Foto do rascunho já salva' : fotos.length + ' fotos do rascunho já salvas'}: continuam no bem. Pode adicionar mais se quiser.</p>`;
 }
 
 // Rascunho que já foi enviado: completa a partir da ficha do bem
@@ -629,6 +642,7 @@ function _htmlFormIncorporacao() {
 
   ${formCard('Fotos *', 'camera', 'laranja', `
   <div class="campo-grupo">
+    <div id="inc-fotos-serv" class="inc-fotos-serv"></div>
     <div id="inc-fotos-lista"></div>
     <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
     <p class="form-dica">Pelo menos 1. Toque numa foto para legenda, marcações, ordem ou apagar.</p>
