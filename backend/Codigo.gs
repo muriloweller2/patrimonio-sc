@@ -348,7 +348,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09h',
+    versao_backend: '2026-12-09i',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1402,7 +1402,7 @@ function _htmlTermo(ret, paraPdf) {
 
 function _cssTermo(paraPdf) {
   return `
-    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff;border:2px solid #222;padding:${paraPdf ? '18px 22px' : '14px 16px'}}
+    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff;border:1px solid #444;padding:${paraPdf ? '18px 22px' : '14px 16px'}}
     .termo-doc table.t-fotos{width:100%;border-collapse:collapse;margin:8px 0 4px}
     .termo-doc .t-fotos td{text-align:center;vertical-align:top;padding:4px}
     .termo-doc .t-fotos img{max-width:100%;max-height:${paraPdf ? '300px' : '320px'};border:1px solid #999}
