@@ -606,7 +606,10 @@ body {
 .btn-link { background: none; border: none; color: var(--cor-primario); text-decoration: underline; cursor: pointer; padding: 4px 0; align-self: flex-start; font: inherit; font-size: 13px; }
 
 /* Tamanho da letra (Ajustes) */
-#conteudo-principal, .modal { zoom: var(--escala-fonte, 1); }
+/* Tamanho da letra (Ajustes): vale para a tela toda, inclusive campos e textos de exemplo */
+body { zoom: var(--escala-fonte, 1); }
+.campo-input, .campo-input::placeholder { font-size: 16px; }
+.campo-numero, .campo-numero::placeholder { font-size: 20px; }
 
 /* ── TERMO DE RETIRADA ───────────────────────────────── */
 .tr-chip { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--cor-fundo-alt); }
