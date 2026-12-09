@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09p',
+    versao_backend: '2026-12-09q',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1317,9 +1317,14 @@ function verTermo(dados) {
   const tipo = PAPEIS_TERMO[a.papel].tipo;
   const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
   const cancelado = _termoCancelado(info);
+  const resumo = dados.so_resumo ? {
+    bens: _bensDoTermo(info).map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao })),
+    motivo: ret.motivo || '',
+    destino: info.tipo === 'RETIRADA' ? ((lerLinhaPorId('Empresas', ret.destino_empresa_id) || {}).nome || '') : (ret.destino || ''),
+  } : null;
   return {
-    cancelado,
-    ok: true, html: _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
+    cancelado, resumo,
+    ok: true, html: dados.so_resumo ? '' : _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
     termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio',
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
@@ -1436,13 +1441,52 @@ function _esc(t) {
   return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
+// ── Cache de imagens dos termos (deixa a abertura do link bem mais rápida) ──
+// CacheService guarda até 100 KB por chave: imagens maiores vão em pedaços.
+function _cacheGet(chave) {
+  const c = CacheService.getScriptCache();
+  const n = c.get(chave + ':n');
+  if (!n) return null;
+  const ks = []; for (let i = 0; i < +n; i++) ks.push(chave + ':' + i);
+  const parts = c.getAll(ks);
+  if (ks.some(k => parts[k] == null)) return null;
+  return ks.map(k => parts[k]).join('');
+}
+function _cachePut(chave, valor, seg) {
+  try {
+    const c = CacheService.getScriptCache(), T = 90000, obj = {};
+    const n = Math.ceil(valor.length / T);
+    if (n > 40) return; // grande demais: não guarda
+    for (let i = 0; i < n; i++) obj[chave + ':' + i] = valor.slice(i * T, (i + 1) * T);
+    obj[chave + ':n'] = String(n);
+    c.putAll(obj, seg || 21600);
+  } catch (e) {}
+}
+// Arquivo do Drive → data URL (arquivo não muda: guarda por 6 h)
+function _dataUrlArquivo(fileId) {
+  const k = 'img_' + fileId;
+  const ja = _cacheGet(k);
+  if (ja) return ja;
+  const bl = DriveApp.getFileById(fileId).getBlob();
+  const url = 'data:' + bl.getContentType() + ';base64,' + Utilities.base64Encode(bl.getBytes());
+  _cachePut(k, url);
+  return url;
+}
+
 function _imagemCabecalho() {
   try {
-    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
-    const it = obterOuCriarPasta('Retiradas', raiz).searchFiles("title contains 'cabecalho' and trashed = false");
-    if (!it.hasNext()) return '';
-    const blob = it.next().getBlob();
-    return 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+    // id do arquivo guardado (procurar no Drive toda vez é lento)
+    const props = PropertiesService.getScriptProperties();
+    let id = props.getProperty('cabecalho_id');
+    if (id) { try { if (DriveApp.getFileById(id).isTrashed()) id = ''; } catch (e) { id = ''; } }
+    if (!id) {
+      const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+      const it = obterOuCriarPasta('Retiradas', raiz).searchFiles("title contains 'cabecalho' and trashed = false");
+      if (!it.hasNext()) return '';
+      id = it.next().getId();
+      props.setProperty('cabecalho_id', id);
+    }
+    return _dataUrlArquivo(id);
   } catch (e) { return ''; }
 }
 
@@ -1541,8 +1585,7 @@ function _blocosAssinatura(lista) {
       let img = '';
       if (a.assinatura_arquivo) {
         try {
-          const bl = DriveApp.getFileById(a.assinatura_arquivo).getBlob();
-          img = `<img src="data:image/png;base64,${Utilities.base64Encode(bl.getBytes())}" style="height:70px;max-width:100%">`;
+          img = `<img src="${_dataUrlArquivo(a.assinatura_arquivo)}" style="height:70px;max-width:100%">`;
         } catch (e) {}
       }
       topo = img || `<div class="t-pend">${_usado(a.usado) ? 'Assinado' : 'Aguardando assinatura'}</div>`;
@@ -1581,8 +1624,7 @@ function _assinaturasBaixa(lista) {
       topo = '';
       if (a.assinatura_arquivo) {
         try {
-          const bl = DriveApp.getFileById(a.assinatura_arquivo).getBlob();
-          topo = `<img src="data:image/png;base64,${Utilities.base64Encode(bl.getBytes())}" style="height:70px;max-width:100%">`;
+          topo = `<img src="${_dataUrlArquivo(a.assinatura_arquivo)}" style="height:70px;max-width:100%">`;
         } catch (e) {}
       }
       if (!topo) topo = `<div class="t-pend">${_usado(a.usado) ? 'Assinado' : 'Aguardando assinatura'}</div>`;
@@ -1629,7 +1671,7 @@ function _htmlTermoBaixa(des, paraPdf) {
       ${setores[b.setor_id] ? `<div>SETOR: ${_esc(setores[b.setor_id])}</div>` : ''}</td>
     <td class="c">${_esc(b.estado_conservacao || '')}</td>
     <td>${_esc(String(motivoTxt).toUpperCase())}</td></tr>`).join('');
-  const fotos = _fotosTermoBaixa(des);
+  const fotos = _fotosTermoBaixa(des, paraPdf);
   let blocoFotos = '';
   if (fotos.length) {
     const porLinha = fotos.length === 1 ? 1 : 2;
@@ -1658,20 +1700,17 @@ function _htmlTermoBaixa(des, paraPdf) {
 }
 
 // Fotos do termo de baixa (ids no Drive, coluna "fotos" em JSON) → data URLs para o HTML/PDF
-function _fotosTermoBaixa(des) {
+function _fotosTermoBaixa(des, paraPdf) {
   let ids = [];
   try { ids = JSON.parse(des.fotos || '[]'); } catch (e) {}
+  // Na tela (link do WhatsApp): miniatura do Drive, o celular baixa direto e em paralelo (rápido).
+  // No PDF: a imagem vai embutida.
+  if (!paraPdf) return ids.map(id => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w900`);
   const out = [];
-  ids.forEach(id => {
-    try {
-      const bl = DriveApp.getFileById(id).getBlob();
-      out.push('data:' + bl.getContentType() + ';base64,' + Utilities.base64Encode(bl.getBytes()));
-    } catch (e) {}
-  });
+  ids.forEach(id => { try { out.push(_dataUrlArquivo(id)); } catch (e) {} });
   return out;
 }
 
-// Grava uma foto do termo na pasta da desincorporação (não repete pelo upload_id)
 function _salvarFotoBaixa(desId, b64, nome, uploadId) {
   garantirColunas('Desincorporacoes', ['fotos']);
   const des = lerLinhaPorId('Desincorporacoes', desId);

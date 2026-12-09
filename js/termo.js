@@ -299,16 +299,14 @@ function _htmlParticipante(p, cancelado) {
 
 function _trMensagem(p) {
   const t = _termo.atual;
-  const bens = t.bens.map(b => `${b.descricao || 'Bem'} (patrimônio ${b.patrimonio})`).join(', ');
   const primeiro = String(p.nome || '').split(' ')[0];
-  if (t.tipo === 'BAIXA') {
-    return `Olá, ${primeiro}! Segue o termo de desincorporação ${t.codigo}:\n` +
-      `${bens}\nMotivo: ${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}\n\n` +
-      `Por favor, confira e responda se está ciente e de acordo com a baixa:\n${p.link}`;
-  }
-  return `Olá, ${primeiro}! Segue o termo de retirada ${t.codigo}:\n` +
-    `${bens}\nMotivo: ${t.motivo}\nDestino: ${t.destino}\n\n` +
-    `Por favor, confira e responda se está de acordo com o envio:\n${p.link}`;
+  const baixa = t.tipo === 'BAIXA';
+  const bens = t.bens.map(b => `• ${b.patrimonio} – ${b.descricao || 'Bem'}`).join('\n');
+  // Link logo no começo, em linha própria: o WhatsApp mostra azul e fácil de tocar
+  return `Olá, ${primeiro}! 👋\n` +
+    `*${baixa ? 'Termo de desincorporação' : 'Termo de retirada'} ${t.codigo}* aguardando sua resposta.\n\n` +
+    `👉 *Toque no link para responder se está de acordo:*\n${p.link}\n\n` +
+    `${bens}\nMotivo: ${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}`;
 }
 
 async function _trWhatsApp(id) {

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
+<link rel="preconnect" href="https://drive.google.com">
 <title>Termo de retirada de patrimônio</title>
 <style>
   * { box-sizing: border-box; }
@@ -11,7 +14,7 @@
   header { background: #0F6E56; color: #fff; padding: 14px 16px; font-weight: 600; }
   header small { display: block; font-weight: 400; opacity: .85; margin-top: 2px; }
   main { max-width: 820px; margin: 0 auto; padding: 14px; }
-  .papel { background: #fff; border-radius: 10px; padding: 18px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.08); overflow-x: auto; }
+  .papel { background: #fff; border-radius: 10px; padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.08); overflow-x: auto; }
   .caixa { background: #fff; border-radius: 12px; padding: 16px; margin: 14px 0; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
   .caixa h2 { font-size: 17px; margin: 0 0 6px; }
   .caixa p { margin: 6px 0 12px; color: #4b5563; font-size: 15px; }
@@ -21,6 +24,10 @@
   textarea { width: 100%; min-height: 80px; border-radius: 10px; border: 1px solid #d1d5db; padding: 10px; font: inherit; font-size: 15px; }
   .ok { color: #0a6b3d; font-weight: 600; } .erro { color: #b42318; font-weight: 600; }
   .centro { text-align: center; padding: 40px 10px; color: #6b7280; }
+  .resumo { background: #f3f6f5; border-radius: 10px; padding: 10px 12px; margin: 4px 0 10px; font-size: 14px; color: #374151; }
+  .resumo div { margin: 2px 0; }
+  .girando { display: inline-block; width: 18px; height: 18px; border: 3px solid #cfe3dc; border-top-color: #0F6E56; border-radius: 50%; animation: g .8s linear infinite; vertical-align: middle; margin-right: 8px; }
+  @keyframes g { to { transform: rotate(360deg); } }
   a.pdf { display: block; text-align: center; background: #0F6E56; color: #fff; padding: 14px; border-radius: 12px; text-decoration: none; font-weight: 600; }
 </style>
 </head>
@@ -44,29 +51,44 @@ async function api(action, data) {
   return j;
 }
 
-async function carregar() {
-  try {
-    const d = await api('verTermo', { t });
-    if (d.titulo) { document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo; }
-    $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
-    $('doc').innerHTML = d.html;
-    let html = '';
-    // Primeiro: se esta pessoa ainda precisa responder, mostra os botões (mesmo que já exista um PDF parcial)
-    if (d.cancelado) html = `<div class="caixa"><p class="erro">🚫 Este termo foi cancelado: a desincorporação foi estornada. Não é preciso responder.</p></div>`;
-    else if (d.pode_responder) html = `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
-      <p>Confira o termo abaixo e responda se está de acordo com ${d.termo_tipo === 'BAIXA' ? 'a desincorporação (baixa)' : 'o envio'}.</p>
+function _htmlAcao(d) {
+  const r = d.resumo;
+  const resumo = r ? `<div class="resumo">${r.bens.map(b => `<div><b>${esc(b.patrimonio)}</b> · ${esc(b.descricao || '')}</div>`).join('')}
+    ${r.motivo ? `<div>Motivo: ${esc(r.motivo)}</div>` : ''}${r.destino ? `<div>Destino: ${esc(r.destino)}</div>` : ''}</div>` : '';
+  if (d.cancelado) return `<div class="caixa"><p class="erro">🚫 Este termo foi cancelado: a desincorporação foi estornada. Não é preciso responder.</p></div>`;
+  if (d.pode_responder) return `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
+      <p>Você está de acordo com ${d.termo_tipo === 'BAIXA' ? 'a desincorporação (baixa)' : 'o envio'}${r ? ' abaixo' : ''}? O termo completo está mais abaixo.</p>
+      ${resumo}
       <button class="sim" onclick="responder('APROVADO')">✅ Estou de acordo</button>
       <button class="nao" onclick="naoConcordo(this)">Não concordo</button><div id="motivo"></div></div>`;
-    else if (d.resposta === 'APROVADO') html = `<div class="caixa"><p class="ok">✅ Você deu o de acordo em ${esc(d.respondido_em)}. Obrigado!</p>${d.completo && d.link_termo ? `<a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a>` : ''}</div>`;
-    else if (d.resposta === 'RECUSADO') html = `<div class="caixa"><p class="erro">Você respondeu que não concorda: ${esc(d.observacao)}</p></div>`;
-    else if (d.expirado) html = `<div class="caixa"><p class="erro">⏰ Este link venceu. Peça um novo link ao setor de patrimônio.</p></div>`;
-    else if (d.completo && d.link_termo) html = `<div class="caixa"><h2>Termo completo ✅</h2><p>Todos deram o de acordo e assinaram.</p><a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a></div>`;
-    else if (d.tipo === 'assinatura') html = `<div class="caixa"><p>Visualização do termo. A assinatura é feita no celular do setor de patrimônio.</p></div>`;
-    $('acao').innerHTML = html;
-    $('acao2').innerHTML = d.pode_responder ? html.replace('id="motivo"', 'id="motivo2"') : '';
+  if (d.resposta === 'APROVADO') return `<div class="caixa"><p class="ok">✅ Você deu o de acordo em ${esc(d.respondido_em)}. Obrigado!</p>${d.completo && d.link_termo ? `<a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a>` : ''}</div>`;
+  if (d.resposta === 'RECUSADO') return `<div class="caixa"><p class="erro">Você respondeu que não concorda: ${esc(d.observacao)}</p></div>`;
+  if (d.expirado) return `<div class="caixa"><p class="erro">⏰ Este link venceu. Peça um novo link ao setor de patrimônio.</p></div>`;
+  if (d.completo && d.link_termo) return `<div class="caixa"><h2>Termo completo ✅</h2><p>Todos deram o de acordo e assinaram.</p><a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a></div>`;
+  if (d.tipo === 'assinatura') return `<div class="caixa"><p>Visualização do termo. A assinatura é feita no celular do setor de patrimônio.</p></div>`;
+  return '';
+}
+
+// 1º pedido: só o essencial (rápido) → os botões aparecem logo.
+// 2º pedido: o documento completo, que aparece embaixo quando chegar.
+async function carregar() {
+  try {
+    const d = await api('verTermo', { t, so_resumo: true });
+    if (d.titulo) { document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo; }
+    $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
+    $('acao').innerHTML = _htmlAcao(d);
+    $('doc').innerHTML = '<div class="centro"><span class="girando"></span>Carregando o documento...</div>';
   } catch (e) {
     $('sub').textContent = '';
     $('doc').innerHTML = `<div class="centro">${esc(e.message)}</div>`;
+    return;
+  }
+  try {
+    const full = await api('verTermo', { t });
+    $('doc').innerHTML = full.html;
+    $('acao2').innerHTML = full.pode_responder ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
+  } catch (e) {
+    $('doc').innerHTML = `<div class="centro">Não foi possível mostrar o documento (${esc(e.message)}). Você pode responder mesmo assim.</div>`;
   }
 }
 
