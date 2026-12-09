@@ -347,7 +347,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09c',
+    versao_backend: '2026-12-09d',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1199,7 +1199,7 @@ function verTermo(dados) {
   const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
   return {
     ok: true, html: _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
-    termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de desincorporação de patrimônio' : 'Termo de retirada de patrimônio',
+    termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio',
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
     pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado, expirado: !!expirado,
@@ -1377,7 +1377,13 @@ function _htmlTermo(ret, paraPdf) {
 
 function _cssTermo(paraPdf) {
   return `
-    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff}
+    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff;border:2px solid #222;padding:${paraPdf ? '18px 22px' : '14px 16px'}}
+    .termo-doc table.t-fotos{width:100%;border-collapse:collapse;margin:8px 0 4px}
+    .termo-doc .t-fotos td{text-align:center;vertical-align:top;padding:4px}
+    .termo-doc .t-fotos img{max-width:100%;max-height:${paraPdf ? '300px' : '320px'};border:1px solid #999}
+    .termo-doc .t-fotos div{font-size:80%;color:#555}
+    .termo-doc .t-local{text-align:right;margin:18px 0 6px}
+    .termo-doc .t-bens td.c{text-align:center}.termo-doc .t-bens th.c{text-align:center}
     .termo-doc .t-cab{text-align:center;margin-bottom:10px}.termo-doc .t-cab img{max-width:100%;max-height:120px}
     .termo-doc h1{text-align:center;font-size:${paraPdf ? '14pt' : '18px'};margin:6px 0 2px}
     .termo-doc .t-cod{text-align:center;color:#777;margin-bottom:14px}
@@ -1443,8 +1449,8 @@ function _blocosAssinatura(lista) {
 function textosPadraoBaixa(motivo, qtd) {
   const varios = qtd > 1;
   return {
-    abertura: `Para fins de ciência e controle patrimonial, informamos que ${varios ? 'os bens abaixo identificados estão sendo desincorporados' : 'o bem abaixo identificado está sendo desincorporado'} do patrimônio desta instituição, pelo motivo: ${String(motivo || '').toLowerCase()}.`,
-    encerramento: `O presente termo tem como objetivo registrar a baixa ${varios ? 'dos bens' : 'do bem'} e dar ciência à administração da instituição, para que a desincorporação seja registrada nos controles patrimoniais e contábeis.`,
+    abertura: `Solicitamos a Baixa Patrimonial ${varios ? 'dos bens abaixo discriminados' : 'do bem abaixo discriminado'}:`,
+    encerramento: 'Assumo inteira responsabilidade pelas informações dadas acima.',
   };
 }
 
@@ -1459,26 +1465,78 @@ function _htmlTermoBaixa(des, paraPdf) {
   const encerramento = td.encerramento || padrao.encerramento;
   const cab = _imagemCabecalho();
   const { linhasAss, blocoAprov } = _blocosAssinatura(_assinaturasDoTermo(des.id));
+  const motivoTxt = [des.motivo, des.observacoes].filter(Boolean).join(' · ');
   const linhasBens = bens.map(b => `<tr>
-    <td>${_esc(b.descricao)}</td><td>${_esc([b.marca, b.modelo].filter(Boolean).join(' / '))}</td>
-    <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td>${_esc(b.estado_conservacao || '')}</td><td><b>${_esc(_pat(b.patrimonio))}</b></td></tr>`).join('');
+    <td class="c"><b>${_esc(_pat(b.patrimonio))}</b></td>
+    <td>${_esc(String(b.descricao || '').toUpperCase())}
+      <div>MARCA: ${_esc(b.marca || '- - -')} &nbsp; MODELO: ${_esc(b.modelo || '- - -')}</div>
+      <div>S/N: ${_esc(b.numero_serie || '- - -')}</div>
+      ${setores[b.setor_id] ? `<div>SETOR: ${_esc(setores[b.setor_id])}</div>` : ''}</td>
+    <td class="c">${_esc(b.estado_conservacao || '')}</td>
+    <td>${_esc(String(motivoTxt).toUpperCase())}</td></tr>`).join('');
+  const fotos = _fotosTermoBaixa(des);
+  let blocoFotos = '';
+  if (fotos.length) {
+    const porLinha = fotos.length === 1 ? 1 : 2;
+    let linhas = '';
+    for (let i = 0; i < fotos.length; i += porLinha) {
+      linhas += '<tr>' + fotos.slice(i, i + porLinha).map(f => `<td style="width:${100 / porLinha}%"><img src="${f}"></td>`).join('') + '</tr>';
+    }
+    blocoFotos = `<table class="t-fotos">${linhas}</table>`;
+  }
+  const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const dt = _fmtData(des.data || des.criado_em).split('/');
+  const dataExt = dt.length === 3 ? `${+dt[0]} de ${meses[+dt[1] - 1]} de ${dt[2]}` : '';
   return `<div class="termo-doc"><style>${_cssTermo(paraPdf)}</style>
     ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
-    <h1>TERMO DE DESINCORPORAÇÃO DE PATRIMÔNIO</h1>
+    <h1>TERMO DE SOLICITAÇÃO DE BAIXA PATRIMONIAL</h1>
     <div class="t-cod">Nº ${_esc(des.codigo)}</div>
-    <p>${_esc(abertura)}</p>
-    <table class="t-bens"><tr><th>DESCRIÇÃO</th><th>MARCA/MODELO</th><th>Nº SÉRIE</th><th>SETOR</th><th>ESTADO</th><th>PATRIMÔNIO</th></tr>${linhasBens}</table>
-    <div class="t-dados">
-      <div><b>Motivo:</b> ${_esc(des.motivo)}</div>
-      ${des.destino ? `<div><b>Destino:</b> ${_esc(des.destino)}</div>` : ''}
-      <div><b>Data da desincorporação:</b> ${_esc(_fmtData(des.data || des.criado_em))}</div>
-      ${des.observacoes ? `<div><b>Observações:</b> ${_esc(des.observacoes)}</div>` : ''}
-    </div>
+    <p style="text-align:center">${_esc(abertura)}</p>
+    ${blocoFotos}
+    <table class="t-bens"><tr><th class="c">PATRIMÔNIO</th><th class="c">DESCRIÇÃO DO BEM</th><th class="c">ESTADO</th><th class="c">MOTIVO</th></tr>${linhasBens}</table>
+    ${des.destino ? `<div class="t-dados"><div><b>Destino:</b> ${_esc(des.destino)}</div></div>` : ''}
     <p>${_esc(encerramento)}</p>
+    ${dataExt ? `<div class="t-local">Presidente Venceslau – SP, ${_esc(dataExt)}.</div>` : ''}
     <table class="t-assin">${linhasAss}</table>
     ${blocoAprov}
     <div class="t-rod">${_esc(des.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
   </div>`;
+}
+
+// Fotos do termo de baixa (ids no Drive, coluna "fotos" em JSON) → data URLs para o HTML/PDF
+function _fotosTermoBaixa(des) {
+  let ids = [];
+  try { ids = JSON.parse(des.fotos || '[]'); } catch (e) {}
+  const out = [];
+  ids.forEach(id => {
+    try {
+      const bl = DriveApp.getFileById(id).getBlob();
+      out.push('data:' + bl.getContentType() + ';base64,' + Utilities.base64Encode(bl.getBytes()));
+    } catch (e) {}
+  });
+  return out;
+}
+
+// Grava uma foto do termo na pasta da desincorporação (não repete pelo upload_id)
+function _salvarFotoBaixa(desId, b64, nome, uploadId) {
+  garantirColunas('Desincorporacoes', ['fotos']);
+  const des = lerLinhaPorId('Desincorporacoes', desId);
+  if (!des) return { ok: false, erro: 'Desincorporação não encontrada' };
+  let pasta;
+  try { pasta = DriveApp.getFolderById(des.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
+  pasta = obterOuCriarPasta('fotos', pasta);
+  const nomeArq = (uploadId ? uploadId + '_' : '') + (nome || 'foto.jpg');
+  if (uploadId) {
+    const it = pasta.searchFiles(`title contains '${String(uploadId).replace(/'/g, '')}' and trashed = false`);
+    if (it.hasNext()) return { ok: true, repetido: true, link: it.next().getUrl() };
+  }
+  const arq = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', nomeArq));
+  arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  let ids = [];
+  try { ids = JSON.parse(des.fotos || '[]'); } catch (e) {}
+  ids.push(arq.getId());
+  atualizarLinhaPorId('Desincorporacoes', desId, { fotos: JSON.stringify(ids) });
+  return { ok: true, link: arq.getUrl() };
 }
 
 function _abasDesincorporacao() {
@@ -1491,7 +1549,7 @@ function _abasDesincorporacao() {
     aba.setFrozenRows(1);
   };
   criar('Desincorporacoes', ['id', 'codigo', 'motivo', 'destino', 'data', 'observacoes', 'status', 'link_termo', 'pasta_drive',
-    'termo_dados', 'termo_status', 'termo_pdf', 'criado_em', 'criado_por']);
+    'termo_dados', 'termo_status', 'termo_pdf', 'fotos', 'criado_em', 'criado_por']);
   criar('DesincorporacaoItens', ['id', 'desincorporacao_id', 'bem_id', 'criado_em', 'criado_por']);
 }
 
@@ -1523,7 +1581,8 @@ function salvarDesincorporacao(dados, email) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    if (lerLinhaPorId('Desincorporacoes', dados.id || '')) return { ok: true, duplicado: true, id: dados.id };
+    const ja = lerLinhaPorId('Desincorporacoes', dados.id || '');
+    if (ja) return { ok: true, duplicado: true, id: dados.id, pasta_drive: ja.pasta_drive || '' };
     const ids = dados.bens_ids || [];
     if (!ids.length) return { ok: false, erro: 'Nenhum bem informado' };
     const bens = _lerObjs('Bens');
@@ -1552,7 +1611,7 @@ function salvarDesincorporacao(dados, email) {
         data_hora: dados.data || new Date().toISOString() }, email);
     }
     _atualizarVisaoSeguro(ids);
-    return { ok: true, id, codigo };
+    return { ok: true, id, codigo, pasta_drive: pasta };
   } finally {
     lock.releaseLock();
   }
@@ -1565,6 +1624,9 @@ function criarTermoDesincorporacao(dados, quem) {
   atualizarLinhaPorId('Desincorporacoes', r.id, {
     termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
     termo_status: 'AGUARDANDO',
+  });
+  (dados.fotos || []).forEach((f, i) => {
+    try { _salvarFotoBaixa(r.id, f.base64, f.nome || `foto_${i + 1}.jpg`, f.upload_id || ''); } catch (e) { Logger.log('Foto do termo: ' + e.message); }
   });
   const ciencia = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim());
   try {
@@ -1591,6 +1653,9 @@ function criarTermoDesincorporacao(dados, quem) {
 
 function uploadArquivo(dados, email) {
   const { pasta_id, nome_arquivo, tipo_mime, base64, bem_id, tipo_doc } = dados;
+
+  // Foto do termo de desincorporação (enviada pela fila de Pendências)
+  if (tipo_doc === 'foto_baixa') return _salvarFotoBaixa(bem_id, dados.base64_editada || base64, nome_arquivo, dados.upload_id || '');
 
   let pasta;
   try {

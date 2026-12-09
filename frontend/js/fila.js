@@ -232,7 +232,7 @@ async function _enviarArquivosFila(item, resultado) {
         tipo_mime: 'image/jpeg', base64: foto.base64,
         base64_editada: foto.base64_editada || '',
         foto_id: foto.foto_id || '', marcacoes: foto.marcacoes || '',
-        bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'foto',
+        bem_id: resultado.registro_id || item.bem_id, tipo_doc: item.action === 'DESINCORPORACAO' ? 'foto_baixa' : 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });
       restoF.splice(restoF.indexOf(foto), 1);

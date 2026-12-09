@@ -9,6 +9,7 @@ async function iniciarDesincorporacao(id) {
   _des.bens = []; _des.textos = null; _des.nCiencia = 0;
   navegar('desincorporacao');
   document.getElementById('tela-desincorporacao').innerHTML = _htmlFormDes();
+  fotosInit('des-fotos');
   _desCienciaInicial();
   if (id) {
     const bem = (await _desCandidatos()).find(b => b.id === id);
@@ -60,6 +61,11 @@ function _htmlFormDes() {
       <label class="campo-label">Observações <span style="font-weight:400;opacity:.6">(opcional)</span></label>
       <textarea id="des-obs" class="campo-input" rows="2" placeholder="Ex.: laudo técnico nº 123"></textarea>
     </div>
+
+    <h3 class="secao-titulo" style="margin-top:8px">Fotos para o termo</h3>
+    <p class="texto-suave" style="font-size:13px;margin:-4px 0 8px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
+    <div id="des-fotos" style="margin-bottom:8px"></div>
+    <button class="btn-secundario w100" style="margin-bottom:20px" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
 
     <h3 class="secao-titulo" style="margin-top:8px">Termo e ciência</h3>
     <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
@@ -308,10 +314,23 @@ function _desConfirmar(n) {
   return confirm(`Desincorporar ${n === 1 ? 'este bem' : `estes ${n} bens`}?\n\nO bem fica BAIXADO e não poderá mais ser alterado, transferido nem retirado.`);
 }
 
+// Fotos reduzidas (1400 px) para o termo; usa a versão marcada quando houver
+async function _desFotosTermo() {
+  const out = [];
+  for (const f of obterFotosForm()) {
+    const b64 = f.base64_editada || f.base64;
+    if (!b64) continue;
+    const c = await reduzirImagem(base64ParaBlob(b64, 'image/jpeg'), 1400);
+    out.push({ nome: f.nome, base64: await blobParaBase64(await canvasParaBlob(c, 0.8)) });
+  }
+  return out;
+}
+
 async function _desSalvarSemTermo() {
   const dados = _desColetar();
   if (!dados || !_desConfirmar(dados.bens_ids.length)) return;
-  await enfileirar('DESINCORPORACAO', dados);
+  await enfileirar('DESINCORPORACAO', dados, { fotos: await _desFotosTermo() });
+  fotosInit('des-fotos');
   _des.bens = [];
   mostrarToast('Desincorporação salva ✓ · envie pelas Pendências', 'ok');
   navegar('inicio');
@@ -335,12 +354,14 @@ async function _desGerarTermo() {
     const res = await chamarBackend('criarTermoDesincorporacao', {
       desincorporacao: dados,
       termo: _des.textos || {},
+      fotos: (await _desFotosTermo()).map((f, i) => ({ ...f, upload_id: `${dados.id}-f${i}` })),
       ciencia,
       patrimonio: euAssino ? { nome: euNome } : null,
       base_url: new URL('termo.html', location.href).href,
     });
     salvarAjuste('des_ciencia', ciencia.map(p => ({ nome: p.nome, cargo: p.cargo, whatsapp: p.whatsapp })));
     _des.bens = [];
+    fotosInit('des-fotos');
     mostrarToast(`Termo ${res.codigo} criado ✓`, 'ok');
     carregarTudo().catch(() => {});
     abrirTermo(res.id);
