@@ -416,3 +416,45 @@ body:not(.tema-escuro) .alerta-banner-erro  { color: #B91C1C; }
 #tela-busca mark.destaque { background: color-mix(in srgb, var(--cor-primario) 30%, transparent); color: inherit; border-radius: 3px; }
 
 .cabecalho-acoes { display: flex; align-items: center; gap: 8px; }
+
+
+/* ═══ ETAPA 3 · FICHA DO BEM ═══ */
+.ficha-cabecalho { display: flex; align-items: center; gap: 12px; }
+.ficha-cab-txt { flex: 1; min-width: 0; line-height: 1.1; }
+.ficha-cab-txt span { font-size: calc(12px * var(--ft, 1)); }
+.ficha-cab-txt h2 { margin: 0; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.ficha-aviso-baixa, #tela-bem-detalhe .alerta-banner { margin-bottom: 14px; }
+#tela-bem-detalhe .alerta-banner small { font-weight: 400; opacity: .85; }
+.ficha-fotos { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px 6px; padding: 0 16px 4px; scrollbar-width: none; }
+.ficha-fotos::-webkit-scrollbar { display: none; }
+.ficha-foto { margin: 0; flex-shrink: 0; scroll-snap-align: center; position: relative; }
+.ficha-foto img { height: 260px; max-width: 86vw; object-fit: cover; border-radius: 16px; cursor: pointer; display: block; background: var(--cor-fundo-alt); }
+.ficha-foto figcaption { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: calc(11px * var(--ft, 1)); }
+.ficha-sem-foto { width: 100%; height: 180px; border-radius: 16px; border: 1.5px dashed var(--cor-borda); background: var(--cor-fundo-alt); color: var(--cor-texto-suave); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: inherit; cursor: pointer; }
+.ficha-sem-foto .ic { width: 32px; height: 32px; }
+.ficha-fotos-conta { font-size: calc(12px * var(--ft, 1)); margin: 0 0 4px; }
+.ficha-titulo { font-size: calc(20px * var(--ft, 1)); font-weight: 700; margin: 12px 0 2px; line-height: 1.25; color: var(--cor-texto); }
+.ficha-alt { font-size: calc(13px * var(--ft, 1)); margin: 0; }
+.ficha-acoes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 6px; margin: 16px 0 18px; }
+.ficha-card { background: var(--cor-cartao); border: 1px solid var(--cor-borda); border-radius: 16px; padding: 4px 14px; margin-bottom: 18px; }
+.ficha-linha { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
+.ficha-linha + .ficha-linha { border-top: 1px solid var(--cor-borda); }
+.ficha-linha-ic { width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.ficha-linha-ic .ic { width: 18px; height: 18px; }
+.ficha-rotulo { display: block; font-size: calc(12px * var(--ft, 1)); color: var(--cor-texto-suave); }
+.ficha-valor { display: flex; align-items: center; gap: 6px; font-size: calc(15px * var(--ft, 1)); font-weight: 500; color: var(--cor-texto); word-break: break-word; }
+.ficha-doc { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.ficha-doc + .ficha-doc { border-top: 1px solid var(--cor-borda); }
+.ficha-doc a { flex: 1; display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; min-width: 0; }
+.ficha-historico { position: relative; display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
+.ficha-historico::before { content: ''; position: absolute; left: 16px; top: 8px; bottom: 32px; width: 2px; background: var(--cor-borda); }
+.hist-item { display: flex; gap: 12px; position: relative; }
+.hist-ic { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+.hist-item::before { content: ''; position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--cor-fundo); }
+.hist-ic .ic { width: 16px; height: 16px; }
+.hist-txt { flex: 1; min-width: 0; padding-top: 6px; font-size: calc(14px * var(--ft, 1)); }
+.hist-det { font-size: calc(12.5px * var(--ft, 1)); margin-top: 2px; }
+@media (min-width: 1000px) {
+  .ficha-acoes { grid-template-columns: repeat(auto-fill, 88px); justify-content: start; }
+  .ficha-fotos { margin: 0 0 6px; padding: 0 0 4px; }
+}

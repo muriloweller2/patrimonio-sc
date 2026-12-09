@@ -245,73 +245,117 @@ async function _htmlFichaBem(bem) {
   const nomLocal  = local  ? (setor ? `${setor.nome} · ${local.nome}` : local.nome) : '—';
   const nomGrupo  = grupo  ? (sub ? `${grupo.nome} · ${sub.nome}` : grupo.nome) : '—';
 
+  const st = bem.status || '';
+  const pillSt = { 'ATIVO': ['Ativo', 'pill-ok'], 'FORA DO HOSPITAL': ['Retirado', 'pill-aviso'], 'RASCUNHO': ['Rascunho', ''], 'BAIXADO': ['Baixado', 'pill-erro'] }[st] || [st || '—', ''];
+
+  // Retirada em aberto (prazo)
+  let avisoRet = '';
+  if (st === 'FORA DO HOSPITAL') {
+    const itRet = ((await cacheLer('retiradaItens')) || []).filter(i => i.bem_id === bem.id && !i.retornou_em);
+    const r = itRet.length ? ctxMov.retiradas.find(x => x.id === itRet[itRet.length - 1].retirada_id) : null;
+    if (r) {
+      const emp = (ctxMov.empresas.find(e => e.id === r.destino_empresa_id) || {}).nome || '';
+      let prazo = 'Sem previsão de retorno', cls = 'alerta-banner-aviso';
+      const prev = String(r.previsao_retorno || '').slice(0, 10);
+      if (prev) {
+        const dias = Math.round((new Date(prev + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
+        if (dias < 0) { prazo = `Atrasado ${-dias} dia${dias === -1 ? '' : 's'}`; cls = 'alerta-banner-erro'; }
+        else if (dias === 0) prazo = 'Retorno previsto para hoje';
+        else prazo = `Retorno previsto em ${_dataMov(prev)}`;
+      }
+      avisoRet = `<div class="alerta-banner ${cls}" onclick="iniciarForaHospital()">
+        <span class="alerta-banner-ic">${ic('caminhao')}</span>
+        <span class="alerta-banner-txt">${escHTML([r.codigo, emp].filter(Boolean).join(' · '))}<br><small>${prazo}</small></span>
+      </div>`;
+    }
+  }
+
+  const linhaInfo = (icone, cor, rotulo, valor) => valor ? `
+    <div class="ficha-linha">
+      <span class="ficha-linha-ic ${cor}">${ic(icone)}</span>
+      <div><div class="ficha-rotulo">${rotulo}</div><div class="ficha-valor">${valor}</div></div>
+    </div>` : '';
+
+  const acao = (icone, cor, rotulo, onclick) => `
+    <button class="acao-rapida" onclick="${onclick}"><span class="acao-rapida-ic ${cor}">${ic(icone)}</span><span>${rotulo}</span></button>`;
+  const acoes = [];
+  if (st === 'RASCUNHO') acoes.push(acao('check', 'acao-principal', 'Completar', `completarRascunhoServidor('${bem.id}')`));
+  if (st !== 'BAIXADO' && st !== 'RASCUNHO') acoes.push(acao('lapis', 'c-azul', 'Alterar', `editarBem('${bem.id}')`));
+  if (st === 'ATIVO') acoes.push(acao('transferir', 'c-roxo', 'Transferir', `iniciarTransferencia('${bem.id}')`));
+  if (st === 'ATIVO') acoes.push(acao('caminhao', 'c-laranja', 'Retirar', `iniciarRetirada('${bem.id}')`));
+  if (st === 'FORA DO HOSPITAL') acoes.push(acao('desfazer', 'c-laranja', 'Retorno', `registrarRetorno('${bem.id}')`));
+  if (st !== 'BAIXADO' && st !== 'RASCUNHO') acoes.push(acao('lixeira', 'c-vermelho', 'Baixa', `iniciarDesincorporacao('${bem.id}')`));
+  if (st === 'BAIXADO') acoes.push(acao('documento', 'c-vermelho', 'Termo', `termoDaBaixa('${bem.id}')`));
+  if (st === 'BAIXADO') acoes.push(acao('desfazer', 'c-azul', 'Estornar', `estornarDesincorporacao('${bem.id}')`));
+  acoes.push(acao('camera', 'c-verde', 'Foto', `anexarFotoBem('${bem.id}')`));
+  acoes.push(acao('documento', 'c-amarelo', 'Documento', `anexarDocumentoBem('${bem.id}')`));
+
+  const corMov = { INCORPORACAO: 'c-verde', ALTERACAO: 'c-azul', TRANSFERENCIA: 'c-roxo', RETIRADA: 'c-laranja', RETORNO: 'c-laranja', BAIXA: 'c-vermelho', ESTORNO_BAIXA: 'c-azul', INVENTARIO: 'c-amarelo' };
+  const icMov  = { INCORPORACAO: 'mais', ALTERACAO: 'lapis', TRANSFERENCIA: 'transferir', RETIRADA: 'caminhao', RETORNO: 'desfazer', BAIXA: 'lixeira', ESTORNO_BAIXA: 'desfazer', INVENTARIO: 'prancheta' };
+
   return `
-  <div class="pagina-cabecalho">
-    <button onclick="navegar('busca')" class="btn-icone" title="Voltar">←</button>
-    <h2 style="font-variant-numeric:tabular-nums">${escHTML(bem.patrimonio)}</h2>
-    <span class="chip-status-${(bem.status||'').replace(/ /g,'-')}" style="font-size:calc(12px * var(--ft, 1));padding:4px 10px;border-radius:12px">${bem.status||'—'}</span>
+  <div class="pagina-cabecalho ficha-cabecalho">
+    <button onclick="navegar('busca')" class="btn-quadrado" title="Voltar">${ic('voltar')}</button>
+    <div class="ficha-cab-txt">
+      <span class="texto-suave">Patrimônio</span>
+      <h2>${escHTML(bem.patrimonio || '—')}</h2>
+    </div>
+    <span class="pill ${pillSt[1]}">${pillSt[0]}</span>
   </div>
 
-  ${bem.status === 'BAIXADO' ? (() => {
+  ${st === 'BAIXADO' ? (() => {
     const it = ctxMov.desincItens.find(i => i.bem_id === bem.id);
     const d = it ? ctxMov.desincorporacoes.find(x => x.id === it.desincorporacao_id) : null;
     const mb = mov.find(m => m.tipo === 'BAIXA');
-    return `<div class="aviso-desinc">
-      <b>⛔ BEM DESINCORPORADO</b>
-      <div>${d ? `${escHTML(d.codigo)} · ${_dataMov(d.data || d.criado_em)}` : mb ? _dataMov(mb.data_hora) : ''}${d?.motivo ? ' · ' + escHTML(d.motivo) : ''}</div>
-      <div style="font-size:calc(12px * var(--ft, 1));margin-top:4px">Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem nem em transferência, retirada ou inventário.</div>
+    return `<div class="alerta-banner alerta-banner-erro ficha-aviso-baixa">
+      <span class="alerta-banner-ic">${ic('proibido')}</span>
+      <span class="alerta-banner-txt"><b>Bem desincorporado</b><br>
+      <small>${d ? `${escHTML(d.codigo)} · ${_dataMov(d.data || d.criado_em)}` : mb ? _dataMov(mb.data_hora) : ''}${d?.motivo ? ' · ' + escHTML(d.motivo) : ''}</small><br>
+      <small>Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem.</small></span>
     </div>`; })() : ''}
+  ${avisoRet}
 
-  <div class="fotos-slider" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:4px">
-    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 1000))}" style="height:260px;max-width:88vw;object-fit:cover;border-radius:10px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:calc(11px * var(--ft, 1));opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
-    ${fotos.length === 0 ? '<div style="height:180px;width:100%;border-radius:10px;background:var(--cor-fundo-alt);display:flex;align-items:center;justify-content:center;font-size:40px">📦</div>' : ''}
+  <div class="ficha-fotos">
+    ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure class="ficha-foto"><img src="${escHTML(linkImagemDrive(l, 1000))}" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption>${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
+    ${fotos.length === 0 ? `<button class="ficha-sem-foto" onclick="anexarFotoBem('${bem.id}')">${ic('camera')}<span>Adicionar foto</span></button>` : ''}
   </div>
+  ${fotos.length > 1 ? `<p class="ficha-fotos-conta texto-suave">${fotos.length} fotos · deslize para ver</p>` : ''}
 
-  <div class="card-resumo" style="align-items:flex-start;padding:16px;gap:8px;margin-bottom:16px">
-    <div><strong>Descrição</strong><br>${escHTML(bem.descricao||'—')}</div>
-    <div><strong>Local</strong><br>${escHTML(nomLocal)}</div>
-    <div><strong>Grupo</strong><br>${escHTML(nomGrupo)}</div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <div><strong>Estado</strong><br><span class="chip-estado chip-${bem.estado_conservacao}">${escHTML(bem.estado_conservacao||'—')}</span></div>
-      ${bem.marca ? `<div><strong>Marca</strong><br>${escHTML(bem.marca)}</div>` : ''}
-      ${bem.modelo ? `<div><strong>Modelo</strong><br>${escHTML(bem.modelo)}</div>` : ''}
-      ${bem.numero_serie ? `<div><strong>Nº Série</strong><br>${escHTML(bem.numero_serie)}</div>` : ''}
-      ${bem.patrimonio_alternativo ? `<div><strong>Alternativo</strong><br>${escHTML(bem.patrimonio_alternativo)}</div>` : ''}
-    </div>
+  <h3 class="ficha-titulo">${escHTML(bem.descricao || 'Sem descrição')}</h3>
+  ${bem.patrimonio_alternativo ? `<p class="texto-suave ficha-alt">Placa antiga: <b>${escHTML(bem.patrimonio_alternativo)}</b></p>` : ''}
+
+  <div class="acoes-rapidas ficha-acoes">${acoes.join('')}</div>
+
+  <div class="ficha-card">
+    ${linhaInfo('local', 'c-verde', 'Local', escHTML(nomLocal))}
+    ${linhaInfo('pastas', 'c-azul', 'Grupo', escHTML(nomGrupo))}
+    ${linhaInfo('estrela', 'c-amarelo', 'Estado de conservação', bem.estado_conservacao ? `<span class="ponto-estado chip-${bem.estado_conservacao}"></span> ${escHTML(bem.estado_conservacao)}` : '')}
+    ${linhaInfo('caixa', 'c-roxo', 'Marca · Modelo', escHTML([bem.marca, bem.modelo].filter(Boolean).join(' · ')))}
+    ${linhaInfo('ponto', 'c-laranja', 'Nº de série', escHTML(bem.numero_serie || ''))}
+    ${bem.observacoes ? linhaInfo('termo', 'c-azul', 'Observações', escHTML(bem.observacoes)) : ''}
   </div>
 
   ${docs.length ? `<h3 class="secao-titulo">Documentos</h3>
-  <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">
-    ${docs.map(d => `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
-      <a href="${escHTML(d.link)}" target="_blank" rel="noopener" style="flex:1;text-decoration:none;color:inherit;font-size:calc(14px * var(--ft, 1))">📄 ${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')} · ${d.paginas || 1} pág. <span class="texto-suave" style="font-size:calc(12px * var(--ft, 1))">${(d.criado_em || '').slice(0, 10)}</span></a>
-      ${d.projeto_id ? `<button class="btn-icone" title="Editar / adicionar páginas" onclick="editarDocBem('${d.id}')">✏️</button>` : ''}
+  <div class="ficha-card ficha-docs">
+    ${docs.map(d => `<div class="ficha-doc">
+      <a href="${escHTML(d.link)}" target="_blank" rel="noopener">
+        <span class="ficha-linha-ic c-amarelo">${ic('documento')}</span>
+        <span><span class="ficha-valor">${escHTML(_NOMES_TIPO_DOC[d.tipo] || 'Documento')}</span><span class="ficha-rotulo">${d.paginas || 1} pág. · ${_dataMov((d.criado_em || '').slice(0, 10))}</span></span>
+      </a>
+      ${d.projeto_id ? `<button class="btn-quadrado" title="Editar / adicionar páginas" onclick="editarDocBem('${d.id}')">${ic('lapis')}</button>` : ''}
     </div>`).join('')}
   </div>` : ''}
 
-  <div style="display:flex;gap:8px;margin-bottom:16px">
-    <button class="btn-secundario" style="flex:1" onclick="anexarFotoBem('${bem.id}')">📷 Adicionar foto</button>
-    <button class="btn-secundario" style="flex:1" onclick="anexarDocumentoBem('${bem.id}')">📄 Digitalizar documento</button>
-  </div>
-
-  <h3 class="secao-titulo">Ações</h3>
-  <div class="acoes-rapidas" style="margin-bottom:16px">
-    ${bem.status === 'RASCUNHO' ? `<button class="btn-acao btn-incorporar" onclick="completarRascunhoServidor('${bem.id}')"><span class="btn-acao-icone">✓</span>Completar cadastro</button>` : ''}
-    ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-levantamento" onclick="editarBem('${bem.id}')"><span class="btn-acao-icone">✏️</span>Alterar</button>` : ''}
-    ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-transferir" onclick="iniciarTransferencia('${bem.id}')"><span class="btn-acao-icone">⇄</span>Transferir</button>` : ''}
-    ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-retirar" onclick="iniciarRetirada('${bem.id}')"><span class="btn-acao-icone">🚚</span>Retirar</button>` : ''}
-    ${bem.status === 'FORA DO HOSPITAL' ? `<button class="btn-acao btn-retirar" onclick="registrarRetorno('${bem.id}')"><span class="btn-acao-icone">↩️</span>Retorno</button>` : ''}
-    ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">🗑️</span>Desincorporar</button>` : ''}
-    ${bem.status === 'BAIXADO' ? `<button class="btn-acao btn-baixa" onclick="termoDaBaixa('${bem.id}')"><span class="btn-acao-icone">📄</span>Termo da baixa</button>` : ''}
-    ${bem.status === 'BAIXADO' ? `<button class="btn-acao btn-levantamento" onclick="estornarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">↩️</span>Estornar baixa</button>` : ''}
-  </div>
-
   <h3 class="secao-titulo">Histórico</h3>
-  <div style="display:flex;flex-direction:column;gap:6px">
+  <div class="ficha-historico">
     ${mov.length === 0 ? '<p class="texto-suave">Sem histórico</p>' :
       mov.map(m => `
-      <div style="font-size:calc(13px * var(--ft, 1));padding:8px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
-        <strong>${_TIPO_MOV[m.tipo] || m.tipo}</strong> · ${_dataMov(m.data_hora)}
-        ${(() => { const d = _textoMov(m, ctxMov); return d ? `<div class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin-top:2px">${escHTML(d)}</div>` : ''; })()}
+      <div class="hist-item">
+        <span class="hist-ic ${corMov[m.tipo] || 'c-azul'}">${ic(icMov[m.tipo] || 'ponto')}</span>
+        <div class="hist-txt">
+          <div><b>${_TIPO_MOV[m.tipo] || m.tipo}</b> <span class="texto-suave">· ${_dataMov(m.data_hora)}</span></div>
+          ${(() => { const d = _textoMov(m, ctxMov); return d ? `<div class="texto-suave hist-det">${escHTML(d)}</div>` : ''; })()}
+        </div>
       </div>`).join('')
     }
   </div>`;
