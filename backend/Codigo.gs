@@ -253,7 +253,7 @@ function doPost(e) {
         return resposta({ ok: false, erro: `Ação desconhecida: ${action}` });
     }
   } catch (err) {
-    return resposta({ ok: false, erro: err.message, stack: err.stack });
+    Logger.log(err.stack); return resposta({ ok: false, erro: err.message });
   }
 }
 
@@ -283,6 +283,7 @@ function verificarToken(token) {
       Logger.log('aud diverge. Esperado: ' + GOOGLE_CLIENT_ID + ' | Recebido: ' + info.aud);
       return null;
     }
+    if (String(info.email_verified) !== 'true') return null;
     return info.email;
   } catch (e) {
     Logger.log('verificarToken erro: ' + e.message);
@@ -348,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09j',
+    versao_backend: '2026-12-09k',
     planilha_url: ss.getUrl(),
   };
 }
@@ -519,10 +520,35 @@ function _filaEnviadosMapa(aba) {
 
 // ─── INCORPORAÇÃO ─────────────────────────────────────────────────────────────
 
+// Campos obrigatórios de um bem ATIVO (incorporação e rascunho finalizado)
+const ESTADOS_OK = ['ÓTIMO', 'BOM', 'REGULAR', 'RUIM', 'PÉSSIMO'];
+function _validarObrigatorios(d) {
+  if (!String(d.descricao || '').trim()) return 'Informe a descrição';
+  if (!d.grupo_id || !lerLinhaPorId('Grupos', d.grupo_id)) return 'Grupo inválido ou não informado';
+  const sg = d.subgrupo_id && lerLinhaPorId('Subgrupos', d.subgrupo_id);
+  if (!sg) return 'Subgrupo inválido ou não informado';
+  if (sg.grupo_id && sg.grupo_id !== d.grupo_id) return 'O subgrupo não pertence ao grupo escolhido';
+  const loc = d.local_id && lerLinhaPorId('Locais', d.local_id);
+  if (!loc) return 'Local inválido ou não informado';
+  if (loc.setor_id && d.setor_id !== loc.setor_id) return 'O local não pertence ao setor escolhido';
+  if (!ESTADOS_OK.includes(d.estado_conservacao)) return 'Estado de conservação inválido';
+  return null;
+}
+
 function salvarIncorporacao(dados, email) {
   const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   const abaBens = ss.getSheetByName('Bens');
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+
+  // Já gravado antes (reenvio): só confirma
+  if (dados.id) {
+    const ja0 = encontrarBem(dados.id);
+    if (ja0.bem && ja0.bem.status !== 'RASCUNHO') return { ok: true, id: dados.id, pasta_drive: ja0.bem.pasta_drive || '', repetido: true };
+    // era rascunho na planilha: finaliza como rascunho → ATIVO (com as mesmas validações)
+    if (ja0.bem) return salvarRascunho({ ...dados, status: 'ATIVO' }, email);
+  }
+  const erroObr = _validarObrigatorios(dados);
+  if (erroObr) return { ok: false, erro: erroObr };
 
   // Validações
   const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.id) || _validarAlternativo(dados, dados.id);
@@ -587,6 +613,24 @@ function salvarAlteracao(dados, email) {
   if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem baixado não pode ser alterado' };
 
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+  if (bem.status === 'RASCUNHO') return { ok: false, erro: 'Bem em rascunho: use Completar cadastro' };
+  // Número: valida ANTES de gravar qualquer coisa (nada fica pela metade)
+  const mudaNumero = dados.patrimonio && _pat(dados.patrimonio) !== _pat(bem.patrimonio);
+  if (mudaNumero) {
+    if (!String(dados.justificativa_numero || '').trim()) return { ok: false, erro: 'Alterar o número de patrimônio exige justificativa' };
+    const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.bem_id);
+    if (erroNum) return { ok: false, erro: erroNum };
+  }
+  const muda = k => dados[k] !== undefined && String(dados[k]) !== String(bem[k]);
+  if (muda('estado_conservacao') && !ESTADOS_OK.includes(dados.estado_conservacao)) return { ok: false, erro: 'Estado de conservação inválido' };
+  if (muda('descricao') && !String(dados.descricao).trim()) return { ok: false, erro: 'A descrição não pode ficar vazia' };
+  const gNovo = dados.grupo_id !== undefined ? dados.grupo_id : bem.grupo_id;
+  const sNovo = dados.subgrupo_id !== undefined ? dados.subgrupo_id : bem.subgrupo_id;
+  if (muda('grupo_id') || muda('subgrupo_id')) {
+    const sg = lerLinhaPorId('Subgrupos', sNovo);
+    if (!lerLinhaPorId('Grupos', gNovo) || !sg) return { ok: false, erro: 'Grupo ou subgrupo inválido' };
+    if (sg.grupo_id && sg.grupo_id !== gNovo) return { ok: false, erro: 'O subgrupo não pertence ao grupo escolhido' };
+  }
   const alteracoes = {};
   const camposEditaveis = [
     'descricao','grupo_id','subgrupo_id','estado_conservacao',
@@ -594,25 +638,22 @@ function salvarAlteracao(dados, email) {
   ];
 
   for (const campo of camposEditaveis) {
-    if (dados[campo] !== undefined && dados[campo] !== bem[campo]) {
+    if (muda(campo)) {
       alteracoes[campo] = { antes: bem[campo], depois: dados[campo] };
       const col = header.indexOf(campo) + 1;
       abaBens.getRange(rowIndex, col).setValue(dados[campo]);
     }
   }
 
-  // Número de patrimônio (exige justificativa)
-  if (dados.patrimonio && dados.patrimonio !== bem.patrimonio) {
-    if (!dados.justificativa_numero) {
-      return { ok: false, erro: 'Alterar o número de patrimônio exige justificativa' };
-    }
-    const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.bem_id);
-    if (erroNum) return { ok: false, erro: erroNum };
+  // Número de patrimônio (já validado acima)
+  if (mudaNumero) {
+    alteracoes.justificativa_numero = String(dados.justificativa_numero).slice(0, 300);
     alteracoes.patrimonio = { antes: bem.patrimonio, depois: dados.patrimonio };
     const col = header.indexOf('patrimonio') + 1;
     abaBens.getRange(rowIndex, col).setValue(_celPat('patrimonio', dados.patrimonio));
   }
 
+  if (!Object.keys(alteracoes).length) return { ok: true, id: dados.bem_id, sem_mudanca: true };
   registrarMovimentacao({
     bem_id: dados.bem_id,
     tipo: 'ALTERACAO',
@@ -632,7 +673,11 @@ function salvarTransferencia(dados, email) {
   if (!bem) return { ok: false, erro: 'Bem não encontrado' };
   if (bem.status === 'FORA DO HOSPITAL') return { ok: false, erro: 'Bem está fora do hospital' };
   if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem baixado não pode ser transferido' };
+  if (bem.status === 'RASCUNHO') return { ok: false, erro: 'Bem em rascunho: complete o cadastro antes' };
   if (bem.local_id === dados.local_destino_id) return { ok: false, erro: 'Bem já está neste local' };
+  const locDest = dados.local_destino_id && lerLinhaPorId('Locais', dados.local_destino_id);
+  if (!locDest) return { ok: false, erro: 'Local de destino inválido' };
+  if (locDest.setor_id) dados.setor_destino_id = locDest.setor_id;
 
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   const colSetor = header.indexOf('setor_id') + 1;
@@ -675,8 +720,11 @@ function salvarRetirada(dados, email) {
   const jaRet = dados.id ? lerLinhaPorId('Retiradas', dados.id) : null;
   if (jaRet) return { ok: true, id, pasta_drive: jaRet.pasta_drive || '', repetido: true };
 
+  dados.bens_ids = [...new Set(dados.bens_ids || [])];
+  if (!dados.bens_ids.length) return { ok: false, erro: 'Nenhum bem na retirada' };
+  if (!String(dados.retirado_por_nome || '').trim()) return { ok: false, erro: 'Informe quem está retirando' };
   // Só bens que existem, no hospital e não desincorporados
-  for (const bemId of (dados.bens_ids || [])) {
+  for (const bemId of dados.bens_ids) {
     const { bem } = encontrarBem(bemId);
     if (!bem) return { ok: false, erro: 'Bem não encontrado na planilha' };
     if (bem.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} foi desincorporado: não pode ser retirado` };
@@ -744,37 +792,51 @@ function salvarRetorno(dados, email) {
   const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   const headerItens = abaItens.getRange(1, 1, 1, abaItens.getLastColumn()).getValues()[0];
   const agora = new Date().toISOString();
+  const cBem = headerItens.indexOf('bem_id'), cRet = headerItens.indexOf('retirada_id'), cVolta = headerItens.indexOf('retornou_em');
+  // o app manda bem_id (um bem); aceita também bens_ids
+  const ids = [...new Set([].concat(dados.bens_ids || [], dados.bem_id || []))];
+  if (!ids.length) return { ok: false, erro: 'Nenhum bem informado' };
+  let feitos = 0;
+  const retiradasMexidas = new Set();
 
-  for (const bemId of dados.bens_ids) {
-    // Marcar retorno no RetiradaItens
+  for (const bemId of ids) {
+    const { rowIndex, bem } = encontrarBem(bemId);
+    if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+    // reenvio de um retorno que já entrou: não repete
+    if (bem.status !== 'FORA DO HOSPITAL') {
+      if (bem.status === 'ATIVO') continue;
+      return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} não está fora do hospital (${bem.status})` };
+    }
+    // item em aberto desse bem (a retirada informada ou a mais recente)
     const rows = abaItens.getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      const row = rows[i];
-      const colBemId = headerItens.indexOf('bem_id');
-      const colRetornou = headerItens.indexOf('retornou_em');
-      const colRetiradaId = headerItens.indexOf('retirada_id');
-      if (row[colBemId] === bemId && row[colRetiradaId] === dados.retirada_id && !row[colRetornou]) {
-        abaItens.getRange(i + 1, colRetornou + 1).setValue(dados.data || agora);
-        break;
-      }
+    let linha = -1;
+    for (let i = rows.length - 1; i >= 1; i--) {
+      if (rows[i][cBem] === bemId && !rows[i][cVolta] && (!dados.retirada_id || rows[i][cRet] === dados.retirada_id)) { linha = i; break; }
     }
-
-    // Atualizar status do bem
-    // bem desincorporado nunca volta a ATIVO
-    const { rowIndex, bem: bemRet } = encontrarBem(bemId);
-    if (rowIndex && bemRet && bemRet.status !== 'BAIXADO') {
-      const colStatus = headerBens.indexOf('status') + 1;
-      abaBens.getRange(rowIndex, colStatus).setValue('ATIVO');
-      registrarMovimentacao({ bem_id: bemId, tipo: 'RETORNO', detalhes: JSON.stringify({ retirada_id: dados.retirada_id, observacoes: dados.observacoes || '' }), data_hora: dados.data || agora }, email);
-    }
+    if (linha < 0) return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)}: retirada em aberto não encontrada` };
+    const retiradaId = rows[linha][cRet];
+    abaItens.getRange(linha + 1, cVolta + 1).setValue(dados.data || agora);
+    abaBens.getRange(rowIndex, headerBens.indexOf('status') + 1).setValue('ATIVO');
+    registrarMovimentacao({ bem_id: bemId, tipo: 'RETORNO', detalhes: JSON.stringify({ retirada_id: retiradaId, observacoes: dados.observacoes || '' }), data_hora: dados.data || agora }, email);
+    retiradasMexidas.add(retiradaId);
+    feitos++;
   }
 
-  return { ok: true };
+  // retirada com todos os bens de volta fica RETORNADA
+  if (retiradasMexidas.size) {
+    const rows = abaItens.getDataRange().getValues();
+    retiradasMexidas.forEach(rid => {
+      const abertos = rows.slice(1).filter(r => r[cRet] === rid && !r[cVolta]).length;
+      atualizarLinhaPorId('Retiradas', rid, { status: abertos ? 'PARCIAL' : 'RETORNADA' });
+    });
+  }
+  return { ok: true, id: ids[0], repetido: !feitos };
 }
 
 // ─── BAIXA ────────────────────────────────────────────────────────────────────
 
 function salvarBaixa(dados, email) {
+  return { ok: false, erro: 'Baixa antiga desativada: use Desincorporar na ficha do bem' };
   const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   const abaBens = ss.getSheetByName('Bens');
   const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
@@ -808,12 +870,29 @@ function salvarRascunho(dados, email) {
   // Se já existe (atualização de rascunho), atualizar a linha
   const { rowIndex, bem: bemExistente } = encontrarBem(id);
   if (bemExistente) {
-    if (bemExistente.status !== 'RASCUNHO') return { ok: false, erro: 'Bem não está em rascunho' };
+    if (bemExistente.status !== 'RASCUNHO') {
+      // reenvio da finalização que já entrou: só confirma
+      if (dados.status === 'ATIVO' && bemExistente.status === 'ATIVO') return { ok: true, id, pasta_drive: bemExistente.pasta_drive || '', repetido: true };
+      return { ok: false, erro: 'Bem não está em rascunho' };
+    }
+    if (dados.status !== undefined && !['RASCUNHO', 'ATIVO'].includes(dados.status)) return { ok: false, erro: 'Status inválido' };
+    if (dados.patrimonio !== undefined && !dados.patrimonio && bemExistente.patrimonio) return { ok: false, erro: 'Não é possível apagar o número do rascunho' };
     if (dados.patrimonio && _pat(dados.patrimonio) !== _pat(bemExistente.patrimonio)) {
       const erroN = validarNumeroPatrimonio(dados.patrimonio, id);
       if (erroN) return { ok: false, erro: erroN };
     }
-    const camposAtualizaveis = ['descricao','grupo_id','subgrupo_id','setor_id','local_id','estado_conservacao','marca','modelo','numero_serie','valor','observacoes','status','patrimonio'];
+    if (dados.patrimonio_alternativo !== undefined) {
+      const erroA = _validarAlternativo({ patrimonio: dados.patrimonio || bemExistente.patrimonio, patrimonio_alternativo: dados.patrimonio_alternativo }, id);
+      if (erroA) return { ok: false, erro: erroA };
+    }
+    if (dados.status === 'ATIVO') {
+      const final = {};
+      header.forEach(k => { final[k] = dados[k] !== undefined ? dados[k] : bemExistente[k]; });
+      if (!/^\d{6}$/.test(_pat(final.patrimonio))) return { ok: false, erro: 'Para finalizar, o bem precisa do número de patrimônio (6 dígitos)' };
+      const erroObr = _validarObrigatorios(final);
+      if (erroObr) return { ok: false, erro: erroObr };
+    }
+    const camposAtualizaveis = ['descricao','grupo_id','subgrupo_id','setor_id','local_id','estado_conservacao','marca','modelo','numero_serie','valor','observacoes','status','patrimonio','patrimonio_alternativo'];
     for (const campo of camposAtualizaveis) {
       if (dados[campo] !== undefined) {
         const col = header.indexOf(campo) + 1;
@@ -832,6 +911,12 @@ function salvarRascunho(dados, email) {
   }
   const erroAlt = _validarAlternativo(dados, id);
   if (erroAlt) return { ok: false, erro: erroAlt };
+  // rascunho novo nasce sempre RASCUNHO; se vier "ATIVO", exige o cadastro completo
+  if (dados.status === 'ATIVO') {
+    if (!dados.patrimonio) return { ok: false, erro: 'Para finalizar, o bem precisa do número de patrimônio (6 dígitos)' };
+    const erroObr = _validarObrigatorios(dados);
+    if (erroObr) return { ok: false, erro: erroObr };
+  }
   // Pasta no Drive já na hora do rascunho, para as fotos do levantamento subirem
   const pastaId = criarPastaBem(`${dados.patrimonio || 'SEM NUMERO'} - ${dados.descricao || 'Rascunho'}`);
 
@@ -1214,8 +1299,10 @@ function assinarTermo(dados, quem) {
 
 // ── Público (link do WhatsApp, sem login) ──
 
+function _tokenLink(t) { t = String(t || ''); return /^[0-9a-f-]{36}$/i.test(t) ? t : '__invalido__'; }
+
 function verTermo(dados) {
-  const a = lerLinhaPorId('Assinaturas', String(dados.t || ''));
+  const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
   if (!a || !PAPEIS_TERMO[a.papel]) return { ok: false, erro: 'Link inválido' };
   const info = _docTermo(a.termo_id);
   if (!info) return { ok: false, erro: 'Termo não encontrado' };
@@ -1237,7 +1324,7 @@ function responderTermo(dados) {
   lock.waitLock(10000);
   let termoId;
   try {
-    const a = lerLinhaPorId('Assinaturas', String(dados.t || ''));
+    const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
     if (!a || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
     if (_usado(a.usado)) return { ok: false, erro: 'Este link já foi respondido' };
     if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
@@ -1636,13 +1723,14 @@ function salvarDesincorporacao(dados, email) {
   try {
     const ja = lerLinhaPorId('Desincorporacoes', dados.id || '');
     if (ja) return { ok: true, duplicado: true, id: dados.id, pasta_drive: ja.pasta_drive || '' };
-    const ids = dados.bens_ids || [];
+    const ids = [...new Set(dados.bens_ids || [])];
     if (!ids.length) return { ok: false, erro: 'Nenhum bem informado' };
     const bens = _lerObjs('Bens');
     for (const id of ids) {
       const b = bens.find(x => x.id === id);
       if (!b) return { ok: false, erro: 'Bem não encontrado na planilha: só é possível desincorporar bem já cadastrado' };
       if (b.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está baixado` };
+      if (b.status === 'RASCUNHO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio) || '(sem número)'} ainda é rascunho: complete o cadastro antes` };
     }
     if (!String(dados.motivo || '').trim()) return { ok: false, erro: 'Informe o motivo' };
     const id = dados.id || Utilities.getUuid();
@@ -1698,7 +1786,9 @@ function estornarDesincorporacao(dados, quem) {
     }
     const abaBens = _abaSS('Bens');
     const colStatus = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0].indexOf('status') + 1;
-    abaBens.getRange(rowIndex, colStatus).setValue('ATIVO');
+    // se foi baixado enquanto estava fora (retirada ainda aberta), volta para FORA DO HOSPITAL
+    const aindaFora = _lerObjs('RetiradaItens').some(i => i.bem_id === bem.id && !i.retornou_em);
+    abaBens.getRange(rowIndex, colStatus).setValue(aindaFora ? 'FORA DO HOSPITAL' : 'ATIVO');
     registrarMovimentacao({ bem_id: bem.id, tipo: 'ESTORNO_BAIXA',
       detalhes: JSON.stringify({ desincorporacao_id: des ? des.id : '', codigo: des ? des.codigo : '', justificativa: just }),
       data_hora: agora }, quem);
@@ -1831,7 +1921,15 @@ function uploadArquivo(dados, email) {
 // Baixa um arquivo do Drive (para reeditar fotos e documentos)
 function baixarArquivo(dados) {
   try {
-    const arq = DriveApp.getFileById(dados.arquivo_id);
+    const fid = String(dados.arquivo_id || '');
+    if (!/^[\w-]{20,}$/.test(fid)) return { ok: false, erro: 'Arquivo inválido' };
+    // só arquivos que pertencem ao app (Fotos ou Documentos da planilha)
+    const doApp = ['Fotos', 'Documentos'].some(n => {
+      const aba = _abaSS(n); if (!aba || aba.getLastRow() <= 1) return false;
+      return aba.createTextFinder(fid).matchEntireCell(false).findNext() !== null;
+    });
+    if (!doApp) return { ok: false, erro: 'Arquivo não pertence ao app' };
+    const arq = DriveApp.getFileById(fid);
     const blob = arq.getBlob();
     return { ok: true, base64: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType(), nome: arq.getName() };
   } catch (e) {

@@ -275,7 +275,8 @@ async function _htmlFichaBem(bem) {
 
   <h3 class="secao-titulo">Ações</h3>
   <div class="acoes-rapidas" style="margin-bottom:16px">
-    ${bem.status !== 'BAIXADO' ? `<button class="btn-acao btn-levantamento" onclick="editarBem('${bem.id}')"><span class="btn-acao-icone">✏️</span>Alterar</button>` : ''}
+    ${bem.status === 'RASCUNHO' ? `<button class="btn-acao btn-incorporar" onclick="completarRascunhoServidor('${bem.id}')"><span class="btn-acao-icone">✓</span>Completar cadastro</button>` : ''}
+    ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-levantamento" onclick="editarBem('${bem.id}')"><span class="btn-acao-icone">✏️</span>Alterar</button>` : ''}
     ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-transferir" onclick="iniciarTransferencia('${bem.id}')"><span class="btn-acao-icone">🔄</span>Transferir</button>` : ''}
     ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-retirar" onclick="iniciarRetirada('${bem.id}')"><span class="btn-acao-icone">🚚</span>Retirar</button>` : ''}
     ${bem.status === 'FORA DO HOSPITAL' ? `<button class="btn-acao btn-retirar" onclick="registrarRetorno('${bem.id}')"><span class="btn-acao-icone">↩️</span>Retorno</button>` : ''}
@@ -380,15 +381,26 @@ function _textoMov(m, c) {
 
 // _incFila: item da fila sendo completado/corrigido (rascunho do levantamento ou incorporação ainda não enviada)
 let _incFila = null;
+let _incServ = null; // rascunho que já está na planilha (completar pela ficha)
 
-function iniciarIncorporacao(dadosIniciais, filaItem) {
+function iniciarIncorporacao(dadosIniciais, filaItem, bemServidor) {
   _incFila = filaItem || null;
+  _incServ = bemServidor || null;
   navegar('incorporacao');
   document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao();
   fotosInit('inc-fotos-lista');
   docsInit('inc-docs-lista');
   if (filaItem) { fotosCarregar(filaItem.fotos); docsCarregar(filaItem.docs); }
   if (dadosIniciais) _preencherFormInc(dadosIniciais);
+}
+
+// Rascunho que já foi enviado: completa a partir da ficha do bem
+async function completarRascunhoServidor(bemId) {
+  const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId);
+  if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
+  const fila = (await filaListar()) || [];
+  if (fila.some(i => i.bem_id === bemId)) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes', 'erro'); return; }
+  iniciarIncorporacao({ ...bem, data: String(bem.criado_em || '').slice(0, 10) }, null, bem);
 }
 
 // Abre um item da fila (Enviar / Rascunhos) para completar ou corrigir com calma
@@ -439,9 +451,9 @@ async function _preencherFormInc(d) {
 }
 
 function _htmlFormIncorporacao() {
-  const rasc = _incFila?.action === 'RASCUNHO';
+  const rasc = _incFila?.action === 'RASCUNHO' || !!_incServ;
   const titulo = rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
-  const voltar = _incFila ? "navegar('pendencias')" : "navegar('inicio')";
+  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "navegar('pendencias')" : "navegar('inicio')";
   return `
   <div class="pagina-cabecalho">
     <button onclick="${voltar}" class="btn-icone">←</button>
@@ -564,7 +576,7 @@ function _htmlFormIncorporacao() {
 function _lerFormInc() {
   const v = id => document.getElementById(id)?.value.trim() || '';
   return {
-    id: _incFila?.data?.id || _incFila?.bem_id || crypto.randomUUID(),
+    id: _incServ?.id || _incFila?.data?.id || _incFila?.bem_id || crypto.randomUUID(),
     patrimonio: v('inc-patrimonio'),
     patrimonio_alternativo: v('inc-patrimonio-alt'),
     descricao: v('inc-descricao'),
@@ -592,7 +604,11 @@ async function _gravarItemFila(action, dados) {
 async function salvarRascunhoForm() {
   const dados = { ..._lerFormInc(), status: 'RASCUNHO' };
   if (dados.patrimonio && !/^\d{6}$/.test(dados.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos', 'erro'); return; }
-  if (!dados.patrimonio && obterFotosForm().length === 0) { mostrarToast('Rascunho precisa de número ou foto', 'erro'); return; }
+  if (!dados.patrimonio && obterFotosForm().length === 0 && !_incServ) { mostrarToast('Rascunho precisa de número ou foto', 'erro'); return; }
+  if (_incServ) {
+    await enfileirar('RASCUNHO', dados, { fotos: obterFotosForm(), docs: obterDocsForm() });
+    const id = _incServ.id; _incServ = null; abrirBem(id); return;
+  }
   await _gravarItemFila('RASCUNHO', dados);
   mostrarToast('Rascunho atualizado ✓', 'ok');
 }
@@ -609,7 +625,8 @@ async function salvarIncorporacao() {
   if (!d.local_id)           { mostrarToast('Selecione o local', 'erro'); return; }
   if (!d.estado_conservacao) { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
   const fotos = obterFotosForm();
-  if (fotos.length === 0) { mostrarToast('Adicione pelo menos uma foto', 'erro'); return; }
+  const fotosServ = _incServ ? ((await cacheLer('fotos')) || []).filter(f => f.bem_id === _incServ.id).length : 0;
+  if (fotos.length === 0 && !fotosServ) { mostrarToast('Adicione pelo menos uma foto', 'erro'); return; }
 
   // Número repetido (ignora o próprio item da fila que está sendo completado)
   for (const num of [d.patrimonio, d.patrimonio_alternativo].filter(Boolean)) {
@@ -619,6 +636,11 @@ async function salvarIncorporacao() {
     }
   }
 
+  if (_incServ) {
+    // rascunho já na planilha: finaliza pela fila (o servidor confere os campos obrigatórios)
+    await enfileirar('RASCUNHO', { ...d, status: 'ATIVO' }, { fotos, docs: obterDocsForm() });
+    const id = _incServ.id; _incServ = null; abrirBem(id); return;
+  }
   if (_incFila) {
     await _gravarItemFila('INCORPORACAO', { ...d, status: 'ATIVO' });
     mostrarToast('Cadastro finalizado ✓ · aguardando envio', 'ok');

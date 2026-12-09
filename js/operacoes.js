@@ -110,6 +110,7 @@ async function _salvarAlteracao(bemId) {
   const estado = document.getElementById('alt-estado')?.value;
   if (!descricao) { mostrarToast('Informe a descrição', 'erro'); return; }
   if (!grupoId) { mostrarToast('Selecione o grupo', 'erro'); return; }
+  if (!document.getElementById('alt-subgrupo-id')?.value) { mostrarToast('Selecione o subgrupo', 'erro'); return; }
   if (!estado) { mostrarToast('Selecione o estado', 'erro'); return; }
 
   await enfileirar('ALTERACAO', {
