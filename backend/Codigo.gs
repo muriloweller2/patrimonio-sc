@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09k',
+    versao_backend: '2026-12-09l',
     planilha_url: ss.getUrl(),
   };
 }
@@ -2602,6 +2602,8 @@ function onOpen() {
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
+    .addItem('🧪 Criar bens de exemplo', 'criarDadosExemplo')
+    .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
       .addItem('🚫 Desativar selecionados', 'desativarSelecionados')
@@ -2611,4 +2613,129 @@ function onOpen() {
   // Ao abrir: garante a caixa de seleção e a ordem nas abas de cadastro
   const ss = SpreadsheetApp.getActive();
   Object.keys(USOS_CADASTRO).forEach(n => { try { _organizarInativos(ss.getSheetByName(n)); } catch (e) {} });
+}
+
+// ─── DADOS DE EXEMPLO (teste) ─────────────────────────────────────────────────
+// Menu ⚙️ Patrimônio SC → 🧪 Criar bens de exemplo. Números 009901 a 009911,
+// observação "EXEMPLO". Fotos do Unsplash (uso livre). Apagar: 🧪 Apagar bens de exemplo.
+
+const EXEMPLO_MARCA = 'EXEMPLO (dado fictício para teste)';
+const _UNS = id => `https://images.unsplash.com/photo-${id}?w=1280&q=80&fm=jpg&fit=max`;
+
+function _exCadastro(nomeAba, nome, extra, email) {
+  const extraK = Object.keys(extra || {});
+  const achado = _lerObjs(nomeAba).find(x => !_ehInativo(x.ativo) && _normNome(x.nome) === _normNome(nome)
+    && extraK.every(k => x[k] === extra[k]));
+  if (achado) return achado.id;
+  return salvarItem(nomeAba, { nome, ativo: true, ...(extra || {}) }, email).id;
+}
+
+function criarDadosExemplo() {
+  const email = Session.getActiveUser().getEmail() || 'exemplo';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  const feitos = [], pulados = [];
+  try {
+    // Setores e locais
+    const S = {}, L = {};
+    const estrutura = {
+      'UTI Adulto': ['Leito 01', 'Leito 02', 'Posto de enfermagem'],
+      'Pronto Socorro': ['Recepção', 'Triagem', 'Sala de medicação'],
+      'Internação': ['Quarto 101', 'Quarto 102'],
+      'Administração': ['Financeiro', 'Faturamento', 'Recursos Humanos'],
+      'Farmácia': ['Farmácia central'],
+    };
+    Object.keys(estrutura).forEach(s => {
+      S[s] = _exCadastro('Setores', s, null, email);
+      estrutura[s].forEach(l => { L[s + '|' + l] = _exCadastro('Locais', l, { setor_id: S[s] }, email); });
+    });
+    // Grupos e subgrupos
+    const G = {}, SG = {};
+    const grupos = {
+      'Equipamentos Hospitalares': ['Monitor Multiparâmetro', 'Bomba de Infusão', 'Cadeira de Rodas'],
+      'Mobiliário Hospitalar': ['Cama Hospitalar'],
+      'Móveis': ['Cadeira', 'Mesa'],
+      'Informática': ['Computador', 'Impressora'],
+      'Climatização': ['Ar-condicionado Split'],
+      'Eletrodomésticos': ['Refrigerador'],
+    };
+    Object.keys(grupos).forEach(g => {
+      G[g] = _exCadastro('Grupos', g, null, email);
+      grupos[g].forEach(sg => { SG[sg] = _exCadastro('Subgrupos', sg, { grupo_id: G[g] }, email); });
+    });
+    // Pessoas (sem WhatsApp)
+    _abaPessoas();
+    [['Ana Paula Ribeiro', 'Diretora Administrativa'], ['Carlos Eduardo Mendes', 'Gerente Financeiro'],
+     ['Juliana Ferreira', 'Enfermeira Chefe da UTI'], ['Marcos Vinícius Souza', 'Coordenador do Pronto Socorro'],
+     ['Fernanda Lima', 'Supervisora de Enfermagem'], ['Roberto Almeida', 'Técnico de Informática']]
+      .forEach(([nome, cargo]) => _exCadastro('Pessoas', nome, null, email) && atualizarLinhaPorId('Pessoas',
+        _lerObjs('Pessoas').find(p => _normNome(p.nome) === _normNome(nome)).id, { cargo }));
+
+    // Bens: [nº, descrição, grupo, subgrupo, setor, local, estado, marca, modelo, série, valor, foto]
+    const bens = [
+      ['009901', 'Monitor multiparamétrico 12"', 'Equipamentos Hospitalares', 'Monitor Multiparâmetro', 'UTI Adulto', 'Leito 01', 'BOM', 'Mindray', 'iMEC 12', 'MR12A3345', '18500', '1513224502586-d1e602410265'],
+      ['009902', 'Monitor multiparamétrico de leito', 'Equipamentos Hospitalares', 'Monitor Multiparâmetro', 'UTI Adulto', 'Leito 02', 'ÓTIMO', 'Philips', 'IntelliVue MX450', 'PH450-7781', '32000', '1614101062781-09a8dfb90dce'],
+      ['009903', 'Bomba de infusão volumétrica', 'Equipamentos Hospitalares', 'Bomba de Infusão', 'UTI Adulto', 'Posto de enfermagem', 'BOM', 'B. Braun', 'Infusomat Space', 'BB-55120', '9800', '1585960691786-a593e76d3847'],
+      ['009904', 'Cama hospitalar elétrica 3 movimentos', 'Mobiliário Hospitalar', 'Cama Hospitalar', 'Internação', 'Quarto 101', 'REGULAR', 'Linet', 'Eleganza 1', 'LN-90231', '14500', '1710074213379-2a9c2653046a'],
+      ['009905', 'Cadeira de rodas adulto', 'Equipamentos Hospitalares', 'Cadeira de Rodas', 'Pronto Socorro', 'Recepção', 'RUIM', 'Jaguaribe', 'Fit', '', '1200', '1565615833231-e8c91a38a012'],
+      ['009906', 'Computador desktop com monitor 24"', 'Informática', 'Computador', 'Administração', 'Financeiro', 'BOM', 'Dell', 'OptiPlex 3000', 'DL3000-88412', '4800', '1614624533048-a9c2f9cb5a96'],
+      ['009907', 'Impressora multifuncional laser', 'Informática', 'Impressora', 'Administração', 'Recursos Humanos', 'BOM', 'HP', 'LaserJet MFP M428', 'HPM428-1190', '3200', '1612815154858-60aa4c59eaa6'],
+      ['009908', 'Ar-condicionado split 12.000 BTU', 'Climatização', 'Ar-condicionado Split', 'Pronto Socorro', 'Triagem', 'REGULAR', 'LG', 'Dual Inverter', 'LG12K-5521', '2900', '1718203862467-c33159fdc504'],
+      ['009909', 'Cadeira de escritório giratória', 'Móveis', 'Cadeira', 'Administração', 'Faturamento', 'BOM', 'Cavaletti', 'Start', '', '650', '1579487785973-74d2ca7abdd5'],
+      ['009910', 'Mesa de escritório 1,20 m', 'Móveis', 'Mesa', 'Administração', 'Faturamento', 'ÓTIMO', '', '', '', '780', '1497215728101-856f4ea42174'],
+      ['009911', 'Refrigerador para medicamentos', 'Eletrodomésticos', 'Refrigerador', 'Farmácia', 'Farmácia central', 'PÉSSIMO', 'Consul', 'CRB39', 'CS39-4410', '2400', '1721613877687-c9099b698faa'],
+    ];
+    const abaBens = _abaSS('Bens');
+    const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
+    for (const [num, desc, g, sg, s, l, estado, marca, modelo, serie, valor, foto] of bens) {
+      if (validarNumeroPatrimonio(num, null)) { pulados.push(num); continue; }
+      const id = Utilities.getUuid();
+      const pastaId = criarPastaBem(`${num} - ${desc}`);
+      const bem = {
+        id, patrimonio: num, patrimonio_alternativo: '', descricao: desc,
+        grupo_id: G[g], subgrupo_id: SG[sg], setor_id: S[s], local_id: L[s + '|' + l],
+        estado_conservacao: estado, status: 'ATIVO', marca, modelo, numero_serie: serie, valor,
+        observacoes: EXEMPLO_MARCA, lancado_wareline: false, pasta_drive: pastaId,
+        criado_em: new Date().toISOString(), criado_por: email,
+      };
+      abaBens.appendRow(header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : ''));
+      registrarMovimentacao({ bem_id: id, tipo: 'INCORPORACAO', detalhes: JSON.stringify({ patrimonio: num, local_id: bem.local_id }) }, email);
+      try {
+        const resp = UrlFetchApp.fetch(_UNS(foto), { muteHttpExceptions: true });
+        if (resp.getResponseCode() === 200) {
+          const pastaFotos = obterOuCriarPasta('fotos', DriveApp.getFolderById(pastaId));
+          const arq = pastaFotos.createFile(resp.getBlob().setName(`${num} - foto 1.jpg`));
+          arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+          salvarItem('Fotos', { bem_id: id, link_original: arq.getUrl(), link_editada: '', legenda: 'Foto ilustrativa (Unsplash)', ordem: 0 }, email);
+        }
+      } catch (e) { Logger.log('Foto ' + num + ': ' + e.message); }
+      feitos.push(num);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  _atualizarVisaoSeguro();
+  const msg = `Bens de exemplo criados: ${feitos.join(', ') || 'nenhum'}` + (pulados.length ? `\nJá existiam (pulados): ${pulados.join(', ')}` : '');
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
+}
+
+function apagarDadosExemplo() {
+  const bens = _lerObjs('Bens').filter(b => String(b.observacoes) === EXEMPLO_MARCA);
+  const ids = new Set(bens.map(b => b.id));
+  if (!ids.size) { try { SpreadsheetApp.getUi().alert('Nenhum bem de exemplo encontrado.'); } catch (e) {} return; }
+  const links = [];
+  ['Fotos', 'Documentos', 'Movimentacoes', 'InventarioItens', 'RetiradaItens', 'DesincorporacaoItens']
+    .forEach(n => { try { _apagarLinhasPorBem(n, ids, o => { if (o.link_original) links.push(o.link_original); if (o.link_editada) links.push(o.link_editada); if (o.link) links.push(o.link); }); } catch (e) {} });
+  bens.forEach(b => _lixeiraBem(b, []));
+  links.forEach(l => moverParaLixeira(l));
+  _apagarLinhasPorIdSet('Bens', ids);
+  _atualizarVisaoSeguro();
+  try { SpreadsheetApp.getUi().alert(`${ids.size} bens de exemplo apagados (pastas na lixeira do Drive). Setores, grupos e pessoas ficam.`); } catch (e) {}
+}
+
+function _apagarLinhasPorIdSet(nomeAba, ids) {
+  const aba = _abaSS(nomeAba);
+  const vals = aba.getDataRange().getValues();
+  const iId = vals[0].indexOf('id');
+  for (let r = vals.length - 1; r >= 1; r--) if (ids.has(vals[r][iId])) aba.deleteRow(r + 1);
 }
