@@ -26,7 +26,7 @@ function _htmlTermoForm() {
       <div id="tr-eu-lista" class="lista-sugestoes"></div>
     </div>
 
-    <button class="btn-secundario w100" onclick="_trEditarTextos()">✏️ Editar o texto do termo</button>
+    <button class="btn-secundario w100" onclick="_trEditarTextos()">${ic('lapis')} Editar o texto do termo</button>
   `;
 }
 
@@ -244,16 +244,16 @@ async function _retGerarTermo() {
 async function abrirTermo(retId) {
   navegar('termo');
   const tela = document.getElementById('tela-termo');
-  tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="voltarTela('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
+  tela.innerHTML = `${cabForm("voltarTela('inicio')", 'Termo')}
     <p class="texto-suave texto-centro" style="padding:40px">Carregando...</p>`;
   try {
     _termo.atual = await chamarBackend('statusTermo', { retirada_id: retId });
     _renderTermo();
     _trGuardarStatusLocal(_termo.atual).catch(() => {});
   } catch (e) {
-    tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="voltarTela('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
+    tela.innerHTML = `${cabForm("voltarTela('inicio')", 'Termo')}
       <p class="texto-suave texto-centro" style="padding:40px">Não foi possível abrir o termo (${escHTML(e.message)}).<br>Precisa de internet.</p>
-      <button class="btn-secundario w100" onclick="abrirTermo('${escHTML(retId)}')">Tentar de novo</button>`;
+      <button class="btn-secundario w100" onclick="abrirTermo('${escHTML(retId)}')">${ic('sincronizar')} Tentar de novo</button>`;
   }
 }
 
@@ -261,59 +261,55 @@ function _renderTermo() {
   const t = _termo.atual;
   const st = String(t.termo_status || '');
   const completo = st === 'COMPLETO';
-  const chip = st.startsWith('CANCELADO') ? '<span class="tr-chip tr-nao">🚫 Cancelado (desincorporação estornada)</span>'
-    : completo ? '<span class="tr-chip tr-ok">✅ Completo</span>'
-    : st.startsWith('RECUSADO') ? '<span class="tr-chip tr-nao">❌ Alguém não concordou</span>'
-    : '<span class="tr-chip tr-pend">⏳ Aguardando</span>';
+  const chip = st.startsWith('CANCELADO') ? `<span class="tr-chip tr-nao">${ic('proibido')} Cancelado (desincorporação estornada)</span>`
+    : completo ? `<span class="tr-chip tr-ok">${ic('check')} Completo</span>`
+    : st.startsWith('RECUSADO') ? `<span class="tr-chip tr-nao">${ic('erro')} Alguém não concordou</span>`
+    : `<span class="tr-chip tr-pend">${ic('ampulheta')} Aguardando</span>`;
   const qualquerLink = (t.participantes[0] || {}).link;
 
   document.getElementById('tela-termo').innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
-      <h2>Termo ${escHTML(t.codigo)}</h2>
-    </div>
+    ${cabForm("voltarTela('inicio')", 'Termo ' + escHTML(t.codigo), t.tipo === 'BAIXA' ? 'Desincorporação' : 'Retirada')}
     <div style="margin-bottom:14px">${chip}</div>
-    <div style="padding:12px;border-radius:10px;background:var(--cor-fundo-alt);margin-bottom:14px;font-size:calc(14px * var(--ft, 1))">
-      ${t.bens.map(b => `<div><b>${escHTML(b.patrimonio)}</b> ${escHTML(b.descricao || '')}</div>`).join('')}
-      <div style="opacity:.7;margin-top:6px">${t.tipo === 'BAIXA' ? '🗑️ Desincorporação · ' : ''}${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>
-    </div>
-    ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">📄 Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
-    ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">💾 Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
+    ${formCard('Bens', 'caixa', t.tipo === 'BAIXA' ? 'vermelho' : 'laranja',
+      t.bens.map(b => `<div class="tr-bem"><span class="bem-mini-num">${escHTML(b.patrimonio)}</span><span class="bem-mini-desc">${escHTML(b.descricao || '')}</span></div>`).join('') +
+      `<div class="tr-motivo">${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>`, `${t.bens.length}`)}
+    ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">${ic('documento')} Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
+    ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
       <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
-    ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">👁 Ver como está o termo</a>` : ''}
-    ${t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'))).join('')}
-    <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">🔄 Atualizar</button>
+    ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
+    ${formCard('Quem participa', 'assinar', 'azul', t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'))).join(''))}
+    <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">${ic('sincronizar')} Atualizar</button>
     <div style="height:20px"></div>`;
 }
 
 function _htmlParticipante(p, cancelado) {
   let estado, acoes = '';
   if (p.tipo === 'aprovacao') {
-    if (p.resposta === 'APROVADO') estado = `<span class="tr-ok">✅ De acordo em ${escHTML(p.assinado_em)}</span>`;
-    else if (p.resposta === 'RECUSADO') estado = `<span class="tr-nao">❌ Não concorda: ${escHTML(p.observacao || '')}</span>`;
-    else if (p.expirado) estado = `<span class="tr-nao">⏰ O link venceu</span>`;
-    else estado = `<span class="tr-pend">⏳ Aguardando o de acordo</span>`;
+    if (p.resposta === 'APROVADO') estado = `<span class="tr-ok">${ic('check')} De acordo em ${escHTML(p.assinado_em)}</span>`;
+    else if (p.resposta === 'RECUSADO') estado = `<span class="tr-nao">${ic('erro')} Não concorda: ${escHTML(p.observacao || '')}</span>`;
+    else if (p.expirado) estado = `<span class="tr-nao">${ic('relogio')} O link venceu</span>`;
+    else estado = `<span class="tr-pend">${ic('ampulheta')} Aguardando o de acordo</span>`;
     if (p.resposta !== 'APROVADO') {
       if (p.resposta === 'RECUSADO' || p.expirado) {
-        acoes = `<button class="btn-secundario" style="flex:1" onclick="_trNovoLink('${p.id}')">🔄 Gerar novo link</button>`;
+        acoes = `<button class="btn-secundario" style="flex:1" onclick="_trNovoLink('${p.id}')">${ic('sincronizar')} Gerar novo link</button>`;
       } else {
-        acoes = `<button class="btn-primario btn-whats" style="flex:1" onclick="_trWhatsApp('${p.id}')">📲 Enviar no WhatsApp</button>
-          <button class="btn-secundario" style="flex:0 0 auto" onclick="_trCompartilhar('${p.id}')" title="Outro app">🔗</button>`;
+        acoes = `<button class="btn-primario btn-whats" style="flex:1" onclick="_trWhatsApp('${p.id}')">${ic('mensagem')} Enviar no WhatsApp</button>
+          <button class="btn-secundario" style="flex:0 0 auto" onclick="_trCompartilhar('${p.id}')" title="Outro app">${ic('compartilhar')}</button>`;
       }
     }
   } else {
-    if (p.feito) estado = `<span class="tr-ok">✍️ Assinado em ${escHTML(p.assinado_em)}</span>`;
+    if (p.feito) estado = `<span class="tr-ok">${ic('assinar')} Assinado em ${escHTML(p.assinado_em)}</span>`;
     else {
-      estado = `<span class="tr-pend">⏳ Falta assinar</span>`;
-      acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">✍️ Assinar agora</button>`;
+      estado = `<span class="tr-pend">${ic('ampulheta')} Falta assinar</span>`;
+      acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar agora</button>`;
     }
   }
   if (cancelado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
   const tel = p.telefone ? ` · ${escHTML(_trTelVisivel(p.telefone))}` : '';
   return `<div class="tr-pessoa">
     <div class="tr-papel">${escHTML(p.rotulo)}</div>
-    <div style="font-weight:600">${escHTML(p.nome)}<span style="font-weight:400;opacity:.6">${tel}</span></div>
-    <div style="font-size:calc(13px * var(--ft, 1));margin-top:2px">${estado}</div>
+    <div class="cad-nome">${escHTML(p.nome)}<span class="tr-tel">${tel}</span></div>
+    <div class="tr-estado">${estado}</div>
     ${acoes ? `<div style="display:flex;gap:8px;margin-top:10px">${acoes}</div>` : ''}
   </div>`;
 }

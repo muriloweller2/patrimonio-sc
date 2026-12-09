@@ -21,9 +21,11 @@ async function renderizarPendencias() {
   const lista = document.getElementById('lista-pendencias');
   if (!lista) return;
 
+  const marcar = document.getElementById('btn-marcar-todos');
+  if (marcar) marcar.innerHTML = `${ic('check')} Marcar todos`;
   const itens = await filaListar();
   if (itens.length === 0) {
-    lista.innerHTML = '<p class="texto-suave texto-centro">Nenhuma pendência</p>';
+    lista.innerHTML = `<div class="form-vazio pend-vazio">${ic('check')}<span>Nada aguardando envio</span></div>`;
     _esconder('btn-marcar-todos');
     _esconder('btn-enviar-selecionados');
     return;
@@ -44,40 +46,45 @@ async function renderizarPendencias() {
   let html = '';
   for (const [dia, grupo] of Object.entries(porDia).sort().reverse()) {
     const antigo = dia < hoje;
-    html += `<div class="pendencias-dia ${antigo ? 'pendencias-dia-antiga' : ''}">
-      <div class="pendencias-dia-label">${dia === hoje ? 'Hoje' : formatarData(dia)}${antigo ? ' ⚠️' : ''}</div>`;
-    for (const item of grupo) {
-      html += itemPendenciaHTML(item);
-    }
-    html += '</div>';
+    const titulo = (dia === hoje ? 'Hoje' : formatarData(dia)) + (antigo ? ' · ainda não enviado' : '');
+    html += `<div class="pendencias-dia ${antigo ? 'pendencias-dia-antiga' : ''}">` +
+      formCard(titulo, antigo ? 'alerta' : 'relogio', antigo ? 'laranja' : 'azul',
+        grupo.map(itemPendenciaHTML).join(''), `${grupo.length}`) + '</div>';
   }
   lista.innerHTML = html;
   _atualizarBotaoEnviar();
 }
 
 function itemPendenciaHTML(item) {
-  const icone = { INCORPORACAO:'➕', ALTERACAO:'✏️', TRANSFERENCIA:'⇄', RETIRADA:'🚚', RETORNO:'↩️', BAIXA:'🗑️', DESINCORPORACAO:'🗑️', RASCUNHO:'📝', INVENTARIO_ITEM:'📊', ANEXO:'📎' }[item.action] || '📋';
-  const estadoClass = item.estado === 'erro' ? 'color:#d9483b' : '';
+  const [icone, cor, nomeTipo] = {
+    INCORPORACAO: ['mais', 'verde', 'Incorporação'], ALTERACAO: ['lapis', 'azul', 'Alteração'],
+    TRANSFERENCIA: ['transferir', 'roxo', 'Transferência'], RETIRADA: ['caminhao', 'laranja', 'Retirada'],
+    RETORNO: ['desfazer', 'verde', 'Retorno'], BAIXA: ['lixeira', 'vermelho', 'Baixa'],
+    DESINCORPORACAO: ['lixeira', 'vermelho', 'Desincorporação'], RASCUNHO: ['documento', 'amarelo', 'Rascunho'],
+    INVENTARIO_ITEM: ['prancheta', 'azul', 'Inventário'], ANEXO: ['clipe', 'azul', 'Anexo'],
+  }[item.action] || ['documento', 'azul', item.action];
   const hora = item.quando.slice(11, 16);
   const d = item.data || {};
   const desc = [d.patrimonio, d.descricao].filter(Boolean).join(' · ') || item.id.slice(0, 8);
   const editavel = ['RASCUNHO', 'INCORPORACAO'].includes(item.action);
-  const nomeAcao = item.action === 'RASCUNHO' ? 'RASCUNHO · toque para completar' : item.action;
+  const nomeAcao = item.action === 'RASCUNHO' ? 'Rascunho · toque para completar' : nomeTipo;
   const foto = (item.fotos || [])[0];
 
   return `
-  <div class="item-pendencia" data-id="${item.id}">
+  <div class="item-pendencia ${item.estado === 'erro' ? 'pend-com-erro' : ''}" data-id="${item.id}">
     <input type="checkbox" class="item-pendencia-check" data-id="${item.id}"
       onchange="_atualizarBotaoEnviar()" ${item.estado === 'erro' ? '' : ''}>
-    ${foto?.base64 ? `<img src="data:image/jpeg;base64,${foto.base64_editada || foto.base64}" style="width:44px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0" ${editavel ? `onclick="abrirItemFila('${item.id}')"` : ''}>` : ''}
+    ${foto?.base64 ? `<img class="pend-foto" src="data:image/jpeg;base64,${foto.base64_editada || foto.base64}" ${editavel ? `onclick="abrirItemFila('${item.id}')"` : ''}>`
+      : `<span class="pend-ic c-${cor}">${ic(icone)}</span>`}
     <div class="item-pendencia-info" ${editavel ? `onclick="abrirItemFila('${item.id}')" style="cursor:pointer"` : ''}>
-      <div class="item-pendencia-tipo">${icone} ${nomeAcao}</div>
+      <div class="item-pendencia-tipo">${nomeAcao}</div>
       <div class="item-pendencia-desc">${escHTML(desc)}</div>
-      <div class="item-pendencia-hora">${hora}${item.estado === 'arquivos' ? ' · ⏳ registro enviado, fotos ainda subindo' : ''}</div>
-      ${item.estado === 'erro' ? `<div class="item-pendencia-status" style="${estadoClass}">Erro: ${escHTML(item.erro)} <button onclick="tentarNovamente('${item.id}')" style="font-size:calc(12px * var(--ft, 1));text-decoration:underline;border:none;background:none;cursor:pointer;color:inherit">Tentar de novo</button></div>` : ''}
+      <div class="item-pendencia-hora">${ic('relogio')} ${hora}${item.estado === 'arquivos' ? ` · ${ic('ampulheta')} registro enviado, fotos ainda subindo` : ''}</div>
+      ${item.estado === 'erro' ? `<div class="item-pendencia-status pend-erro">${ic('alerta')} ${escHTML(item.erro)}</div>
+        <button class="pend-retentar" onclick="tentarNovamente('${item.id}')">${ic('sincronizar')} Tentar de novo</button>` : ''}
     </div>
-    ${editavel ? `<span style="opacity:.4;font-size:calc(14px * var(--ft, 1))">✏️</span>` : ''}
-    <button onclick="cancelarItemFila('${item.id}')" class="btn-icone" title="Cancelar" style="color:var(--cor-texto-suave);font-size:calc(14px * var(--ft, 1))">✕</button>
+    ${editavel ? `<span class="pend-editar" onclick="abrirItemFila('${item.id}')">${ic('lapis')}</span>` : ''}
+    <button onclick="cancelarItemFila('${item.id}')" class="btn-icone pend-cancelar" title="Cancelar">${ic('fechar')}</button>
   </div>`;
 }
 
@@ -85,7 +92,7 @@ function _atualizarBotaoEnviar() {
   const checks = document.querySelectorAll('.item-pendencia-check:checked');
   const btn = document.getElementById('btn-enviar-selecionados');
   if (btn) {
-    btn.textContent = checks.length > 0 ? `Enviar ${checks.length} selecionado${checks.length > 1 ? 's' : ''}` : 'Enviar selecionados';
+    btn.innerHTML = `${ic('enviar')} ` + (checks.length > 0 ? `Enviar ${checks.length} selecionado${checks.length > 1 ? 's' : ''}` : 'Enviar selecionados');
     btn.disabled = checks.length === 0;
   }
 }

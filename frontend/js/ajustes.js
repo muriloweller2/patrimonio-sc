@@ -129,13 +129,10 @@ async function _renderAjustes() {
   const lenteNome = ajuste('lente') ? (ajuste('lente_nome') || 'Lente escolhida') : 'Automática (traseira principal)';
 
   tela.innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
-      <h2>Ajustes</h2>
-    </div>
+    ${cabForm("voltarTela('mais')", 'Ajustes', 'Preferências deste celular')}
 
     <div class="aj-secao">
-      <h3>👤 Usuário</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-azul">${ic('usuario')}</span><span>Usuário</span></div>
       <div class="aj-linha aj-col">
         <span class="aj-texto"><span>Seu nome</span><small>Vai nos registros enviados (junto com o e-mail ${escHTML(u.email || '')})</small></span>
         <input type="text" class="campo-input" maxlength="60" value="${escHTML(ajuste('nome'))}"
@@ -156,11 +153,11 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
-      <h3>📷 Câmera e fotos</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-roxo">${ic('camera')}</span><span>Câmera e fotos</span></div>
       <div class="aj-linha aj-col">
         <span class="aj-texto"><span>Lente padrão</span><small>${escHTML(lenteNome)}</small></span>
         <div id="aj-lentes" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn-secundario" onclick="_ajDetectarLentes()">🔎 Escolher lente</button>
+          <button class="btn-secundario" onclick="_ajDetectarLentes()">${ic('camera')} Escolher lente</button>
           ${ajuste('lente') ? `<button class="btn-secundario" onclick="salvarAjuste('lente','');_renderAjustes()">Voltar à automática</button>` : ''}
         </div>
       </div>
@@ -172,14 +169,14 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
-      <h3>🔍 Leitura de plaquetas</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-verde">${ic('busca')}</span><span>Leitura de plaquetas</span></div>
       ${_ajToggle('vibrar', 'Vibrar ao ler')}
       ${_ajToggle('som', 'Apitar ao ler', '<a href="#" onclick="event.preventDefault();_bip()">Ouvir o apito</a>')}
       ${_ajToggle('confirmar_ocr', 'Confirmar número lido pela imagem', 'Desligado: aceita direto (mais rápido, mais risco de erro)')}
     </div>
 
     <div class="aj-secao">
-      <h3>🔔 Avisos</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-amarelo">${ic('sino')}</span><span>Avisos</span></div>
       <label class="aj-linha">
         <span class="aj-texto"><span>Notificar quando alguém responder um termo</span><small>Com o app aberto ou em segundo plano. Na tela sempre aparece o aviso.</small></span>
         <input type="checkbox" class="aj-switch" ${ajuste('avisos_termo') && window.Notification?.permission === 'granted' ? 'checked' : ''}
@@ -188,14 +185,14 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
-      <h3>🔄 Sincronização</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-azul">${ic('sincronizar')}</span><span>Sincronização</span></div>
       <div class="aj-linha"><span class="aj-texto"><span>Conexão agora</span></span><b>${con.nome}</b></div>
       <div class="aj-linha"><span class="aj-texto"><span>Última sincronização</span></span>
         <b>${ultima ? new Date(ultima).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nunca'}</b></div>
-      <button class="btn-primario w100" onclick="_ajSincronizar(this)">🔄 Sincronizar agora</button>
+      <button class="btn-primario w100" onclick="_ajSincronizar(this)">${ic('sincronizar')} Sincronizar agora</button>
       ${_ajToggle('so_wifi', 'Enviar só no Wi-Fi', 'Bloqueia o envio das pendências nos dados móveis')}
       <div class="aj-linha"><span class="aj-texto"><span>Aguardando envio</span></span>
-        <b>${fila.length}${comErro ? ` · <span style="color:#d9483b">${comErro} com erro</span>` : ''}</b></div>
+        <b>${fila.length}${comErro ? ` · <span class="aj-erro">${comErro} com erro</span>` : ''}</b></div>
       <div style="display:flex;gap:8px">
         <button class="btn-secundario" style="flex:1" onclick="navegar('pendencias')">Ver fila</button>
         ${comErro ? `<button class="btn-secundario" style="flex:1" onclick="_ajReenviarErros()">Reenviar ${comErro} com erro</button>` : ''}
@@ -203,26 +200,26 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
-      <h3>💾 Dados do aparelho</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-laranja">${ic('salvar')}</span><span>Dados do aparelho</span></div>
       <div class="aj-linha"><span class="aj-texto"><span>Espaço usado pelo app</span></span><b id="aj-espaco">calculando…</b></div>
-      <button class="btn-secundario w100" onclick="_ajExportarBackup()">⬇️ Exportar backup da fila (${fila.length})</button>
-      <button class="btn-secundario w100" onclick="_ajImportarBackup()">⬆️ Importar backup</button>
-      <button class="btn-secundario w100" onclick="_ajLimparCache()">🧹 Limpar dados baixados</button>
+      <button class="btn-secundario w100" onclick="_ajExportarBackup()">${ic('baixar')} Exportar backup da fila (${fila.length})</button>
+      <button class="btn-secundario w100" onclick="_ajImportarBackup()">${ic('enviar')} Importar backup</button>
+      <button class="btn-secundario w100" onclick="_ajLimparCache()">${ic('borracha')} Limpar dados baixados</button>
       <small class="aj-nota">Limpar apaga só a cópia da planilha guardada no celular (baixa de novo). A fila de envio não é apagada.</small>
     </div>
 
     <div class="aj-secao">
-      <h3>🎨 Aparência</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-roxo">${ic('paleta')}</span><span>Aparência</span></div>
       ${_ajOpcoes('tema', 'Tema', [['escuro', 'Escuro'], ['claro', 'Claro'], ['auto', 'Automático']])}
       ${_ajOpcoes('fonte', 'Tamanho da letra', [['muito_pequeno', 'Muito pequeno'], ['pequeno', 'Pequeno'], ['normal', 'Normal'], ['grande', 'Grande'], ['muito_grande', 'Muito grande']])}
     </div>
 
     <div class="aj-secao">
-      <h3>ℹ️ Sobre</h3>
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-azul">${ic('alerta')}</span><span>Sobre</span></div>
       <div class="aj-linha"><span class="aj-texto"><span>Versão do app</span></span><b id="aj-versao">${APP_CONFIG.VERSAO}</b></div>
       <div class="aj-linha"><span class="aj-texto"><span>Versão do servidor</span></span><b>${escHTML(meta.versao_backend || '—')}</b></div>
-      <button class="btn-secundario w100" onclick="forcarAtualizacao()">⟳ Forçar atualização do app</button>
-      ${meta.planilha_url ? `<a class="btn-secundario w100" style="display:block;text-align:center;text-decoration:none" href="${escHTML(meta.planilha_url)}" target="_blank" rel="noopener">📊 Abrir a planilha</a>`
+      <button class="btn-secundario w100" onclick="forcarAtualizacao()">${ic('sincronizar')} Forçar atualização do app</button>
+      ${meta.planilha_url ? `<a class="btn-secundario w100" style="display:block;text-align:center;text-decoration:none" href="${escHTML(meta.planilha_url)}" target="_blank" rel="noopener">${ic('grafico')} Abrir a planilha</a>`
         : `<small class="aj-nota">O link da planilha aparece depois de sincronizar.</small>`}
     </div>
   `;

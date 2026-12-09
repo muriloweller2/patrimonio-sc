@@ -25,19 +25,16 @@ async function iniciarCadastros() {
 
 function _htmlCadastros() {
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
-      <h2>Cadastros</h2>
-    </div>
+    ${cabForm("voltarTela('mais')", 'Cadastros', 'Listas usadas nos formulários')}
     <div class="cad-tabs" id="cad-tabs-row">
       ${Object.entries(_cadNomes).map(([id, label]) =>
         `<button id="tab-${id}" class="tab-btn ${_cadTab === id ? 'tab-ativo' : ''}" onclick="_mudarCadTab('${id}')">${label}</button>`
       ).join('')}
     </div>
-    <div style="display:flex;gap:8px;margin:12px 0">
-      <input type="text" id="cad-busca" class="campo-busca" style="flex:1" placeholder="Buscar..."
-        oninput="_renderCadTab()">
-      <button class="btn-primario btn-incorporar" onclick="_cadNovo()">+ Novo</button>
+    <div class="cad-barra">
+      <div class="cad-busca-caixa">${ic('busca')}<input type="text" id="cad-busca" class="campo-busca" placeholder="Buscar..."
+        oninput="_renderCadTab()"></div>
+      <button class="btn-quadrado btn-quadrado-primario" onclick="_cadNovo()" title="Novo">${ic('mais')}</button>
     </div>
     <div id="cad-lista"></div>
   `;
@@ -64,7 +61,7 @@ async function _renderCadTab() {
     .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
 
   if (filtrados.length === 0) {
-    lista.innerHTML = `<p class="texto-suave texto-centro" style="padding:24px">Nenhum item encontrado</p>`;
+    lista.innerHTML = `<div class="form-vazio">Nenhum item encontrado</div>`;
     return;
   }
 
@@ -72,31 +69,32 @@ async function _renderCadTab() {
   const grupos = _cadTab === 'subgrupos' ? (await cacheLer('grupos')) || [] : [];
   const setores = _cadTab === 'locais' ? (await cacheLer('setores')) || [] : [];
 
-  lista.innerHTML = filtrados.map(item => {
+  const icTab = { setores: 'hospital', locais: 'local', grupos: 'pastas', subgrupos: 'pasta', empresas: 'caixa', transportadoras: 'caminhao', responsaveisFinanceiro: 'usuario', pessoas: 'usuario' }[_cadTab] || 'pasta';
+  lista.innerHTML = `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-azul">${ic(icTab)}</span><span>${_cadNomes[_cadTab] || ''}</span><span class="form-card-sub">${filtrados.length}</span></div>` + filtrados.map(item => {
     let extra = '';
     if (_cadTab === 'subgrupos' && item.grupo_id) {
       const g = grupos.find(g => g.id === item.grupo_id);
-      if (g) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.5">${escHTML(g.nome)}</div>`;
+      if (g) extra = `<div class="cad-sub">${escHTML(g.nome)}</div>`;
     }
     if (_cadTab === 'locais' && item.setor_id) {
       const s = setores.find(s => s.id === item.setor_id);
-      if (s) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.5">${escHTML(s.nome)}</div>`;
+      if (s) extra = `<div class="cad-sub">${escHTML(s.nome)}</div>`;
     }
     if (_cadTab === 'pessoas') {
-      const partes = [item.cargo, item.whatsapp ? '📱 ' + _trTelVisivel(item.whatsapp) : '', item.documento ? 'Doc. ' + item.documento : ''].filter(Boolean);
-      if (partes.length) extra = `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">${escHTML(partes.join(' · '))}</div>`;
+      const partes = [item.cargo, item.whatsapp ? _trTelVisivel(item.whatsapp) : '', item.documento ? 'Doc. ' + item.documento : ''].filter(Boolean);
+      if (partes.length) extra = `<div class="cad-sub">${escHTML(partes.join(' · '))}</div>`;
     }
     return `
-      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--cor-borda);margin-bottom:6px">
-        <div style="flex:1;min-width:0">
-          <div style="font-weight:600">${escHTML(item.nome)}</div>
+      <div class="cad-item">
+        <div class="cad-item-txt">
+          <div class="cad-nome">${escHTML(item.nome)}</div>
           ${extra}
         </div>
-        <button onclick="_cadRenomear('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone" title="Renomear">✏️</button>
-        <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone" title="Desativar" style="opacity:.5">🗑</button>
+        <button onclick="_cadRenomear('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone" title="Editar">${ic('lapis')}</button>
+        <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
       </div>
     `;
-  }).join('');
+  }).join('') + '</section>';
 }
 
 function _cadNovo() {
@@ -122,7 +120,7 @@ function _cadNovo() {
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>Novo ${nomeTipo}</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
+      <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Nome *</label>
@@ -153,7 +151,7 @@ function _cadRenomear(id, nomeAtual) {
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>Renomear</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
+      <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo">
       <input id="cad-ren-nome" type="text" class="campo-input" value="${escHTML(nomeAtual)}"
@@ -207,7 +205,7 @@ async function _pessoaForm(id) {
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>${id ? 'Editar pessoa' : 'Nova pessoa'}</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
+      <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo"><label class="campo-label">Nome *</label>
       <input id="pes-nome" type="text" class="campo-input" value="${escHTML(p.nome || '')}"></div>
@@ -300,7 +298,7 @@ async function abrirNovoCadastro(tipo, nomeInicial = '', onCriado) {
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>Novo ${_CAD_ROTULO[tipo]}</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
+      <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Nome *</label>

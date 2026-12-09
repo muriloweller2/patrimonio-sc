@@ -575,3 +575,59 @@ body:not(.tema-escuro) .inv-erro { color: #DC2626; }
 .inv-motivo-item { padding: 10px 12px; border-radius: 12px; background: var(--cor-fundo); margin-bottom: 8px; }
 .inv-motivo-item:last-child { margin-bottom: 0; }
 .inv-motivo-item .bem-mini-txt { display: flex; flex-direction: column; }
+
+/* Pendências */
+.pend-acoes { display: flex; gap: 8px; }
+.pend-acoes .btn-enviar-fila { flex: 1; }
+.pend-acoes button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.lista-pendencias .form-card { margin-bottom: 0; }
+.lista-pendencias .item-pendencia { background: var(--cor-fundo); border: 1px solid var(--cor-borda); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+.lista-pendencias .item-pendencia:last-child { margin-bottom: 0; }
+.item-pendencia-tipo { text-transform: none; letter-spacing: 0; font-size: calc(13px * var(--ft, 1)); color: var(--cor-texto-suave); font-weight: 600; }
+.item-pendencia-desc { font-weight: 600; color: var(--cor-texto); }
+.item-pendencia-hora .ic { width: 12px; height: 12px; }
+.pend-foto { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
+.pend-ic { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pend-ic .ic { width: 20px; height: 20px; }
+.pend-editar { color: var(--cor-texto-suave); cursor: pointer; display: flex; }
+.pend-editar .ic { width: 18px; height: 18px; }
+.pend-cancelar { color: var(--cor-texto-suave); }
+.pend-erro { color: #F87171; margin-top: 4px; }
+body:not(.tema-escuro) .pend-erro { color: #DC2626; }
+.pend-com-erro { border-color: color-mix(in srgb, #EF4444 50%, transparent) !important; }
+.pend-retentar { margin-top: 6px; background: none; border: 1px solid var(--cor-borda); border-radius: 8px; padding: 4px 10px; color: var(--cor-texto); font-size: calc(12px * var(--ft, 1)); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.pend-vazio { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pend-vazio .ic { width: 28px; height: 28px; color: #10B981; }
+
+/* Cadastros */
+.cad-barra { display: flex; gap: 8px; margin: 12px 0; align-items: center; }
+.cad-busca-caixa { flex: 1; position: relative; display: flex; align-items: center; }
+.cad-busca-caixa > .ic { position: absolute; left: 12px; color: var(--cor-texto-suave); pointer-events: none; }
+.cad-busca-caixa .campo-busca { width: 100%; padding-left: 38px; }
+.cad-item { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--cor-borda); background: var(--cor-fundo); margin-bottom: 8px; }
+.cad-item:last-child { margin-bottom: 0; }
+.cad-item-txt { flex: 1; min-width: 0; }
+.cad-nome { font-weight: 600; color: var(--cor-texto); }
+.cad-sub { font-size: calc(12px * var(--ft, 1)); color: var(--cor-texto-suave); }
+.cad-item .btn-icone { color: var(--cor-texto-suave); }
+.cad-desativar:hover { color: #EF4444; }
+
+/* Ajustes */
+.aj-secao { border-radius: 16px; }
+.aj-secao .aj-tit { margin-bottom: 4px; }
+.aj-secao .campo-input { background: var(--cor-fundo); }
+.aj-secao .btn-primario, .aj-secao .btn-secundario { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.aj-erro { color: #F87171; }
+body:not(.tema-escuro) .aj-erro { color: #DC2626; }
+
+/* Termo */
+.tr-chip { display: inline-flex; align-items: center; gap: 6px; }
+.tr-chip .ic { width: 15px; height: 15px; }
+.tr-bem { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
+.tr-motivo { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--cor-borda); color: var(--cor-texto-suave); font-size: calc(13px * var(--ft, 1)); }
+.tr-pessoa { background: var(--cor-fundo); }
+.form-card .tr-pessoa:last-child { margin-bottom: 0; }
+.tr-tel { font-weight: 400; color: var(--cor-texto-suave); }
+.tr-estado { font-size: calc(13px * var(--ft, 1)); margin-top: 2px; }
+.tr-estado .ic { width: 14px; height: 14px; }
+#tela-termo .btn-primario, #tela-termo .btn-secundario { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
