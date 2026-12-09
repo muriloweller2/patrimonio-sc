@@ -26,7 +26,7 @@ async function iniciarCadastros() {
 function _htmlCadastros() {
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('mais')" class="btn-icone">←</button>
+      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
       <h2>Cadastros</h2>
     </div>
     <div class="cad-tabs" id="cad-tabs-row">

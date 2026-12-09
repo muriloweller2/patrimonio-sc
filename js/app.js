@@ -63,7 +63,7 @@ function _instalarBotaoVoltar() {
 }
 
 function _clicarVoltarDe(raiz) {
-  const b = [...(raiz?.querySelectorAll('button') || [])].find(x => x.textContent.trim() === '←' && x.offsetParent !== null);
+  const b = [...(raiz?.querySelectorAll('button') || [])].find(x => x.offsetParent !== null && (x.textContent.trim() === '←' || (!x.textContent.trim() && x.querySelector('svg.icn-voltar'))));
   if (b) { b.click(); return true; }
   return false;
 }
@@ -82,10 +82,10 @@ function _tratarVoltar() {
   if (document.getElementById('cam-wrap')) return fecharCamera();
   // 4) Janela (modal)
   if (!document.getElementById('modal')?.classList.contains('oculto')) return fecharModal();
-  // 5) Tela atual: usa o botão ← dela; senão volta ao início
+  // 5) Tela atual: usa o botão ← dela; senão volta à tela anterior
   const tela = document.querySelector('.tela-app.ativa');
   if (tela && tela.id !== 'tela-inicio') {
-    if (!_clicarVoltarDe(tela)) navegar('inicio');
+    if (!_clicarVoltarDe(tela)) voltarTela('inicio');
     return;
   }
   // 6) Já no início: não sai para o login
@@ -110,7 +110,30 @@ function mostrarTelaLogin() {
 
 // ── NAVEGAÇÃO ─────────────────────────────────────────────────
 
+// Histórico de telas: o voltar (do celular ou o ← da tela) refaz o caminho.
+let _pilhaTelas = [];
+let _navVoltando = false;
+function _telaAtual() {
+  return document.querySelector('.tela-app.ativa')?.id?.replace(/^tela-/, '') || '';
+}
+function voltarTela(padrao) {
+  const atual = _telaAtual();
+  while (_pilhaTelas.length && _pilhaTelas[_pilhaTelas.length - 1] === atual) _pilhaTelas.pop();
+  const anterior = _pilhaTelas.pop() || padrao || 'inicio';
+  _navVoltando = true;
+  try { navegar(anterior); } finally { _navVoltando = false; }
+}
+
 function navegar(nomeTela) {
+  // Guardar o caminho
+  const atual = _telaAtual();
+  if (nomeTela === 'inicio') _pilhaTelas = [];
+  else if (!_navVoltando && atual && atual !== nomeTela) {
+    const i = _pilhaTelas.indexOf(nomeTela);
+    if (i >= 0) _pilhaTelas = _pilhaTelas.slice(0, i);   // voltou a uma tela do caminho
+    else { _pilhaTelas.push(atual); if (_pilhaTelas.length > 30) _pilhaTelas.shift(); }
+  }
+
   // Esconder todas as telas
   document.querySelectorAll('.tela-app').forEach(t => t.classList.remove('ativa'));
 
@@ -295,7 +318,7 @@ async function _htmlFichaBem(bem) {
 
   return `
   <div class="pagina-cabecalho ficha-cabecalho">
-    <button onclick="navegar('busca')" class="btn-quadrado" title="Voltar">${ic('voltar')}</button>
+    <button onclick="voltarTela('busca')" class="btn-quadrado" title="Voltar">${ic('voltar')}</button>
     <div class="ficha-cab-txt">
       <span class="texto-suave">Patrimônio</span>
       <h2>${escHTML(bem.patrimonio || '—')}</h2>
@@ -517,7 +540,7 @@ async function _preencherFormInc(d) {
 function _htmlFormIncorporacao() {
   const rasc = _incFila?.action === 'RASCUNHO' || !!_incServ;
   const titulo = rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
-  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "navegar('pendencias')" : "navegar('inicio')";
+  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('pendencias')" : "voltarTela('inicio')";
   return `
   <div class="pagina-cabecalho">
     <button onclick="${voltar}" class="btn-icone">←</button>

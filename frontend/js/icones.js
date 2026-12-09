@@ -90,7 +90,7 @@ const _IC_PULAR = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION', 'TITLE', 'IN
 // Ícone como texto HTML (para usar em templates)
 function ic(nome, cor) {
   const p = _IC_P[nome] || '';
-  return `<svg class="ic${cor ? ' ic-' + cor : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  return `<svg class="ic icn-${nome}${cor ? ' ic-' + cor : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 }
 
 function _icTrocarTexto(t) {

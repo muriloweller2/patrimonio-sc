@@ -130,7 +130,7 @@ async function _renderAjustes() {
 
   tela.innerHTML = `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('mais')" class="btn-icone">←</button>
+      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
       <h2>Ajustes</h2>
     </div>
 

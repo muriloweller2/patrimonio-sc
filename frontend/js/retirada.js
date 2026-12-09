@@ -20,7 +20,7 @@ async function iniciarRetirada(id) {
 function _htmlFormRetirada() {
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
       <h2>Retirar para manutenção</h2>
     </div>
 
@@ -329,7 +329,7 @@ async function _htmlForaHospital() {
   if (fora.length === 0) {
     return `
       <div class="pagina-cabecalho">
-        <button onclick="navegar('mais')" class="btn-icone">←</button>
+        <button onclick="voltarTela('mais')" class="btn-icone">←</button>
         <h2>Retiradas</h2>
       </div>
       <p class="texto-suave texto-centro" style="padding:40px">Nenhuma retirada em aberto no momento</p>
@@ -340,7 +340,7 @@ async function _htmlForaHospital() {
 
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('mais')" class="btn-icone">←</button>
+      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
       <h2>Retiradas (${fora.length})</h2>
     </div>
     ${(() => {

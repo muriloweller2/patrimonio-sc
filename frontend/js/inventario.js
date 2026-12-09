@@ -145,7 +145,7 @@ async function iniciarInventario() {
   const concluidos = lista.filter(i => i.status === 'CONCLUÍDO');
   document.getElementById('tela-inventario').innerHTML = `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
       <h2>Inventário</h2>
     </div>
     <button class="btn-primario w100" style="margin-bottom:18px" onclick="_invNovo()">➕ Novo inventário</button>

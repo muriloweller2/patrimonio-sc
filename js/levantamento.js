@@ -24,7 +24,7 @@ async function iniciarLevantamento() {
 async function _htmlLevEscolhaLocal() {
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
       <h2>Levantamento rápido</h2>
     </div>
     <p style="margin-bottom:16px;opacity:.7">Escolha o setor e local onde você está</p>
@@ -331,7 +331,7 @@ async function _htmlRascunhos() {
   if (rascunhos.length === 0) {
     return `
       <div class="pagina-cabecalho">
-        <button onclick="navegar('mais')" class="btn-icone">←</button>
+        <button onclick="voltarTela('mais')" class="btn-icone">←</button>
         <h2>Rascunhos</h2>
       </div>
       <p class="texto-suave texto-centro" style="padding:40px">Nenhum rascunho salvo</p>
@@ -368,7 +368,7 @@ async function _htmlRascunhos() {
   }).join('');
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('mais')" class="btn-icone">←</button>
+      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
       <h2>Rascunhos</h2>
     </div>
     ${html}

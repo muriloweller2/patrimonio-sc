@@ -154,7 +154,7 @@ async function _htmlFormTransferencia(bemInicial) {
 
   return `
     <div class="pagina-cabecalho">
-      <button onclick="${bemInicial ? `abrirBem('${bemInicial.id}')` : "navegar('inicio')"}" class="btn-icone">←</button>
+      <button onclick="${bemInicial ? `abrirBem('${bemInicial.id}')` : "voltarTela('inicio')"}" class="btn-icone">←</button>
       <h2>Transferir bem</h2>
     </div>
 

@@ -245,14 +245,14 @@ async function _retGerarTermo() {
 async function abrirTermo(retId) {
   navegar('termo');
   const tela = document.getElementById('tela-termo');
-  tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="navegar('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
+  tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="voltarTela('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
     <p class="texto-suave texto-centro" style="padding:40px">Carregando...</p>`;
   try {
     _termo.atual = await chamarBackend('statusTermo', { retirada_id: retId });
     _renderTermo();
     _trGuardarStatusLocal(_termo.atual).catch(() => {});
   } catch (e) {
-    tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="navegar('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
+    tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="voltarTela('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
       <p class="texto-suave texto-centro" style="padding:40px">Não foi possível abrir o termo (${escHTML(e.message)}).<br>Precisa de internet.</p>
       <button class="btn-secundario w100" onclick="abrirTermo('${escHTML(retId)}')">Tentar de novo</button>`;
   }
@@ -270,7 +270,7 @@ function _renderTermo() {
 
   document.getElementById('tela-termo').innerHTML = `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
       <h2>Termo ${escHTML(t.codigo)}</h2>
     </div>
     <div style="margin-bottom:14px">${chip}</div>

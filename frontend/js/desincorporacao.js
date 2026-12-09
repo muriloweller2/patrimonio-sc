@@ -21,7 +21,7 @@ function _htmlFormDes() {
   const hoje = new Date().toISOString().slice(0, 10);
   return `
     <div class="pagina-cabecalho">
-      <button onclick="navegar('inicio')" class="btn-icone">←</button>
+      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
       <h2>Desincorporar</h2>
     </div>
     <button class="btn-link w100" style="margin:-6px 0 10px;text-align:left" onclick="iniciarListaDesincorporacoes()">📄 Ver desincorporações e termos</button>
