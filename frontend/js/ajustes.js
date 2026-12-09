@@ -37,7 +37,7 @@ function qualidadeFoto() { return QUALIDADES_FOTO[ajuste('qualidade')] || QUALID
 function aplicarFonte() {
   const f = ajuste('fonte');
   // Tamanho da letra: escala de toda a tela (normal = 1)
-  const escala = { muito_pequeno: 0.85, pequeno: 0.93, normal: 1, grande: 1.12, muito_grande: 1.25 }[f] || 1;
+  const escala = { muito_pequeno: 0.75, pequeno: 0.85, normal: 1, grande: 1.12, muito_grande: 1.25 }[f] || 1;
   document.documentElement.style.setProperty('--escala-fonte', escala);
 }
 
