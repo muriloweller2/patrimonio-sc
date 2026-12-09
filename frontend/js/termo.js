@@ -240,7 +240,8 @@ function _renderTermo() {
   const t = _termo.atual;
   const st = String(t.termo_status || '');
   const completo = st === 'COMPLETO';
-  const chip = completo ? '<span class="tr-chip tr-ok">✅ Completo</span>'
+  const chip = st.startsWith('CANCELADO') ? '<span class="tr-chip tr-nao">🚫 Cancelado (desincorporação estornada)</span>'
+    : completo ? '<span class="tr-chip tr-ok">✅ Completo</span>'
     : st.startsWith('RECUSADO') ? '<span class="tr-chip tr-nao">❌ Alguém não concordou</span>'
     : '<span class="tr-chip tr-pend">⏳ Aguardando</span>';
   const qualquerLink = (t.participantes[0] || {}).link;
@@ -259,12 +260,12 @@ function _renderTermo() {
     ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">💾 Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
       <p class="texto-suave" style="font-size:12px;margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">👁 Ver como está o termo</a>` : ''}
-    ${t.participantes.map(_htmlParticipante).join('')}
+    ${t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'))).join('')}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">🔄 Atualizar</button>
     <div style="height:20px"></div>`;
 }
 
-function _htmlParticipante(p) {
+function _htmlParticipante(p, cancelado) {
   let estado, acoes = '';
   if (p.tipo === 'aprovacao') {
     if (p.resposta === 'APROVADO') estado = `<span class="tr-ok">✅ De acordo em ${escHTML(p.assinado_em)}</span>`;
@@ -286,6 +287,7 @@ function _htmlParticipante(p) {
       acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">✍️ Assinar agora</button>`;
     }
   }
+  if (cancelado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
   const tel = p.telefone ? ` · ${escHTML(_trTelVisivel(p.telefone))}` : '';
   return `<div class="tr-pessoa">
     <div class="tr-papel">${escHTML(p.rotulo)}</div>

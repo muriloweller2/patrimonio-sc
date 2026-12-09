@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09o',
+    versao_backend: '2026-12-09p',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1267,6 +1267,8 @@ function novoLinkTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
   if (!a) return { ok: false, erro: 'Participante não encontrado' };
   if (a.resposta === 'APROVADO' || a.resposta === 'ASSINADO') return { ok: false, erro: 'Já respondeu' };
+  const infoN = _docTermo(a.termo_id);
+  if (infoN && _termoCancelado(infoN)) return { ok: false, erro: 'Termo cancelado: a desincorporação foi estornada' };
   atualizarLinhaPorId('Assinaturas', a.id, {
     expira_em: new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString(),
     usado: false, resposta: '', observacao: '', assinado_em: '',
@@ -1301,6 +1303,11 @@ function assinarTermo(dados, quem) {
 
 function _tokenLink(t) { t = String(t || ''); return /^[0-9a-f-]{36}$/i.test(t) ? t : '__invalido__'; }
 
+// Termo de baixa estornado: o link não aceita mais resposta
+function _termoCancelado(info) {
+  return info.tipo === 'BAIXA' && (info.doc.status === 'ESTORNADA' || String(info.doc.termo_status || '').startsWith('CANCELADO'));
+}
+
 function verTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
   if (!a || !PAPEIS_TERMO[a.papel]) return { ok: false, erro: 'Link inválido' };
@@ -1309,12 +1316,14 @@ function verTermo(dados) {
   const ret = info.doc;
   const tipo = PAPEIS_TERMO[a.papel].tipo;
   const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
+  const cancelado = _termoCancelado(info);
   return {
+    cancelado,
     ok: true, html: _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
     termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio',
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
-    pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado, expirado: !!expirado,
+    pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado && !cancelado, expirado: !!expirado,
     link_termo: ret.link_termo || '', completo: String(ret.termo_status || '') === 'COMPLETO',
   };
 }
@@ -1327,6 +1336,8 @@ function responderTermo(dados) {
     const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
     if (!a || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
     if (_usado(a.usado)) return { ok: false, erro: 'Este link já foi respondido' };
+    const infoT = _docTermo(a.termo_id);
+    if (infoT && _termoCancelado(infoT)) return { ok: false, erro: 'Este termo foi cancelado (a desincorporação foi estornada)' };
     if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
     const aprovado = dados.resposta === 'APROVADO';
     const obs = String(dados.observacao || '').slice(0, 500);
@@ -1355,6 +1366,7 @@ function _atualizarStatusTermo(retId) {
   else status = 'COMPLETO';
   const info = _docTermo(retId);
   if (!info) return status;
+  if (_termoCancelado(info)) return info.doc.termo_status;
   atualizarLinhaPorId(info.aba, retId, { termo_status: status });
   // PDF: assim que quem retira (e o patrimônio) assinam; de novo quando todos responderem
   const assinaturasOk = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'assinatura').every(a => _usado(a.usado));
@@ -1783,7 +1795,8 @@ function estornarDesincorporacao(dados, quem) {
       des = lerLinhaPorId('Desincorporacoes', item.desincorporacao_id);
       if (des) {
         const restantes = _lerObjs('DesincorporacaoItens').filter(i => i.desincorporacao_id === des.id && !i.estornado_em && i.id !== item.id);
-        atualizarLinhaPorId('Desincorporacoes', des.id, { status: restantes.length ? 'BAIXADO (estorno parcial)' : 'ESTORNADA' });
+        atualizarLinhaPorId('Desincorporacoes', des.id, restantes.length ? { status: 'BAIXADO (estorno parcial)' }
+          : { status: 'ESTORNADA', termo_status: 'CANCELADO: desincorporação estornada' });
       }
     }
     const abaBens = _abaSS('Bens');

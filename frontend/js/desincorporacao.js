@@ -452,8 +452,11 @@ async function _estornarConfirmar(bemId) {
 async function termoDaBaixa(bemId) {
   const itens = (await cacheLer('desincorporacaoItens')) || [];
   const des = (await cacheLer('desincorporacoes')) || [];
-  const d = itens.filter(i => i.bem_id === bemId).map(i => des.find(x => x.id === i.desincorporacao_id))
-    .filter(x => x && x.termo_status)[0];
+  // a baixa vigente (não estornada) e mais recente; termos estornados ficam só no histórico
+  const d = itens.filter(i => i.bem_id === bemId && !i.estornado_em)
+    .map(i => des.find(x => x.id === i.desincorporacao_id))
+    .filter(x => x && x.termo_status)
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
   if (!d) { mostrarToast('Esta baixa não tem termo', 'info'); return; }
   abrirTermo(d.id);
 }

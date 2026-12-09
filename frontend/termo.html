@@ -52,7 +52,8 @@ async function carregar() {
     $('doc').innerHTML = d.html;
     let html = '';
     // Primeiro: se esta pessoa ainda precisa responder, mostra os botões (mesmo que já exista um PDF parcial)
-    if (d.pode_responder) html = `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
+    if (d.cancelado) html = `<div class="caixa"><p class="erro">🚫 Este termo foi cancelado: a desincorporação foi estornada. Não é preciso responder.</p></div>`;
+    else if (d.pode_responder) html = `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
       <p>Confira o termo abaixo e responda se está de acordo com ${d.termo_tipo === 'BAIXA' ? 'a desincorporação (baixa)' : 'o envio'}.</p>
       <button class="sim" onclick="responder('APROVADO')">✅ Estou de acordo</button>
       <button class="nao" onclick="naoConcordo(this)">Não concordo</button><div id="motivo"></div></div>`;
