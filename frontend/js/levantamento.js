@@ -322,30 +322,37 @@ async function iniciarRascunhos() {
 
 async function _htmlRascunhos() {
   const fila = (await filaListar()) || [];
-  const rascunhos = fila.filter(i => i.action === 'RASCUNHO');
+  const naFila = fila.filter(i => i.action === 'RASCUNHO');
+  const idsFila = new Set(fila.map(i => i.data?.id || i.bem_id).filter(Boolean));
+  // rascunhos já enviados para a planilha (saíram da fila)
+  const doServidor = ((await cacheLer('bens')) || []).filter(b => b.status === 'RASCUNHO' && !idsFila.has(b.id));
+  const subs = (await cacheLer('subgrupos')) || [];
+  const nomeSub = id => subs.find(x => x.id === id)?.nome || '';
+  const itens = [
+    ...naFila.map(r => ({ d: r.data || {}, quando: r.quando, abrir: `_abrirRascunho('${r.id}')`, enviado: false })),
+    ...doServidor.map(b => ({ d: b, quando: b.criado_em, abrir: `completarRascunhoServidor('${b.id}')`, enviado: true })),
+  ];
   const cab = cabForm("voltarTela('mais')", 'Rascunhos', 'Completar cadastro');
-  if (rascunhos.length === 0) {
+  if (itens.length === 0) {
     return `${cab}<div class="form-vazio" style="margin-top:8px">Nenhum rascunho salvo</div>`;
   }
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const grupos = {};
-  rascunhos.forEach(r => {
-    const lid = r.data?.local_id || '';
-    (grupos[lid] = grupos[lid] || []).push(r);
-  });
-  const html = Object.entries(grupos).map(([lid, itens]) => {
+  itens.forEach(r => { const lid = r.d.local_id || ''; (grupos[lid] = grupos[lid] || []).push(r); });
+  const dataTxt = q => { const dt = q ? new Date(q) : null; return dt && !isNaN(dt) ? ' · ' + dt.toLocaleDateString('pt-BR') : ''; };
+  const html = Object.entries(grupos).map(([lid, lista]) => {
     const local = locais.find(l => l.id === lid);
     const setor = setores.find(s => s.id === local?.setor_id);
     const titulo = local ? (setor ? `${setor.nome} · ${local.nome}` : local.nome) : 'Sem local';
-    return formCard(escHTML(titulo), 'local', 'azul', itens.map(r => `
-      <button class="rasc-item" onclick="_abrirRascunho('${r.id}')">
+    return formCard(escHTML(titulo), 'local', 'azul', lista.map(r => `
+      <button class="rasc-item" onclick="${r.abrir}">
         <span class="bem-mini-txt">
-          <span class="bem-mini-num">${escHTML(r.data?.patrimonio || 'Sem número')}</span>
-          <span class="bem-mini-desc">${escHTML(r.data?.descricao || r.data?.subgrupo_nome || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</span>
+          <span class="bem-mini-num">${escHTML(r.d.patrimonio || 'Sem número')}</span>
+          <span class="bem-mini-desc">${escHTML(r.d.descricao || r.d.subgrupo_nome || nomeSub(r.d.subgrupo_id) || 'Sem descrição')}${dataTxt(r.quando)}${r.enviado ? '' : ' · no celular'}</span>
         </span>
         ${ic('seguir')}
-      </button>`).join(''), `${itens.length}`);
+      </button>`).join(''), `${lista.length}`);
   }).join('');
   return `${cab}<p class="form-intro">Toque num rascunho para completar o cadastro.</p>${html}`;
 }
