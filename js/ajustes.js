@@ -176,6 +176,15 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
+      <h3>🔔 Avisos</h3>
+      <label class="aj-linha">
+        <span class="aj-texto"><span>Notificar quando alguém responder um termo</span><small>Com o app aberto ou em segundo plano. Na tela sempre aparece o aviso.</small></span>
+        <input type="checkbox" class="aj-switch" ${ajuste('avisos_termo') && window.Notification?.permission === 'granted' ? 'checked' : ''}
+          onchange="ativarAvisosTermos(this.checked)">
+      </label>
+    </div>
+
+    <div class="aj-secao">
       <h3>🔄 Sincronização</h3>
       <div class="aj-linha"><span class="aj-texto"><span>Conexão agora</span></span><b>${con.nome}</b></div>
       <div class="aj-linha"><span class="aj-texto"><span>Última sincronização</span></span>

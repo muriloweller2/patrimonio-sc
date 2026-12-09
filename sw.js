@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v42';
+const CACHE = 'patrimonio-sc-v43';
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',
@@ -77,4 +77,13 @@ self.addEventListener('fetch', e => {
       });
     })
   );
+});
+
+// Toque na notificação ("fulano deu de acordo"): abre o app
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    const c = cs.find(x => x.url.includes(BASE));
+    return c ? c.focus() : self.clients.openWindow(BASE + '/');
+  }));
 });

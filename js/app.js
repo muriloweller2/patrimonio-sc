@@ -44,6 +44,7 @@ async function iniciarApp() {
 
   navegar('inicio');
   _instalarBotaoVoltar();
+  iniciarAvisosTermos();
 }
 
 // ── BOTÃO VOLTAR DO CELULAR ───────────────────────────────────
@@ -765,4 +766,55 @@ function aplicarTema() {
 function _setText(id, val) {
   const el = document.getElementById(id);
   if (el) el.textContent = val;
+}
+
+// ── AVISO: ALGUÉM RESPONDEU UM TERMO ──────────────────────────
+// Enquanto o app está aberto, pergunta ao servidor a cada 1,5 min (e ao voltar para o app)
+// se alguém deu "de acordo" ou "não concordo" pelo link. Mostra aviso na tela e,
+// se permitido em Ajustes, uma notificação do celular.
+let _novTimer = null;
+function iniciarAvisosTermos() {
+  if (_novTimer) return;
+  _novTimer = setInterval(checarNovidadesTermos, 90000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checarNovidadesTermos(); });
+  setTimeout(checarNovidadesTermos, 4000);
+}
+
+async function checarNovidadesTermos() {
+  if (!navigator.onLine || !APP_CONFIG.BACKEND_URL || window._novOcupado) return;
+  window._novOcupado = true;
+  try {
+    const desde = localStorage.getItem('novidades_desde') || '';
+    const res = await chamarBackend('novidadesTermos', { desde });
+    if (res.agora) localStorage.setItem('novidades_desde', res.agora);
+    const itens = res.itens || [];
+    if (!itens.length) return;
+    for (const n of itens) {
+      const txt = n.resposta === 'APROVADO'
+        ? `✅ ${n.nome} deu de acordo no termo ${n.codigo}`
+        : `❌ ${n.nome} NÃO concordou com o termo ${n.codigo}${n.observacao ? ': ' + n.observacao : ''}`;
+      mostrarToast(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro');
+      _notificarCelular(txt, n.termo_id);
+    }
+    carregarTudo().then(() => carregarCacheBusca()).catch(() => {});
+  } catch (e) { /* sem aviso: tenta de novo depois */ }
+  finally { window._novOcupado = false; }
+}
+
+async function _notificarCelular(texto, termoId) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !ajuste('avisos_termo')) return;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const op = { body: texto, icon: 'icons/icon-192.png', tag: 'termo-' + termoId, data: { termo: termoId } };
+    if (reg) reg.showNotification('Patrimônio SC', op); else new Notification('Patrimônio SC', op);
+  } catch (e) {}
+}
+
+async function ativarAvisosTermos(ligar) {
+  if (!ligar) { salvarAjuste('avisos_termo', false); return; }
+  if (!('Notification' in window)) { mostrarToast('Este navegador não mostra notificações', 'erro'); salvarAjuste('avisos_termo', false); _renderAjustes(); return; }
+  const p = await Notification.requestPermission();
+  salvarAjuste('avisos_termo', p === 'granted');
+  mostrarToast(p === 'granted' ? 'Notificações ligadas ✓' : 'O celular não deu permissão para notificar', p === 'granted' ? 'ok' : 'erro');
+  _renderAjustes();
 }

@@ -340,7 +340,20 @@ async function _htmlForaHospital() {
       <button onclick="navegar('mais')" class="btn-icone">←</button>
       <h2>Fora do hospital (${fora.length})</h2>
     </div>
-    ${fora.map(b => {
+    ${(() => {
+      // Separa em grupos: concluídos (verde), aguardando (amarelo), recusados (vermelho) e sem termo
+      const grupo = b => { const st = String(retDoBem(b.id)?.termo_status || '');
+        return !st ? 'sem' : st === 'COMPLETO' ? 'ok' : st.startsWith('RECUSADO') ? 'nao' : 'aguarda'; };
+      const titulos = { ok: '✅ Concluídos (termo completo)', aguarda: '⏳ Aguardando assinatura ou ciência', nao: '❌ Alguém não concordou', sem: 'Sem termo' };
+      return ['ok', 'aguarda', 'nao', 'sem'].map(g => {
+        const lista = fora.filter(b => grupo(b) === g);
+        if (!lista.length) return '';
+        return `<h3 class="secao-titulo" style="margin-top:6px">${titulos[g]} <span class="badge-contador">${lista.length}</span></h3>` + lista.map(b => _cardFora(b, g)).join('');
+      }).join('');
+    })()}
+  `;
+
+  function _cardFora(b, g) {
       const s = setores.find(x => x.id === b.setor_id);
       const l = locais.find(x => x.id === b.local_id);
       const r = retDoBem(b.id);
@@ -355,8 +368,10 @@ async function _htmlForaHospital() {
         else if (previsao === hoje) { prazoClass = 'prazo-hoje'; prazoTxt = `Vence hoje — ${prazoTxt}`; }
         else prazoClass = 'prazo-ok';
       }
+      const cor = { ok: ['#16a34a', 'rgba(22,163,74,.08)'], aguarda: ['#d4a017', 'rgba(234,179,8,.10)'],
+        nao: ['#dc2626', 'rgba(220,38,38,.08)'], sem: ['var(--cor-borda)', 'transparent'] }[g];
       return `
-        <div style="padding:14px;border-radius:12px;border:1px solid var(--cor-borda);margin-bottom:10px">
+        <div style="padding:14px;border-radius:12px;border:1px solid ${cor[0]};border-left:6px solid ${cor[0]};background:${cor[1]};margin-bottom:10px">
           <div style="display:flex;align-items:flex-start;gap:10px">
             ${fotoDo(b.id) ? `<img src="${escHTML(fotoDo(b.id))}" alt="Foto" loading="lazy" onclick="abrirBem('${b.id}')"
               style="width:64px;height:64px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#eee;cursor:pointer"
@@ -377,8 +392,7 @@ async function _htmlForaHospital() {
           </div>
         </div>
       `;
-    }).join('')}
-  `;
+  }
 }
 
 // ── RETORNO ──────────────────────────────────────────────────────

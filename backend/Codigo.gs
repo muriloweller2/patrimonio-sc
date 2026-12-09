@@ -237,6 +237,7 @@ function doPost(e) {
       // ── Termo de retirada com aprovação ──
       case 'criarTermoRetirada': return resposta(criarTermoRetirada(data, quem));
       case 'statusTermo':        return resposta(statusTermo(data));
+      case 'novidadesTermos':    return resposta(novidadesTermos(data || {}));
       case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
       case 'assinarTermo':       return resposta(assinarTermo(data, quem));
       case 'gerarPdfTermo':      return resposta(gerarPdfTermoAgora(data));
@@ -257,6 +258,10 @@ function doPost(e) {
   }
 }
 
+// Abre a planilha uma vez só por pedido (abrir de novo a cada leitura deixa tudo lento)
+let _PLANILHA = null;
+function _planilha() { return _PLANILHA || (_PLANILHA = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID)); }
+
 function resposta(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -269,6 +274,18 @@ function resposta(obj) {
 const GOOGLE_CLIENT_ID = '111190799799-vfo3e5ac2bgr1j80g4lv7eh1m04cbg1j.apps.googleusercontent.com';
 
 function verificarToken(token) {
+  if (!token) return null;
+  // Mesmo token já conferido há pouco: não pergunta ao Google de novo (economiza ~0,5 s por ação)
+  const chave = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  const cache = CacheService.getScriptCache();
+  const ja = cache.get(chave);
+  if (ja) return ja;
+  const email = _verificarTokenGoogle(token);
+  if (email) cache.put(chave, email, 1800);
+  return email;
+}
+
+function _verificarTokenGoogle(token) {
   try {
     const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`;
     const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
@@ -296,7 +313,15 @@ function obterClientId() {
 }
 
 function usuarioAutorizado(email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const cache = CacheService.getScriptCache(), k = 'aut_' + String(email).toLowerCase();
+  if (cache.get(k) === '1') return true;
+  const ok = _usuarioAutorizadoPlanilha(email);
+  if (ok) cache.put(k, '1', 600);
+  return ok;
+}
+
+function _usuarioAutorizadoPlanilha(email) {
+  const ss = _planilha();
   const aba = ss.getSheetByName('Usuarios');
   const rows = aba.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
@@ -313,7 +338,7 @@ function usuarioAutorizado(email) {
 // ─── CARGA INICIAL ────────────────────────────────────────────────────────────
 
 function carregarTudo(email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
 
   const lerAba = (nome) => {
     const aba = ss.getSheetByName(nome);
@@ -349,7 +374,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09r',
+    versao_backend: '2026-12-09s',
     planilha_url: ss.getUrl(),
   };
 }
@@ -363,7 +388,7 @@ function _itensInventariosAbertos() {
 }
 
 function salvarItem(nomeAba, dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName(nomeAba);
   const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
 
@@ -398,7 +423,7 @@ function salvarCadastroItem(nomeAba, dados, email) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+    const aba = _planilha().getSheetByName(nomeAba);
     const valores = aba.getDataRange().getValues();
     const header = valores[0];
     const iId = header.indexOf('id'), iNome = header.indexOf('nome'), iAtivo = header.indexOf('ativo');
@@ -498,7 +523,7 @@ function processarFila(itens, email) {
 
 // Registro dos itens da fila já gravados (evita duplicar se o mesmo item chegar de novo)
 function _abaFilaEnviados() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   let aba = ss.getSheetByName('FilaEnviados');
   if (!aba) {
     aba = ss.insertSheet('FilaEnviados');
@@ -536,7 +561,7 @@ function _validarObrigatorios(d) {
 }
 
 function salvarIncorporacao(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
 
@@ -606,7 +631,7 @@ function salvarIncorporacao(dados, email) {
 // ─── ALTERAÇÃO ────────────────────────────────────────────────────────────────
 
 function salvarAlteracao(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const { rowIndex, bem } = encontrarBem(dados.bem_id);
   if (!bem) return { ok: false, erro: 'Bem não encontrado' };
@@ -667,7 +692,7 @@ function salvarAlteracao(dados, email) {
 // ─── TRANSFERÊNCIA ────────────────────────────────────────────────────────────
 
 function salvarTransferencia(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const { rowIndex, bem } = encontrarBem(dados.bem_id);
   if (!bem) return { ok: false, erro: 'Bem não encontrado' };
@@ -705,7 +730,7 @@ function salvarTransferencia(dados, email) {
 // ─── RETIRADA ─────────────────────────────────────────────────────────────────
 
 function salvarRetirada(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaRetiradas = ss.getSheetByName('Retiradas');
   const abaItens = ss.getSheetByName('RetiradaItens');
   const headerRet = abaRetiradas.getRange(1, 1, 1, abaRetiradas.getLastColumn()).getValues()[0];
@@ -786,7 +811,7 @@ function salvarRetirada(dados, email) {
 // ─── RETORNO ──────────────────────────────────────────────────────────────────
 
 function salvarRetorno(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const abaItens = ss.getSheetByName('RetiradaItens');
   const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
@@ -837,7 +862,7 @@ function salvarRetorno(dados, email) {
 
 function salvarBaixa(dados, email) {
   return { ok: false, erro: 'Baixa antiga desativada: use Desincorporar na ficha do bem' };
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const headerBens = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   const { rowIndex, bem } = encontrarBem(dados.bem_id);
@@ -860,7 +885,7 @@ function salvarBaixa(dados, email) {
 // ─── RASCUNHO ─────────────────────────────────────────────────────────────────
 
 function salvarRascunho(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const abaBens = ss.getSheetByName('Bens');
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
 
@@ -983,7 +1008,7 @@ function _upsertLinha(nomeAba, dados, email) {
 // ─── CÓDIGO DE RETIRADA (sequencial por dia, do servidor) ────────────────────
 
 function gerarCodigoRetirada(email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Retiradas');
   const hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyMMdd');
   const prefixo = `RET-${hoje}-`;
@@ -1002,7 +1027,7 @@ function gerarCodigoRetirada(email) {
 // ─── LINK DE ASSINATURA ───────────────────────────────────────────────────────
 
 function gerarLinkAssinatura(dados, email) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Config');
   const rows = aba.getDataRange().getValues();
   let prazoHoras = 48;
@@ -1032,7 +1057,7 @@ function gerarLinkAssinatura(dados, email) {
 }
 
 function registrarAssinatura(dados) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Assinaturas');
   const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
   const rows = aba.getDataRange().getValues();
@@ -1054,7 +1079,7 @@ function registrarAssinatura(dados) {
 }
 
 function obterUrlApp() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Config');
   const rows = aba.getDataRange().getValues();
   for (const row of rows) {
@@ -1085,7 +1110,7 @@ function _rotuloPart(a) {
 function _docTermo(id) {
   const ret = lerLinhaPorId('Retiradas', id);
   if (ret) return { aba: 'Retiradas', abaItens: 'RetiradaItens', chave: 'retirada_id', tipo: 'RETIRADA', doc: ret };
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   if (!ss.getSheetByName('Desincorporacoes')) return null;
   const des = lerLinhaPorId('Desincorporacoes', id);
   if (des) return { aba: 'Desincorporacoes', abaItens: 'DesincorporacaoItens', chave: 'desincorporacao_id', tipo: 'BAIXA', doc: des };
@@ -1107,7 +1132,7 @@ function _garantirColunasTermo() {
 // ── Pessoas (quem retira, responsáveis): nome, cargo, WhatsApp, documento ──
 
 function _abaPessoas() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   let aba = ss.getSheetByName('Pessoas');
   if (!aba) {
     aba = ss.insertSheet('Pessoas');
@@ -1268,6 +1293,22 @@ function statusTermo(dados) {
   };
 }
 
+// Respostas pelo link (de acordo / não concorda) desde a última olhada do app
+function novidadesTermos(dados) {
+  const desde = String(dados.desde || '');
+  const agora = new Date().toISOString();
+  if (!desde) return { ok: true, agora, itens: [] };
+  const novas = _lerObjs('Assinaturas').filter(a => (a.resposta === 'APROVADO' || a.resposta === 'RECUSADO')
+    && a.assinado_em && new Date(a.assinado_em).toISOString() > desde);
+  if (!novas.length) return { ok: true, agora, itens: [] };
+  const cod = {};
+  ['Retiradas', 'Desincorporacoes'].forEach(n => { try { _lerObjs(n).forEach(r => cod[r.id] = r.codigo); } catch (e) {} });
+  return { ok: true, agora, itens: novas.slice(-20).map(a => ({
+    termo_id: a.termo_id, codigo: cod[a.termo_id] || '', nome: a.nome, resposta: a.resposta,
+    observacao: a.observacao || '', quando: _fmtDataHora(a.assinado_em),
+  })) };
+}
+
 function novoLinkTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
   if (!a) return { ok: false, erro: 'Participante não encontrado' };
@@ -1385,7 +1426,7 @@ function _atualizarStatusTermo(retId) {
     const ret = lerLinhaPorId(info.aba, retId);
     const fase = finalizado ? 'FINAL' : 'ASSINADO';
     if (ret.termo_pdf !== fase && !(ret.termo_pdf === 'FINAL')) {
-      try { _gerarPdfTermo(ret, fase); } catch (e) { Logger.log('PDF do termo: ' + e); }
+      _adiarPdf(retId, fase);
     }
   }
   return status;
@@ -1429,7 +1470,7 @@ function _gerarPdfTermo(ret, fase) {
 }
 
 function _tzPlanilha() {
-  try { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSpreadsheetTimeZone(); } catch (e) { return 'America/Sao_Paulo'; }
+  try { return _planilha().getSpreadsheetTimeZone(); } catch (e) { return 'America/Sao_Paulo'; }
 }
 function _fmtDataHora(v) {
   const d = new Date(v);
@@ -1738,7 +1779,7 @@ function _salvarFotoBaixa(desId, b64, nome, uploadId) {
 }
 
 function _abasDesincorporacao() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const criar = (nome, cols) => {
     if (ss.getSheetByName(nome)) return;
     const aba = ss.insertSheet(nome);
@@ -2000,14 +2041,14 @@ function baixarArquivo(dados) {
 
 // Cria colunas que faltam no fim do cabeçalho (atualiza planilhas antigas)
 function garantirColunas(nomeAba, colunas) {
-  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const aba = _planilha().getSheetByName(nomeAba);
   const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
   const faltam = colunas.filter(c => !header.includes(c));
   if (faltam.length) aba.getRange(1, header.length + 1, 1, faltam.length).setValues([faltam]);
 }
 
 function lerLinhaPorId(nomeAba, id) {
-  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const aba = _planilha().getSheetByName(nomeAba);
   const [header, ...rows] = aba.getDataRange().getValues();
   const iId = header.indexOf('id');
   const row = rows.find(r => r[iId] === id);
@@ -2017,7 +2058,7 @@ function lerLinhaPorId(nomeAba, id) {
 }
 
 function atualizarLinhaPorId(nomeAba, id, campos) {
-  const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nomeAba);
+  const aba = _planilha().getSheetByName(nomeAba);
   const [header, ...rows] = aba.getDataRange().getValues();
   const iId = header.indexOf('id');
   const i = rows.findIndex(r => r[iId] === id);
@@ -2046,7 +2087,7 @@ function prepararAnexo(dados, email) {
   if (!pastaId) {
     pastaId = criarPastaBem(`${bem.patrimonio} - ${bem.descricao}`);
     if (!pastaId) return { ok: false, erro: 'Não foi possível criar a pasta do bem' };
-    const aba = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName('Bens');
+    const aba = _planilha().getSheetByName('Bens');
     const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
     aba.getRange(rowIndex, header.indexOf('pasta_drive') + 1).setValue(pastaId);
   }
@@ -2056,7 +2097,7 @@ function prepararAnexo(dados, email) {
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 
 function encontrarBem(bemId) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Bens');
   if (aba.getLastRow() <= 1) return { rowIndex: null, bem: null };
 
@@ -2134,7 +2175,7 @@ function validarNumeroPatrimonio(numero, exemptId) {
   if (!numero || String(numero).length !== 6 || !/^\d{6}$/.test(String(numero))) {
     return 'Número de patrimônio deve ter exatamente 6 dígitos numéricos';
   }
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   const aba = ss.getSheetByName('Bens');
   if (aba.getLastRow() <= 1) return null;
 
@@ -2280,7 +2321,7 @@ const VISAO = {
   Subgrupos: { apos: 'grupo_id', cols: ['GRUPO'], ocultar: ['id', 'grupo_id'] },
 };
 
-function _abaSS(nome) { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(nome); }
+function _abaSS(nome) { return _planilha().getSheetByName(nome); }
 
 function _lerObjs(nome) {
   const aba = _abaSS(nome);
@@ -2381,7 +2422,57 @@ function atualizarVisaoPlanilha(bemIds) {
 }
 
 function _atualizarVisaoSeguro(bemIds) {
-  try { atualizarVisaoPlanilha(bemIds); } catch (e) { Logger.log('Visão: ' + e.message); }
+  // Não segura o usuário: anota e faz em segundo plano (alguns segundos depois)
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (!bemIds) props.setProperty('pend_visao_ALL', '1');
+    else { const o = {}; bemIds.filter(Boolean).forEach(id => o['pend_visao_' + id] = '1'); if (!Object.keys(o).length) return; props.setProperties(o); }
+    if (!_agendarPendentes()) atualizarVisaoPlanilha(bemIds);
+  } catch (e) { Logger.log('Visão: ' + e.message); }
+}
+
+// Gatilho único que roda em segundo plano o que ficou anotado (PDFs dos termos e visão da planilha)
+function _agendarPendentes() {
+  try {
+    if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'processarPendentes')) return true;
+    ScriptApp.newTrigger('processarPendentes').timeBased().after(3000).create();
+    return true;
+  } catch (e) { Logger.log('Gatilho: ' + e.message); return false; }
+}
+
+function _adiarPdf(termoId, fase) {
+  try {
+    PropertiesService.getScriptProperties().setProperty('pend_pdf_' + termoId, fase);
+    if (_agendarPendentes()) return;
+  } catch (e) {}
+  const ret = (_docTermo(termoId) || {}).doc;
+  if (ret) try { _gerarPdfTermo(ret, fase); } catch (e) { Logger.log('PDF do termo: ' + e); }
+}
+
+function processarPendentes() {
+  // tira o próprio gatilho antes (pendências novas criam outro)
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'processarPendentes').forEach(t => ScriptApp.deleteTrigger(t));
+  const props = PropertiesService.getScriptProperties();
+  const tudo = props.getProperties();
+  const visao = Object.keys(tudo).filter(k => k.startsWith('pend_visao_'));
+  const pdfs = Object.keys(tudo).filter(k => k.startsWith('pend_pdf_'));
+  visao.concat(pdfs).forEach(k => props.deleteProperty(k));
+  pdfs.forEach(k => {
+    const id = k.slice('pend_pdf_'.length);
+    const info = _docTermo(id);
+    if (!info) return;
+    // fase atual de novo (pode ter mudado desde que foi anotado)
+    const faltam = _assinaturasDoTermo(id).filter(a => !_usado(a.usado));
+    const fase = faltam.length ? 'ASSINADO' : 'FINAL';
+    if (info.doc.termo_pdf === 'FINAL') return;
+    try { _gerarPdfTermo(info.doc, fase); } catch (e) { Logger.log('PDF do termo: ' + e); }
+  });
+  if (visao.length) {
+    try {
+      if (visao.includes('pend_visao_ALL')) atualizarVisaoPlanilha();
+      else atualizarVisaoPlanilha(visao.map(k => k.slice('pend_visao_'.length)));
+    } catch (e) { Logger.log('Visão: ' + e.message); }
+  }
 }
 
 function menuAtualizarVisao() {
@@ -2821,7 +2912,7 @@ function _desfazerCp850(t) {
 }
 
 function corrigirTextosQuebrados() {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const ss = _planilha();
   let n = 0;
   ss.getSheets().forEach(aba => {
     if (aba.getLastRow() < 1 || aba.getLastColumn() < 1) return;
