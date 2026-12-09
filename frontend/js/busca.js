@@ -179,19 +179,31 @@ function cardBemHTML(bem, textoBusca) {
   const foto = _fotoParaBem(bem.id);
   const local = _nomeLocal(bem.local_id, bem.setor_id);
   const numFormatado = destacar(String(bem.patrimonio || ''), textoBusca);
+  const grupo = _gruposCached.find(g => g.id === bem.grupo_id);
+  const sub = _subgruposCached.find(s => s.id === bem.subgrupo_id);
+  const nomeGrupo = [grupo?.nome, sub?.nome].filter(Boolean).join(' · ');
+  const marcaModelo = [bem.marca, bem.modelo].filter(Boolean).join(' / ');
+  const alt = bem.patrimonio_alternativo
+    ? `<span class="card-bem-alt">alt. ${destacar(String(bem.patrimonio_alternativo), textoBusca)}</span>` : '';
+  const status = bem.status && bem.status !== 'ATIVO'
+    ? `<span class="card-bem-chip chip-status-${bem.status.replace(/ /g, '-')}">${escHTML(chipStatus(bem.status))}</span>` : '';
+  const estado = bem.estado_conservacao
+    ? `<span class="card-bem-chip chip-estado chip-${escHTML(bem.estado_conservacao)}">${escHTML(bem.estado_conservacao)}</span>` : '';
 
   return `
   <button class="card-bem" onclick="abrirBem('${bem.id}')">
     ${foto
-      ? `<img class="card-bem-foto" src="${foto}" alt="Foto" loading="lazy">`
-      : `<div class="card-bem-foto" style="display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--cor-fundo-alt)">📦</div>`
+      ? `<img class="card-bem-foto" src="${escHTML(foto)}" alt="Foto" loading="lazy" onerror="this.outerHTML='<div class=&quot;card-bem-foto card-bem-sem-foto&quot;>📷</div>'">`
+      : `<div class="card-bem-foto card-bem-sem-foto">📦</div>`
     }
     <div class="card-bem-info">
-      <div class="card-bem-numero">${numFormatado}</div>
+      <div class="card-bem-numero">${numFormatado} ${alt}</div>
       <div class="card-bem-desc">${escHTML(bem.descricao || '—')}</div>
-      <div class="card-bem-local">${escHTML(local)}</div>
+      ${marcaModelo || bem.numero_serie ? `<div class="card-bem-local">${escHTML(marcaModelo)}${marcaModelo && bem.numero_serie ? ' · ' : ''}${bem.numero_serie ? 'S/N ' + escHTML(bem.numero_serie) : ''}</div>` : ''}
+      ${nomeGrupo ? `<div class="card-bem-local">${escHTML(nomeGrupo)}</div>` : ''}
+      <div class="card-bem-local">📍 ${escHTML(local || 'sem local')}</div>
+      ${estado || status ? `<div class="card-bem-chips">${estado}${status}</div>` : ''}
     </div>
-    <div style="font-size:11px;opacity:0.5;padding-left:4px">${chipStatus(bem.status)}</div>
   </button>`;
 }
 
@@ -212,9 +224,11 @@ function chipStatus(status) {
   return mapa[status] || status;
 }
 
+// Primeira foto do bem (a editada, se houver), como imagem de miniatura do Drive
 function _fotoParaBem(bemId) {
-  const f = _fotosCached.find(f => f.bem_id === bemId && f.link_original);
-  return f ? f.link_original : null;
+  const f = _fotosCached.filter(f => f.bem_id === bemId && (f.link_editada || f.link_original))
+    .sort((a, b) => (+a.ordem || 0) - (+b.ordem || 0))[0];
+  return f ? linkImagemDrive(f.link_editada || f.link_original, 300) : null;
 }
 
 function _nomeLocal(localId, setorId) {
