@@ -134,25 +134,21 @@ async function iniciarInventario() {
     const resumo = i.status === 'CONCLUÍDO' && t.esperados !== undefined
       ? `${t.conferidos}/${t.esperados} conferidos · ${t.nao_encontrados} não encontrado(s)`
       : `Iniciado em ${_invData(i.inicio)}`;
-    return `<div class="card-bem" style="cursor:pointer" onclick="abrirInventario('${i.id}')">
-      <div class="card-bem-info">
-        <div class="card-bem-numero" style="font-size:calc(15px * var(--ft, 1))">${escHTML(i.nome || 'Inventário')}</div>
-        <div class="card-bem-local">${escHTML(resumo)}</div>
-      </div>
-    </div>`;
+    return `<button class="rasc-item" onclick="abrirInventario('${i.id}')">
+      <span class="bem-mini-txt">
+        <span class="bem-mini-num">${escHTML(i.nome || 'Inventário')}</span>
+        <span class="bem-mini-desc">${escHTML(resumo)}</span>
+      </span>
+      ${ic('seguir')}
+    </button>`;
   };
   const abertos = lista.filter(i => i.status !== 'CONCLUÍDO');
   const concluidos = lista.filter(i => i.status === 'CONCLUÍDO');
   document.getElementById('tela-inventario').innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
-      <h2>Inventário</h2>
-    </div>
-    <button class="btn-primario w100" style="margin-bottom:18px" onclick="_invNovo()">➕ Novo inventário</button>
-    <h3 class="secao-titulo">Em andamento (${abertos.length})</h3>
-    ${abertos.map(card).join('') || '<p class="texto-suave" style="margin-bottom:14px">Nenhum.</p>'}
-    <h3 class="secao-titulo" style="margin-top:18px">Concluídos (${concluidos.length})</h3>
-    ${concluidos.map(card).join('') || '<p class="texto-suave">Nenhum.</p>'}
+    ${cabForm("voltarTela('inicio')", 'Inventário', 'Conferir bens')}
+    <button class="btn-primario w100 inv-btn" style="margin-bottom:14px" onclick="_invNovo()">${ic('mais')} Novo inventário</button>
+    ${formCard('Em andamento', 'prancheta', 'laranja', abertos.map(card).join('') || '<div class="form-vazio" style="margin:0">Nenhum inventário em andamento</div>', `${abertos.length}`)}
+    ${formCard('Concluídos', 'check', 'verde', concluidos.map(card).join('') || '<div class="form-vazio" style="margin:0">Nenhum concluído ainda</div>', `${concluidos.length}`)}
     <div style="height:20px"></div>
   `;
 }
@@ -187,17 +183,14 @@ function _invRenderNovo() {
       <div id="inv-local-lista" class="lista-sugestoes"></div>
     </div>`;
   } else {
-    campo = '<p class="texto-suave" style="margin-bottom:16px">Todos os bens do hospital (menos os baixados).</p>';
+    campo = '<p class="form-dica" style="margin:0">Todos os bens do hospital (menos os baixados).</p>';
   }
   document.getElementById('tela-inventario').innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="iniciarInventario()" class="btn-icone">←</button>
-      <h2>Novo inventário</h2>
-    </div>
-    <label class="campo-label">O que conferir?</label>
-    <div class="cad-tabs" style="margin-bottom:16px">${btn('setor', 'Setor inteiro')}${btn('locais', 'Locais')}${btn('hospital', 'Todo o hospital')}</div>
-    ${campo}
-    <button class="btn-primario w100" onclick="_invCriar()">Criar e começar</button>
+    ${cabForm('iniciarInventario()', 'Novo inventário', 'Inventário')}
+    ${formCard('O que conferir?', 'filtro', 'azul', `
+      <div class="cad-tabs" style="margin-bottom:12px">${btn('setor', 'Setor inteiro')}${btn('locais', 'Locais')}${btn('hospital', 'Todo o hospital')}</div>
+      ${campo}`)}
+    <button class="btn-primario w100 inv-btn" onclick="_invCriar()">Criar e começar ${ic('seguir')}</button>
   `;
 }
 
@@ -297,93 +290,101 @@ async function _invRender() {
   ];
 
   tela.innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="iniciarInventario()" class="btn-icone" title="Pausar e voltar">←</button>
-      <div style="min-width:0"><h2 style="font-size:calc(17px * var(--ft, 1))">${escHTML(inv.nome)}</h2>
-        <p style="font-size:calc(12px * var(--ft, 1));opacity:.6">Em andamento · pode pausar e voltar depois</p></div>
-    </div>
+    ${cabForm('iniciarInventario()', escHTML(inv.nome), 'Em andamento · pode pausar')}
 
-    <div class="cards-resumo" style="margin-bottom:14px">
-      <div class="card-resumo"><span class="card-numero">${c.contam.length}</span><span class="card-label">esperados</span></div>
-      <div class="card-resumo"><span class="card-numero" style="color:#1e8c46">${c.conferidos.length}</span><span class="card-label">conferidos</span></div>
-      <div class="card-resumo"><span class="card-numero" style="color:#d9822b">${c.faltam.length}</span><span class="card-label">faltam</span></div>
-    </div>
+    ${_invProgresso(c.contam.length, c.conferidos.length, c.faltam.length)}
 
-    <div class="campo-grupo">
-      <label class="campo-label">Onde você está agora *</label>
-      ${seletor}
-    </div>
+    ${formCard('Onde você está agora', 'local', 'azul', seletor)}
 
-    <button class="btn-primario btn-incorporar w100" style="margin-bottom:8px" onclick="_invAbrirCamera()">📷 Ler plaquetas</button>
-    <div style="display:flex;gap:8px;margin-bottom:16px">
-      <input type="text" id="inv-dig" class="campo-input" placeholder="Digitar número" maxlength="6" inputmode="numeric" autocomplete="off"
-        oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)" onkeydown="if(event.key==='Enter')_invDigitar()">
-      <button class="btn-secundario" onclick="_invDigitar()">OK</button>
-    </div>
+    ${formCard('Ler plaquetas', 'camera', 'verde', `
+      <button class="btn-primario w100 inv-btn" style="margin-bottom:8px" onclick="_invAbrirCamera()">${ic('camera')} Escanear plaquetas</button>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="inv-dig" class="campo-input" placeholder="Ou digite o número" maxlength="6" inputmode="numeric" autocomplete="off"
+          oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)" onkeydown="if(event.key==='Enter')_invDigitar()">
+        <button class="btn-quadrado btn-quadrado-primario" onclick="_invDigitar()" title="Conferir">${ic('check')}</button>
+      </div>`)}
 
-    <div class="cad-tabs" style="overflow-x:auto;flex-wrap:nowrap;margin-bottom:10px">
+    <div class="cad-tabs inv-abas">
       ${abas.map(([k, n]) => `<button class="tab-btn ${_inv.aba === k ? 'tab-ativo' : ''}" style="white-space:nowrap" onclick="_inv.aba='${k}';_invRender()">${n}</button>`).join('')}
     </div>
     <div id="inv-lista">${_invHtmlAba(c, nomes)}</div>
 
-    <button class="btn-secundario w100" style="margin-top:18px" onclick="_invEncerrar()">🏁 Encerrar inventário</button>
+    <button class="btn-secundario w100 inv-btn" style="margin-top:18px" onclick="_invEncerrar()">${ic('bandeira')} Encerrar inventário</button>
     <div style="height:20px"></div>
   `;
 }
 
-function _invLinhaBem(b, nomes, extra = '') {
-  return `<div class="item-pendencia" style="cursor:pointer" onclick="abrirBem('${b.id}')">
-    <div class="item-pendencia-info">
-      <div class="item-pendencia-tipo" style="font-variant-numeric:tabular-nums">${escHTML(b.patrimonio || '(sem número)')}</div>
-      <div class="item-pendencia-desc">${escHTML(b.descricao || '—')}</div>
-      <div class="item-pendencia-hora">${escHTML(nomes.local(b.local_id))}${extra}</div>
+function _invProgresso(esp, conf, falt) {
+  const pct = esp ? Math.round(conf / esp * 100) : 0;
+  return `<section class="form-card inv-prog">
+    <div class="inv-prog-nums">
+      <div><span class="inv-prog-n">${esp}</span><span class="inv-prog-r">esperados</span></div>
+      <div class="inv-ok"><span class="inv-prog-n">${conf}</span><span class="inv-prog-r">conferidos</span></div>
+      <div class="inv-alerta"><span class="inv-prog-n">${falt}</span><span class="inv-prog-r">faltam</span></div>
     </div>
-  </div>`;
+    <div class="inv-barra"><span style="width:${pct}%"></span></div>
+    <div class="inv-prog-pct">${pct}% conferido</div>
+  </section>`;
+}
+
+function _invLinhaBem(b, nomes, extra = '') {
+  return `<button class="rasc-item" onclick="abrirBem('${b.id}')">
+    <span class="bem-mini-txt">
+      <span class="bem-mini-num">${escHTML(b.patrimonio || '(sem número)')}</span>
+      <span class="bem-mini-desc">${escHTML(b.descricao || '—')}</span>
+      <span class="inv-sub">${escHTML(nomes.local(b.local_id))}${extra}</span>
+    </span>
+    ${ic('seguir')}
+  </button>`;
 }
 
 function _invHtmlAba(c, nomes) {
   const bens = {};
   c.contam.concat(c.foraHospital, c.rascunhos).forEach(b => { bens[b.id] = b; });
-  const vazio = t => `<p class="texto-suave" style="padding:8px 0">${t}</p>`;
+  const vazio = t => `<div class="form-vazio">${t}</div>`;
   const hora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
 
   switch (_inv.aba) {
     case 'faltam': {
       const f = normalizar(_inv.filtro || '');
       const lista = c.faltam.filter(b => !f || normalizar(`${b.patrimonio} ${b.descricao} ${nomes.local(b.local_id)}`).includes(f));
-      return `<input type="text" class="campo-input" style="margin-bottom:8px" placeholder="Filtrar os que faltam..."
+      return `<input type="text" class="campo-input" style="margin-bottom:10px" placeholder="Filtrar os que faltam..."
           value="${escHTML(_inv.filtro || '')}" oninput="_inv.filtro=this.value;_invFiltrar()">
         <div id="inv-faltam">${_invHtmlFaltam(lista, nomes)}</div>`;
     }
     case 'lidos':
       return c.lidos.map(l => {
-        const cor = l.resultado === 'CONFERIDO' ? '#1e8c46' : '#d9822b';
-        return `<div class="item-pendencia"><div class="item-pendencia-info">
-          <div class="item-pendencia-tipo"><span style="color:${cor}">●</span> ${escHTML(l.patrimonio_lido)} · ${INV_ROTULO[l.resultado] || l.resultado}</div>
-          <div class="item-pendencia-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</div>
-          <div class="item-pendencia-hora">${hora(l.data_hora)} · lido em ${escHTML(nomes.local(l.local_encontrado_id))}</div>
-        </div></div>`;
+        const ok = l.resultado === 'CONFERIDO';
+        return `<div class="inv-linha"><span class="inv-linha-ic ${ok ? 'c-verde' : 'c-laranja'}">${ic(ok ? 'check' : 'alerta')}</span>
+          <span class="bem-mini-txt">
+            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)} <span class="inv-tag ${ok ? 'inv-ok' : 'inv-alerta'}">${INV_ROTULO[l.resultado] || l.resultado}</span></span>
+            <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
+            <span class="inv-sub">${hora(l.data_hora)} · lido em ${escHTML(nomes.local(l.local_encontrado_id))}</span>
+          </span></div>`;
       }).join('') || vazio('Nenhuma leitura ainda.');
     case 'fora':
       return c.foraLugar.map(l => {
         const transferido = /transferido/.test(l.observacao || '');
         const foraHosp = /fora do hospital/.test(l.observacao || '');
-        const acao = transferido ? '<span style="color:#1e8c46;font-size:calc(13px * var(--ft, 1))">✓ Transferido</span>'
-          : foraHosp ? '<span style="font-size:calc(12px * var(--ft, 1));opacity:.7">Consta fora do hospital: registre o retorno</span>'
-          : `<button class="btn-secundario" style="padding:6px 10px;font-size:calc(13px * var(--ft, 1))" onclick="_invTransferir('${l.id}')">Transferir agora</button>`;
-        return `<div class="item-pendencia"><div class="item-pendencia-info">
-          <div class="item-pendencia-tipo">${escHTML(l.patrimonio_lido)} · ${escHTML(bens[l.bem_id]?.descricao || '')}</div>
-          <div class="item-pendencia-hora">Cadastrado em ${escHTML(nomes.local(l.local_esperado_id))} → achado em ${escHTML(nomes.local(l.local_encontrado_id))}</div>
-        </div>${acao}</div>`;
+        const acao = transferido ? `<span class="inv-tag inv-ok">${ic('check')} Transferido</span>`
+          : foraHosp ? '<span class="inv-sub">Consta fora do hospital: registre o retorno</span>'
+          : `<button class="btn-secundario inv-acao" onclick="_invTransferir('${l.id}')">${ic('transferir')} Transferir</button>`;
+        return `<div class="inv-linha inv-linha-acao"><span class="inv-linha-ic c-laranja">${ic('mover')}</span>
+          <span class="bem-mini-txt">
+            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+            <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
+            <span class="inv-sub">${escHTML(nomes.local(l.local_esperado_id))} → achado em ${escHTML(nomes.local(l.local_encontrado_id))}</span>
+          </span>${acao}</div>`;
       }).join('') || vazio('Nenhum bem fora do lugar.');
     case 'naocad':
       return c.naoCad.map(l => {
         const feito = /rascunho/.test(l.observacao || '');
-        return `<div class="item-pendencia"><div class="item-pendencia-info">
-          <div class="item-pendencia-tipo">${escHTML(l.patrimonio_lido)}</div>
-          <div class="item-pendencia-hora">Lido em ${escHTML(nomes.local(l.local_encontrado_id))} · ${hora(l.data_hora)}</div>
-        </div>${feito ? '<span style="color:#1e8c46;font-size:calc(13px * var(--ft, 1))">✓ Rascunho criado</span>'
-          : `<button class="btn-secundario" style="padding:6px 10px;font-size:calc(13px * var(--ft, 1))" onclick="_invCriarRascunho('${l.id}')">Criar rascunho</button>`}</div>`;
+        return `<div class="inv-linha inv-linha-acao"><span class="inv-linha-ic c-vermelho">${ic('alerta')}</span>
+          <span class="bem-mini-txt">
+            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+            <span class="inv-sub">Lido em ${escHTML(nomes.local(l.local_encontrado_id))} · ${hora(l.data_hora)}</span>
+          </span>${feito ? `<span class="inv-tag inv-ok">${ic('check')} Rascunho criado</span>`
+          : `<button class="btn-secundario inv-acao" onclick="_invCriarRascunho('${l.id}')">${ic('lapis')} Criar rascunho</button>`}</div>`;
       }).join('') || vazio('Nenhuma plaqueta sem cadastro.');
     case 'forahosp':
       return c.foraHospital.map(b => _invLinhaBem(b, nomes, ' · não conta como faltando')).join('') || vazio('Nenhum bem retirado.');
@@ -394,10 +395,10 @@ function _invHtmlAba(c, nomes) {
 }
 
 function _invHtmlFaltam(lista, nomes) {
-  if (!lista.length) return '<p class="texto-suave" style="padding:8px 0">Nada faltando aqui. 👏</p>';
+  if (!lista.length) return '<div class="form-vazio">Nada faltando aqui 👏</div>';
   const max = 200;
   return lista.slice(0, max).map(b => _invLinhaBem(b, nomes)).join('') +
-    (lista.length > max ? `<p class="texto-suave" style="padding:8px 0">… e mais ${lista.length - max}. Use o filtro.</p>` : '');
+    (lista.length > max ? `<p class="form-dica" style="padding:6px 0">… e mais ${lista.length - max}. Use o filtro.</p>` : '');
 }
 
 let _invFiltroT = null;
@@ -530,44 +531,41 @@ async function _invEncerrar() {
   const opcoes = sel => ['', ...INV_MOTIVOS].map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${m || '— sem motivo (pendente) —'}</option>`).join('');
 
   document.getElementById('tela-inventario').innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="_invRender()" class="btn-icone">←</button>
-      <h2>Encerrar inventário</h2>
-    </div>
-    <p style="font-size:calc(14px * var(--ft, 1));margin-bottom:12px">${escHTML(inv.nome)}</p>
+    ${cabForm('_invRender()', 'Encerrar inventário', escHTML(inv.nome))}
     ${_invHtmlResumo({
       esperados: c.contam.length, conferidos: c.conferidos.length, fora_do_lugar: c.foraLugar.length,
       nao_cadastrados: c.naoCad.length, nao_encontrados: c.faltam.length, fora_hospital: c.foraHospital.length,
     })}
-    <h3 class="secao-titulo" style="margin-top:16px">Não encontrados (${c.faltam.length})</h3>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:8px">Sem motivo, o bem fica como <b>pendente de investigação</b>.</p>
+    ${formCard('Não encontrados', 'alerta', 'vermelho', `
+    <p class="form-dica" style="margin:0 0 10px">Sem motivo, o bem fica como <b>pendente de investigação</b>.</p>
     ${c.faltam.map(b => {
       const ant = motivoAnt[b.id] || '';
       const sel = INV_MOTIVOS.includes(ant) ? ant : (ant && ant !== 'pendente de investigação' ? 'outro' : '');
-      return `<div class="item-pendencia" style="flex-wrap:wrap">
-        <div class="item-pendencia-info" style="min-width:60%">
-          <div class="item-pendencia-tipo">${escHTML(b.patrimonio)} · ${escHTML(b.descricao || '—')}</div>
-          <div class="item-pendencia-hora">${escHTML(nomes.local(b.local_id))}</div>
-        </div>
-        <select class="campo-input inv-motivo" data-bem="${b.id}" style="margin-top:6px"
+      return `<div class="inv-motivo-item">
+        <span class="bem-mini-txt">
+          <span class="bem-mini-num">${escHTML(b.patrimonio)}</span>
+          <span class="bem-mini-desc">${escHTML(b.descricao || '—')}</span>
+          <span class="inv-sub">${escHTML(nomes.local(b.local_id))}</span>
+        </span>
+        <select class="campo-input inv-motivo" data-bem="${b.id}" style="margin-top:8px"
           onchange="this.nextElementSibling.style.display=this.value==='outro'?'':'none'">${opcoes(sel)}</select>
         <input type="text" class="campo-input inv-motivo-txt" placeholder="Descreva o motivo" style="margin-top:6px;${sel === 'outro' ? '' : 'display:none'}"
           value="${sel === 'outro' && !INV_MOTIVOS.includes(ant) ? escHTML(ant) : ''}">
       </div>`;
-    }).join('') || '<p class="texto-suave">Todos os esperados foram conferidos. 👏</p>'}
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin:14px 0">Concluir <b>não apaga nem dá baixa</b> em nenhum bem. Depois de concluído, não aceita novas leituras, mas pode ser reaberto.</p>
-    <button class="btn-primario w100" onclick="_invConcluir()">✅ Concluir inventário</button>
+    }).join('') || '<div class="form-vazio" style="margin:0">Todos os esperados foram conferidos 👏</div>'}`, `${c.faltam.length}`)}
+    <p class="form-intro" style="margin:0 0 14px">Concluir <b>não apaga nem dá baixa</b> em nenhum bem. Depois de concluído, não aceita novas leituras, mas pode ser reaberto.</p>
+    <button class="btn-primario w100 inv-btn" onclick="_invConcluir()">${ic('check')} Concluir inventário</button>
     <div style="height:20px"></div>
   `;
 }
 
 function _invHtmlResumo(t) {
-  const item = (n, rot, cor) => `<div class="card-resumo"><span class="card-numero" ${cor ? `style="color:${cor}"` : ''}>${n ?? 0}</span><span class="card-label">${rot}</span></div>`;
-  return `<div class="cards-resumo" style="flex-wrap:wrap">
-    ${item(t.esperados, 'esperados')}${item(t.conferidos, 'conferidos', '#1e8c46')}
-    ${item(t.fora_do_lugar, 'fora do lugar', '#d9822b')}${item(t.nao_cadastrados, 'não cadastrados', '#d9483b')}
-    ${item(t.nao_encontrados, 'não encontrados', '#d9483b')}${item(t.fora_hospital, 'retirados')}
-  </div>`;
+  const item = (n, rot, cls) => `<div class="inv-res ${cls || ''}"><span class="inv-prog-n">${n ?? 0}</span><span class="inv-prog-r">${rot}</span></div>`;
+  return `<section class="form-card inv-resumo">
+    ${item(t.esperados, 'esperados')}${item(t.conferidos, 'conferidos', 'inv-ok')}
+    ${item(t.fora_do_lugar, 'fora do lugar', 'inv-alerta')}${item(t.nao_cadastrados, 'não cadastrados', 'inv-erro')}
+    ${item(t.nao_encontrados, 'não encontrados', 'inv-erro')}${item(t.fora_hospital, 'retirados')}
+  </section>`;
 }
 
 async function _invConcluir() {
@@ -605,28 +603,27 @@ async function _invRenderConcluido(inv) {
   const [leituras, nomes] = await Promise.all([_invLeituras(inv.id), _invNomes()]);
   const bens = {};
   ((await cacheLer('bens')) || []).forEach(b => { bens[b.id] = b; });
-  const grupo = (titulo, lista, linha) => `<h3 class="secao-titulo" style="margin-top:16px">${titulo} (${lista.length})</h3>` +
-    (lista.map(linha).join('') || '<p class="texto-suave">Nenhum.</p>');
-  const linha = extra => l => `<div class="item-pendencia"><div class="item-pendencia-info">
-    <div class="item-pendencia-tipo">${escHTML(l.patrimonio_lido)} · ${escHTML(bens[l.bem_id]?.descricao || '')}</div>
-    <div class="item-pendencia-hora">${extra(l)}</div></div></div>`;
+  const grupo = (titulo, icone, cor, lista, linha) => formCard(titulo, icone, cor,
+    lista.map(linha).join('') || '<div class="form-vazio" style="margin:0">Nenhum</div>', `${lista.length}`);
+  const linha = extra => l => `<div class="inv-linha">
+    <span class="bem-mini-txt">
+      <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+      <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
+      <span class="inv-sub">${extra(l)}</span>
+    </span></div>`;
 
   document.getElementById('tela-inventario').innerHTML = `
-    <div class="pagina-cabecalho">
-      <button onclick="iniciarInventario()" class="btn-icone">←</button>
-      <div style="min-width:0"><h2 style="font-size:calc(17px * var(--ft, 1))">${escHTML(inv.nome)}</h2>
-        <p style="font-size:calc(12px * var(--ft, 1));opacity:.6">Concluído em ${_invData(inv.fim)}</p></div>
-    </div>
+    ${cabForm('iniciarInventario()', escHTML(inv.nome), 'Concluído em ' + _invData(inv.fim))}
     ${_invHtmlResumo(_invTotais(inv))}
-    ${grupo('Não encontrados', leituras.filter(l => l.resultado === 'NAO_ENCONTRADO'),
+    ${grupo('Não encontrados', 'alerta', 'vermelho', leituras.filter(l => l.resultado === 'NAO_ENCONTRADO'),
       linha(l => `${escHTML(nomes.local(l.local_esperado_id))} · <b>${escHTML(l.observacao || 'pendente de investigação')}</b>`))}
-    ${grupo('Fora do lugar', leituras.filter(l => l.resultado === 'FORA_DO_LUGAR'),
+    ${grupo('Fora do lugar', 'mover', 'laranja', leituras.filter(l => l.resultado === 'FORA_DO_LUGAR'),
       linha(l => `${escHTML(nomes.local(l.local_esperado_id))} → ${escHTML(nomes.local(l.local_encontrado_id))}${l.observacao ? ' · ' + escHTML(l.observacao) : ''}`))}
-    ${grupo('Não cadastrados', leituras.filter(l => l.resultado === 'NAO_CADASTRADO'),
+    ${grupo('Não cadastrados', 'documento', 'roxo', leituras.filter(l => l.resultado === 'NAO_CADASTRADO'),
       linha(l => `Lido em ${escHTML(nomes.local(l.local_encontrado_id))}${l.observacao ? ' · ' + escHTML(l.observacao) : ''}`))}
-    ${grupo('Conferidos', leituras.filter(l => l.resultado === 'CONFERIDO'),
+    ${grupo('Conferidos', 'check', 'verde', leituras.filter(l => l.resultado === 'CONFERIDO'),
       linha(l => escHTML(nomes.local(l.local_encontrado_id))))}
-    <button class="btn-secundario w100" style="margin-top:18px" onclick="_invReabrir()">↺ Reabrir inventário</button>
+    <button class="btn-secundario w100 inv-btn" style="margin-top:4px" onclick="_invReabrir()">${ic('desfazer')} Reabrir inventário</button>
     <div style="height:20px"></div>
   `;
 }
