@@ -237,68 +237,8 @@ async function _salvarTransferencia() {
 
 // ── BAIXA (DESINCORPORAÇÃO) ──────────────────────────────────────
 
-async function confirmarBaixa(id) {
-  const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => b.id === id);
-  if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
-  if (bem.status === 'BAIXADO') { mostrarToast('Bem já está baixado', 'info'); return; }
-
-  abrirModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-      <h3>Dar baixa no bem</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
-    </div>
-    <div style="padding:12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:16px">
-      <div style="font-size:18px;font-weight:700">${escHTML(bem.patrimonio)}</div>
-      <div style="font-size:14px;opacity:.7">${escHTML(bem.descricao || '—')}</div>
-    </div>
-    <div class="campo-grupo">
-      <label class="campo-label">Motivo da baixa *</label>
-      <select id="baixa-motivo-tipo" class="campo-input" onchange="_toggleBaixaDet()">
-        <option value="">Selecione...</option>
-        <option>Descarte</option>
-        <option>Doação</option>
-        <option>Perda / furto</option>
-        <option>Sucata / irreparável</option>
-        <option>Obsolescência</option>
-        <option>Outro</option>
-      </select>
-    </div>
-    <div class="campo-grupo" id="baixa-det-wrap" style="display:none">
-      <input id="baixa-motivo-det" type="text" class="campo-input" placeholder="Detalhe (obrigatório para Outro)">
-    </div>
-    <div class="campo-grupo">
-      <label class="campo-label">Data</label>
-      <input type="date" id="baixa-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}">
-    </div>
-    <p style="font-size:13px;opacity:.6;margin-bottom:16px">Um documento pode ser anexado após o envio.</p>
-    <div style="display:flex;gap:8px">
-      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-primario btn-baixa" style="flex:1" onclick="_executarBaixa('${id}')">Confirmar baixa</button>
-    </div>
-  `);
-}
-
-function _toggleBaixaDet() {
-  const v = document.getElementById('baixa-motivo-tipo')?.value;
-  const wrap = document.getElementById('baixa-det-wrap');
-  if (wrap) wrap.style.display = v === 'Outro' ? 'block' : 'none';
-}
-
-async function _executarBaixa(bemId) {
-  const tipo = document.getElementById('baixa-motivo-tipo')?.value;
-  if (!tipo) { mostrarToast('Informe o motivo', 'erro'); return; }
-  const detalhe = document.getElementById('baixa-motivo-det')?.value.trim();
-  if (tipo === 'Outro' && !detalhe) { mostrarToast('Informe o detalhe do motivo', 'erro'); return; }
-
-  await enfileirar('BAIXA', {
-    bem_id: bemId,
-    motivo: tipo + (detalhe ? ': ' + detalhe : ''),
-    data: document.getElementById('baixa-data')?.value || new Date().toISOString().slice(0, 10),
-  });
-  fecharModal();
-  navegar('inicio');
-}
+// A baixa agora tem tela própria, com termo de ciência: ver desincorporacao.js
+function confirmarBaixa(id) { iniciarDesincorporacao(id); }
 
 // ── Helper: data retroativa ──────────────────────────────────────
 

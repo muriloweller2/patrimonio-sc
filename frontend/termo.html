@@ -47,12 +47,13 @@ async function api(action, data) {
 async function carregar() {
   try {
     const d = await api('verTermo', { t });
+    if (d.titulo) { document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo; }
     $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
     $('doc').innerHTML = d.html;
     let html = '';
     if (d.link_termo) html = `<div class="caixa"><h2>Termo completo ✅</h2><p>Todos deram o de acordo e assinaram.</p><a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a></div>`;
     else if (d.pode_responder) html = `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
-      <p>Confira o termo abaixo e responda se está de acordo com o envio.</p>
+      <p>Confira o termo abaixo e responda se está de acordo com ${d.termo_tipo === 'BAIXA' ? 'a desincorporação (baixa)' : 'o envio'}.</p>
       <button class="sim" onclick="responder('APROVADO')">✅ Estou de acordo</button>
       <button class="nao" onclick="naoConcordo(this)">Não concordo</button><div id="motivo"></div></div>`;
     else if (d.resposta === 'APROVADO') html = `<div class="caixa"><p class="ok">✅ Você deu o de acordo em ${esc(d.respondido_em)}. Obrigado!</p></div>`;

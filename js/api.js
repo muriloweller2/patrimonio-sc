@@ -38,6 +38,8 @@ async function carregarTudo() {
   await cacheSalvar('config', res.config || []);
   await cacheSalvar('retiradas', res.retiradas || []);
   await cacheSalvar('retiradaItens', res.retiradaItens || []);
+  await cacheSalvar('desincorporacoes', res.desincorporacoes || []);
+  await cacheSalvar('desincorporacaoItens', res.desincorporacaoItens || []);
   await cacheSalvar('inventarios', res.inventarios || []);
   await cacheSalvar('inventarioItens', res.inventarioItens || []);
   await cacheSalvar('fotos', res.fotos || []);

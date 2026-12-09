@@ -141,6 +141,7 @@ async function _retCandidatos() {
     }
     if (i.action === 'RETIRADA') (d.bens_ids || []).forEach(id => { if (porId[id]) porId[id]._retiradaPendente = true; });
     if (i.action === 'BAIXA' && porId[d.bem_id || d.id]) porId[d.bem_id || d.id]._baixaPendente = true;
+    if (i.action === 'DESINCORPORACAO') (d.bens_ids || []).forEach(id => { if (porId[id]) porId[id]._baixaPendente = true; });
   }
   return bens;
 }

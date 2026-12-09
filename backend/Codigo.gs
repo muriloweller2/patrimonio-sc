@@ -241,6 +241,9 @@ function doPost(e) {
       case 'assinarTermo':       return resposta(assinarTermo(data, quem));
       case 'gerarPdfTermo':      return resposta(gerarPdfTermoAgora(data));
 
+      // ── Desincorporação (baixa) com termo de ciência ──
+      case 'criarTermoDesincorporacao': return resposta(criarTermoDesincorporacao(data, quem));
+
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
       case 'baixarArquivo':      return resposta(baixarArquivo(data));
@@ -336,13 +339,15 @@ function carregarTudo(email) {
     config: lerAba('Config'),
     retiradas: lerAba('Retiradas'),
     retiradaItens: lerAba('RetiradaItens'),
+    desincorporacoes: lerAba('Desincorporacoes'),
+    desincorporacaoItens: lerAba('DesincorporacaoItens'),
     inventarios: lerAba('Inventarios'),
     inventarioItens: _itensInventariosAbertos(),
     fotos: lerAba('Fotos'),
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09a',
+    versao_backend: '2026-12-09b',
     planilha_url: ss.getUrl(),
   };
 }
@@ -461,6 +466,7 @@ function processarFila(itens, email) {
           case 'RETIRADA':       res = salvarRetirada(item.data, email); break;
           case 'RETORNO':        res = salvarRetorno(item.data, email); break;
           case 'BAIXA':          res = salvarBaixa(item.data, email); break;
+          case 'DESINCORPORACAO': res = salvarDesincorporacao(item.data, email); break;
           case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
           case 'INVENTARIO':     res = salvarInventario(item.data, email); break;
           case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
@@ -961,10 +967,32 @@ const PAPEIS_TERMO = {
   financeiro: { rotulo: 'RESPONSÁVEL DO FINANCEIRO',   tipo: 'aprovacao',  ordem: 2 },
   retirante:  { rotulo: 'RESPONSÁVEL PELA RETIRADA',   tipo: 'assinatura', ordem: 3 },
   patrimonio: { rotulo: 'RESPONSÁVEL PELO PATRIMÔNIO', tipo: 'assinatura', ordem: 4 },
+  ciencia:    { rotulo: 'CIÊNCIA DA ADMINISTRAÇÃO',    tipo: 'aprovacao',  ordem: 2 },
 };
 
+// Rótulo de quem participa: na desincorporação vale o cargo digitado (ex.: Diretor administrativo)
+function _rotuloPart(a) {
+  return a.papel === 'ciencia' && a.cargo ? String(a.cargo).toUpperCase() : PAPEIS_TERMO[a.papel].rotulo;
+}
+
+// Um termo pode ser de retirada ou de desincorporação: acha o documento pelo id
+function _docTermo(id) {
+  const ret = lerLinhaPorId('Retiradas', id);
+  if (ret) return { aba: 'Retiradas', abaItens: 'RetiradaItens', chave: 'retirada_id', tipo: 'RETIRADA', doc: ret };
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  if (!ss.getSheetByName('Desincorporacoes')) return null;
+  const des = lerLinhaPorId('Desincorporacoes', id);
+  if (des) return { aba: 'Desincorporacoes', abaItens: 'DesincorporacaoItens', chave: 'desincorporacao_id', tipo: 'BAIXA', doc: des };
+  return null;
+}
+
+function _bensDoTermo(info) {
+  const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
+  return _lerObjs(info.abaItens).filter(i => i[info.chave] === info.doc.id).map(i => bensMap[i.bem_id]).filter(Boolean);
+}
+
 function _garantirColunasTermo() {
-  garantirColunas('Assinaturas', ['telefone', 'resposta', 'observacao', 'assinatura_arquivo']);
+  garantirColunas('Assinaturas', ['telefone', 'resposta', 'observacao', 'assinatura_arquivo', 'cargo']);
   garantirColunas('Retiradas', ['termo_dados', 'termo_status', 'termo_pdf']);
   garantirColunas('Setores', ['responsavel_nome', 'responsavel_whatsapp']);
   garantirColunas('ResponsaveisFinanceiro', ['whatsapp']);
@@ -1103,23 +1131,24 @@ function _assinaturasDoTermo(retId) {
 function _usado(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
 function statusTermo(dados) {
-  const ret = lerLinhaPorId('Retiradas', dados.retirada_id);
-  if (!ret) return { ok: false, erro: 'Retirada não encontrada' };
+  const info = _docTermo(dados.termo_id || dados.retirada_id);
+  if (!info) return { ok: false, erro: 'Termo não encontrado' };
+  const ret = info.doc;
   const agora = new Date();
   const participantes = _assinaturasDoTermo(ret.id).map(a => ({
-    id: a.id, papel: a.papel, rotulo: PAPEIS_TERMO[a.papel].rotulo, tipo: PAPEIS_TERMO[a.papel].tipo,
+    id: a.id, papel: a.papel, rotulo: _rotuloPart(a), tipo: PAPEIS_TERMO[a.papel].tipo,
     nome: a.nome, documento: a.documento, telefone: String(a.telefone || ''), link: a.link_unico,
     resposta: a.resposta, observacao: a.observacao, feito: _usado(a.usado),
     assinado_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
     expirado: !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < agora,
   }));
-  const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id);
-  const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
-  const bens = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id)
-    .map(i => bensMap[i.bem_id]).filter(Boolean)
-    .map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao }));
+  let destino = '';
+  if (info.tipo === 'RETIRADA') { const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id); destino = empresa ? empresa.nome : ''; }
+  else destino = ret.destino || '';
+  const bens = _bensDoTermo(info).map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao }));
   return {
-    ok: true, id: ret.id, codigo: ret.codigo, motivo: ret.motivo, destino: empresa ? empresa.nome : '',
+    ok: true, id: ret.id, tipo: info.tipo, codigo: ret.codigo, motivo: ret.motivo, destino,
+    titulo: info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada',
     termo_status: ret.termo_status, link_termo: ret.link_termo, bens, participantes,
   };
 }
@@ -1142,7 +1171,8 @@ function assinarTermo(dados, quem) {
   if (!a) return { ok: false, erro: 'Participante não encontrado' };
   if (PAPEIS_TERMO[a.papel]?.tipo !== 'assinatura') return { ok: false, erro: 'Este participante só dá o de acordo pelo link' };
   if (_usado(a.usado)) return { ok: false, erro: 'Já assinado' };
-  const ret = lerLinhaPorId('Retiradas', a.termo_id);
+  const ret = (_docTermo(a.termo_id) || {}).doc;
+  if (!ret) return { ok: false, erro: 'Termo não encontrado' };
   const b64 = String(dados.imagem || '').replace(/^data:image\/\w+;base64,/, '');
   if (!b64) return { ok: false, erro: 'Assinatura vazia' };
   const blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', `${ret.codigo} - assinatura ${a.papel}.png`);
@@ -1162,13 +1192,15 @@ function assinarTermo(dados, quem) {
 function verTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', String(dados.t || ''));
   if (!a || !PAPEIS_TERMO[a.papel]) return { ok: false, erro: 'Link inválido' };
-  const ret = lerLinhaPorId('Retiradas', a.termo_id);
-  if (!ret) return { ok: false, erro: 'Termo não encontrado' };
+  const info = _docTermo(a.termo_id);
+  if (!info) return { ok: false, erro: 'Termo não encontrado' };
+  const ret = info.doc;
   const tipo = PAPEIS_TERMO[a.papel].tipo;
   const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
   return {
     ok: true, html: _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
-    rotulo: PAPEIS_TERMO[a.papel].rotulo, tipo, resposta: a.resposta, observacao: a.observacao,
+    termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de desincorporação de patrimônio' : 'Termo de retirada de patrimônio',
+    rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
     pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado, expirado: !!expirado,
     link_termo: ret.link_termo || '',
@@ -1209,12 +1241,14 @@ function _atualizarStatusTermo(retId) {
   if (recusou.length) status = 'RECUSADO: ' + recusou.map(a => a.nome).join(', ');
   else if (faltam.length) status = 'AGUARDANDO: ' + faltam.map(a => a.nome).join(', ');
   else status = 'COMPLETO';
-  atualizarLinhaPorId('Retiradas', retId, { termo_status: status });
+  const info = _docTermo(retId);
+  if (!info) return status;
+  atualizarLinhaPorId(info.aba, retId, { termo_status: status });
   // PDF: assim que quem retira (e o patrimônio) assinam; de novo quando todos responderem
   const assinaturasOk = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'assinatura').every(a => _usado(a.usado));
   const finalizado = !faltam.length;
   if (assinaturasOk) {
-    const ret = lerLinhaPorId('Retiradas', retId);
+    const ret = lerLinhaPorId(info.aba, retId);
     const fase = finalizado ? 'FINAL' : 'ASSINADO';
     if (ret.termo_pdf !== fase && !(ret.termo_pdf === 'FINAL')) {
       try { _gerarPdfTermo(ret, fase); } catch (e) { Logger.log('PDF do termo: ' + e); }
@@ -1226,32 +1260,35 @@ function _atualizarStatusTermo(retId) {
 // Botão "Gerar PDF agora" no app (também serve para termos antigos)
 function gerarPdfTermoAgora(dados) {
   _garantirColunasTermo();
-  const ret = lerLinhaPorId('Retiradas', dados.retirada_id);
-  if (!ret) return { ok: false, erro: 'Retirada não encontrada' };
+  const info = _docTermo(dados.termo_id || dados.retirada_id);
+  if (!info) return { ok: false, erro: 'Termo não encontrado' };
+  const ret = info.doc;
   const faltam = _assinaturasDoTermo(ret.id).filter(a => !_usado(a.usado));
   const link = _gerarPdfTermo(ret, faltam.length ? 'PARCIAL' : 'FINAL');
   return { ok: true, link_termo: link };
 }
 
 function _gerarPdfTermo(ret, fase) {
+  const info = _docTermo(ret.id);
+  const nomeTipo = info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada';
   const html = '<html><head><meta charset="utf-8"></head><body>' + _htmlTermo(ret, true) + '</body></html>';
   const sufixo = fase === 'FINAL' ? 'assinado' : fase === 'ASSINADO' ? 'assinado (aguardando de acordo)' : 'parcial';
   const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
-    .setName(`${ret.codigo} - termo de retirada ${sufixo}.pdf`);
+    .setName(`${ret.codigo} - ${nomeTipo} ${sufixo}.pdf`);
   let pasta;
   try { pasta = DriveApp.getFolderById(ret.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
   const arq = pasta.createFile(pdf);
   arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const link = arq.getUrl();
   const antigo = ret.link_termo;
-  atualizarLinhaPorId('Retiradas', ret.id, { link_termo: link, termo_pdf: fase || '' });
-  const bemIds = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id).map(i => i.bem_id);
+  atualizarLinhaPorId(info.aba, ret.id, { link_termo: link, termo_pdf: fase || '' });
+  const bemIds = _lerObjs(info.abaItens).filter(i => i[info.chave] === ret.id).map(i => i.bem_id);
   // Documento do bem aponta sempre para a versão mais nova do termo
   const docs = antigo ? _lerObjs('Documentos').filter(d => d.link === antigo) : [];
   bemIds.forEach(bemId => {
     const d = docs.find(x => x.bem_id === bemId);
     if (d) atualizarLinhaPorId('Documentos', d.id, { link });
-    else salvarItem('Documentos', { id: Utilities.getUuid(), bem_id: bemId, tipo: 'termo assinado', link, paginas: 1 }, 'termo ' + ret.codigo);
+    else salvarItem('Documentos', { id: Utilities.getUuid(), bem_id: bemId, tipo: info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo assinado', link, paginas: 1 }, 'termo ' + ret.codigo);
   });
   _atualizarVisaoSeguro(bemIds);
   return link;
@@ -1294,6 +1331,7 @@ function textosPadraoTermo(motivo, qtd) {
 }
 
 function _htmlTermo(ret, paraPdf) {
+  if (String(ret.codigo || '').startsWith('DES-')) return _htmlTermoBaixa(ret, paraPdf);
   const itens = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id);
   const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
   const setores = _mapaNomes('Setores');
@@ -1311,6 +1349,59 @@ function _htmlTermo(ret, paraPdf) {
     <td>${_esc(b.descricao)}</td><td>${_esc([b.marca, b.modelo].filter(Boolean).join(' / '))}</td>
     <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td><b>${_esc(_pat(b.patrimonio))}</b></td></tr>`).join('');
 
+  const { linhasAss, blocoAprov } = _blocosAssinatura(lista);
+  const transp = ret.transportadora_id ? (lerLinhaPorId('Transportadoras', ret.transportadora_id) || {}).nome : '';
+
+  const prev = ret.previsao_retorno ? _fmtData(ret.previsao_retorno) : 'não informada';
+  const css = _cssTermo(paraPdf);
+
+  return `<div class="termo-doc"><style>${css}</style>
+    ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
+    <h1>TERMO DE RETIRADA DE PATRIMÔNIO</h1>
+    <div class="t-cod">Nº ${_esc(ret.codigo)}</div>
+    <p>${_esc(abertura)}</p>
+    <table class="t-bens"><tr><th>DESCRIÇÃO</th><th>MARCA/MODELO</th><th>Nº SÉRIE</th><th>SETOR</th><th>PATRIMÔNIO</th></tr>${linhasBens}</table>
+    <div class="t-dados">
+      <div><b>Motivo:</b> ${_esc(ret.motivo)}</div>
+      <div><b>Destino (empresa):</b> ${_esc(empresa.nome || '')}${empresa.cnpj ? ' · CNPJ ' + _esc(empresa.cnpj) : ''}${empresa.telefone ? ' · Tel. ' + _esc(empresa.telefone) : ''}</div>
+      <div><b>Data da retirada:</b> ${_esc(_fmtData(ret.criado_em))}</div>
+      <div><b>Previsão de retorno:</b> ${_esc(prev)}</div>
+      <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}${transp ? ' · Transportadora: ' + _esc(transp) : ''}</div>
+    </div>
+    <p>${_esc(encerramento)}</p>
+    <table class="t-assin">${linhasAss}</table>
+    ${blocoAprov}
+    <div class="t-rod">${_esc(ret.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
+  </div>`;
+}
+
+function _cssTermo(paraPdf) {
+  return `
+    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff}
+    .termo-doc .t-cab{text-align:center;margin-bottom:10px}.termo-doc .t-cab img{max-width:100%;max-height:120px}
+    .termo-doc h1{text-align:center;font-size:${paraPdf ? '14pt' : '18px'};margin:6px 0 2px}
+    .termo-doc .t-cod{text-align:center;color:#777;margin-bottom:14px}
+    .termo-doc p{text-align:justify;margin:10px 0}
+    .termo-doc table.t-bens{width:100%;border-collapse:collapse;margin:10px 0;font-size:${paraPdf ? '9.5pt' : '12px'}}
+    .termo-doc .t-bens th{background:#e9e9e9;text-align:left}
+    .termo-doc .t-bens th,.termo-doc .t-bens td{border:1px solid #999;padding:5px 6px;vertical-align:top}
+    .termo-doc .t-dados div{margin:3px 0}
+    .termo-doc table.t-assin{width:100%;border-collapse:collapse;margin-top:26px}
+    .termo-doc .t-ass{width:50%;text-align:center;vertical-align:bottom;padding:14px 12px}
+    .termo-doc .t-topo{min-height:74px;display:block}
+    .termo-doc .t-linha{border-top:1px solid #111;margin:4px 8px}
+    .termo-doc .t-nome{font-weight:bold}.termo-doc .t-doc{font-size:85%;color:#555}
+    .termo-doc .t-papel{font-size:80%;letter-spacing:.3px}
+    .termo-doc .t-ok{color:#0a6b3d;font-weight:bold;padding-top:30px}.termo-doc .t-nao{color:#b42318;font-weight:bold;padding-top:30px}
+    .termo-doc .t-pend{color:#999;padding-top:40px;font-style:italic}
+    .termo-doc .t-ok small,.termo-doc .t-nao small{font-weight:normal}
+    .termo-doc .t-aprov{margin-top:18px;padding:8px 10px;border:1px solid #ccc;font-size:90%}.termo-doc .t-aprov div{margin-top:3px}
+    .termo-doc .t-ok2{color:#0a6b3d;font-weight:bold}.termo-doc .t-nao2{color:#b42318;font-weight:bold}.termo-doc .t-pend2{color:#999;font-style:italic}
+    .termo-doc .t-rod{margin-top:24px;text-align:center;color:#888;font-size:80%}`;
+}
+
+// Caixas de assinatura (lado a lado) e o bloco "Ciência dos responsáveis"
+function _blocosAssinatura(lista) {
   const caixa = a => {
     const tipo = PAPEIS_TERMO[a.papel].tipo;
     let topo;
@@ -1333,7 +1424,7 @@ function _htmlTermo(ret, paraPdf) {
     const quando = tipo === 'assinatura' && a.assinado_em ? `<div class="t-doc">assinado em ${_esc(_fmtDataHora(a.assinado_em))}</div>` : '';
     return `<td class="t-ass"><div class="t-topo">${topo}</div><div class="t-linha"></div>
       <div class="t-nome">${_esc(a.nome)}</div>${a.documento ? `<div class="t-doc">Doc.: ${_esc(a.documento)}</div>` : ''}
-      <div class="t-papel">${PAPEIS_TERMO[a.papel].rotulo}</div>${quando}</td>`;
+      <div class="t-papel">${_esc(_rotuloPart(a))}</div>${quando}</td>`;
   };
   const assinam = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'assinatura');
   const aprovam = lista.filter(a => PAPEIS_TERMO[a.papel].tipo === 'aprovacao');
@@ -1343,51 +1434,157 @@ function _htmlTermo(ret, paraPdf) {
     : a.resposta === 'RECUSADO' ? `<span class="t-nao2">Não concorda</span>: ${_esc(a.observacao)}`
     : '<span class="t-pend2">aguardando resposta</span>';
   const blocoAprov = aprovam.length ? `<div class="t-aprov"><b>Ciência dos responsáveis</b>${aprovam.map(a =>
-    `<div>${PAPEIS_TERMO[a.papel].rotulo.replace('RESPONSÁVEL', 'Responsável').replace(' DO ', ' do ').replace('SETOR', 'setor').replace('FINANCEIRO', 'financeiro')}: <b>${_esc(a.nome)}</b> · ${situacao(a)}</div>`).join('')}</div>` : '';
-  const transp = ret.transportadora_id ? (lerLinhaPorId('Transportadoras', ret.transportadora_id) || {}).nome : '';
+    `<div>${a.papel === 'ciencia' ? _esc(a.cargo || 'Administração') : PAPEIS_TERMO[a.papel].rotulo.replace('RESPONSÁVEL', 'Responsável').replace(' DO ', ' do ').replace('SETOR', 'setor').replace('FINANCEIRO', 'financeiro')}: <b>${_esc(a.nome)}</b> · ${situacao(a)}</div>`).join('')}</div>` : '';
+  return { linhasAss, blocoAprov };
+}
 
-  const prev = ret.previsao_retorno ? _fmtData(ret.previsao_retorno) : 'não informada';
-  const css = `
-    .termo-doc{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${paraPdf ? '11pt' : '14px'};line-height:1.45;background:#fff}
-    .termo-doc .t-cab{text-align:center;margin-bottom:10px}.termo-doc .t-cab img{max-width:100%;max-height:120px}
-    .termo-doc h1{text-align:center;font-size:${paraPdf ? '14pt' : '18px'};margin:6px 0 2px}
-    .termo-doc .t-cod{text-align:center;color:#777;margin-bottom:14px}
-    .termo-doc p{text-align:justify;margin:10px 0}
-    .termo-doc table.t-bens{width:100%;border-collapse:collapse;margin:10px 0;font-size:${paraPdf ? '9.5pt' : '12px'}}
-    .termo-doc .t-bens th{background:#e9e9e9;text-align:left}
-    .termo-doc .t-bens th,.termo-doc .t-bens td{border:1px solid #999;padding:5px 6px;vertical-align:top}
-    .termo-doc .t-dados div{margin:3px 0}
-    .termo-doc table.t-assin{width:100%;border-collapse:collapse;margin-top:26px}
-    .termo-doc .t-ass{width:50%;text-align:center;vertical-align:bottom;padding:14px 12px}
-    .termo-doc .t-topo{min-height:74px;display:block}
-    .termo-doc .t-linha{border-top:1px solid #111;margin:4px 8px}
-    .termo-doc .t-nome{font-weight:bold}.termo-doc .t-doc{font-size:85%;color:#555}
-    .termo-doc .t-papel{font-size:80%;letter-spacing:.3px}
-    .termo-doc .t-ok{color:#0a6b3d;font-weight:bold;padding-top:30px}.termo-doc .t-nao{color:#b42318;font-weight:bold;padding-top:30px}
-    .termo-doc .t-pend{color:#999;padding-top:40px;font-style:italic}
-    .termo-doc .t-ok small,.termo-doc .t-nao small{font-weight:normal}
-    .termo-doc .t-aprov{margin-top:18px;padding:8px 10px;border:1px solid #ccc;font-size:90%}.termo-doc .t-aprov div{margin-top:3px}
-    .termo-doc .t-ok2{color:#0a6b3d;font-weight:bold}.termo-doc .t-nao2{color:#b42318;font-weight:bold}.termo-doc .t-pend2{color:#999;font-style:italic}
-    .termo-doc .t-rod{margin-top:24px;text-align:center;color:#888;font-size:80%}`;
+// ─── TERMO DE DESINCORPORAÇÃO ─────────────────────────────────────────────────
 
-  return `<div class="termo-doc"><style>${css}</style>
+function textosPadraoBaixa(motivo, qtd) {
+  const varios = qtd > 1;
+  return {
+    abertura: `Para fins de ciência e controle patrimonial, informamos que ${varios ? 'os bens abaixo identificados estão sendo desincorporados' : 'o bem abaixo identificado está sendo desincorporado'} do patrimônio desta instituição, pelo motivo: ${String(motivo || '').toLowerCase()}.`,
+    encerramento: `O presente termo tem como objetivo registrar a baixa ${varios ? 'dos bens' : 'do bem'} e dar ciência à administração da instituição, para que a desincorporação seja registrada nos controles patrimoniais e contábeis.`,
+  };
+}
+
+function _htmlTermoBaixa(des, paraPdf) {
+  const info = { abaItens: 'DesincorporacaoItens', chave: 'desincorporacao_id', doc: des };
+  const bens = _bensDoTermo(info);
+  const setores = _mapaNomes('Setores');
+  let td = {};
+  try { td = JSON.parse(des.termo_dados || '{}'); } catch (e) {}
+  const padrao = textosPadraoBaixa(des.motivo, bens.length);
+  const abertura = td.abertura || padrao.abertura;
+  const encerramento = td.encerramento || padrao.encerramento;
+  const cab = _imagemCabecalho();
+  const { linhasAss, blocoAprov } = _blocosAssinatura(_assinaturasDoTermo(des.id));
+  const linhasBens = bens.map(b => `<tr>
+    <td>${_esc(b.descricao)}</td><td>${_esc([b.marca, b.modelo].filter(Boolean).join(' / '))}</td>
+    <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td>${_esc(b.estado_conservacao || '')}</td><td><b>${_esc(_pat(b.patrimonio))}</b></td></tr>`).join('');
+  return `<div class="termo-doc"><style>${_cssTermo(paraPdf)}</style>
     ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
-    <h1>TERMO DE RETIRADA DE PATRIMÔNIO</h1>
-    <div class="t-cod">Nº ${_esc(ret.codigo)}</div>
+    <h1>TERMO DE DESINCORPORAÇÃO DE PATRIMÔNIO</h1>
+    <div class="t-cod">Nº ${_esc(des.codigo)}</div>
     <p>${_esc(abertura)}</p>
-    <table class="t-bens"><tr><th>DESCRIÇÃO</th><th>MARCA/MODELO</th><th>Nº SÉRIE</th><th>SETOR</th><th>PATRIMÔNIO</th></tr>${linhasBens}</table>
+    <table class="t-bens"><tr><th>DESCRIÇÃO</th><th>MARCA/MODELO</th><th>Nº SÉRIE</th><th>SETOR</th><th>ESTADO</th><th>PATRIMÔNIO</th></tr>${linhasBens}</table>
     <div class="t-dados">
-      <div><b>Motivo:</b> ${_esc(ret.motivo)}</div>
-      <div><b>Destino (empresa):</b> ${_esc(empresa.nome || '')}${empresa.cnpj ? ' · CNPJ ' + _esc(empresa.cnpj) : ''}${empresa.telefone ? ' · Tel. ' + _esc(empresa.telefone) : ''}</div>
-      <div><b>Data da retirada:</b> ${_esc(_fmtData(ret.criado_em))}</div>
-      <div><b>Previsão de retorno:</b> ${_esc(prev)}</div>
-      <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}${transp ? ' · Transportadora: ' + _esc(transp) : ''}</div>
+      <div><b>Motivo:</b> ${_esc(des.motivo)}</div>
+      ${des.destino ? `<div><b>Destino:</b> ${_esc(des.destino)}</div>` : ''}
+      <div><b>Data da desincorporação:</b> ${_esc(_fmtData(des.data || des.criado_em))}</div>
+      ${des.observacoes ? `<div><b>Observações:</b> ${_esc(des.observacoes)}</div>` : ''}
     </div>
     <p>${_esc(encerramento)}</p>
     <table class="t-assin">${linhasAss}</table>
     ${blocoAprov}
-    <div class="t-rod">${_esc(ret.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
+    <div class="t-rod">${_esc(des.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
   </div>`;
+}
+
+function _abasDesincorporacao() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const criar = (nome, cols) => {
+    if (ss.getSheetByName(nome)) return;
+    const aba = ss.insertSheet(nome);
+    aba.appendRow(cols);
+    aba.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
+    aba.setFrozenRows(1);
+  };
+  criar('Desincorporacoes', ['id', 'codigo', 'motivo', 'destino', 'data', 'observacoes', 'status', 'link_termo', 'pasta_drive',
+    'termo_dados', 'termo_status', 'termo_pdf', 'criado_em', 'criado_por']);
+  criar('DesincorporacaoItens', ['id', 'desincorporacao_id', 'bem_id', 'criado_em', 'criado_por']);
+}
+
+function gerarCodigoDesincorporacao() {
+  _abasDesincorporacao();
+  const prefixo = 'DES-' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyMMdd') + '-';
+  const seqs = _lerObjs('Desincorporacoes').map(d => String(d.codigo))
+    .filter(c => c.startsWith(prefixo)).map(c => parseInt(c.replace(prefixo, '')) || 0);
+  return prefixo + (seqs.length ? Math.max(...seqs) + 1 : 1);
+}
+
+function _pastaDesincorporacao(codigo, motivo) {
+  try {
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    const pasta = obterOuCriarPasta('Desincorporacoes', raiz);
+    const ano = new Date().getFullYear().toString();
+    const mes = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'MM');
+    const pastaMes = obterOuCriarPasta(mes, obterOuCriarPasta(ano, pasta));
+    return pastaMes.createFolder(`${codigo} · ${String(motivo || '').split(':')[0]}`).getId();
+  } catch (e) {
+    Logger.log('Erro ao criar pasta de desincorporação: ' + e.message);
+    return '';
+  }
+}
+
+// Registra a desincorporação: só de bens que já existem e não estão baixados. O bem vira BAIXADO na hora.
+function salvarDesincorporacao(dados, email) {
+  _abasDesincorporacao();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (lerLinhaPorId('Desincorporacoes', dados.id || '')) return { ok: true, duplicado: true, id: dados.id };
+    const ids = dados.bens_ids || [];
+    if (!ids.length) return { ok: false, erro: 'Nenhum bem informado' };
+    const bens = _lerObjs('Bens');
+    for (const id of ids) {
+      const b = bens.find(x => x.id === id);
+      if (!b) return { ok: false, erro: 'Bem não encontrado na planilha: só é possível desincorporar bem já cadastrado' };
+      if (b.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está baixado` };
+    }
+    if (!String(dados.motivo || '').trim()) return { ok: false, erro: 'Informe o motivo' };
+    const id = dados.id || Utilities.getUuid();
+    const codigo = gerarCodigoDesincorporacao();
+    const pasta = _pastaDesincorporacao(codigo, dados.motivo);
+    salvarItem('Desincorporacoes', {
+      id, codigo, motivo: dados.motivo, destino: dados.destino || '', data: dados.data || '',
+      observacoes: dados.observacoes || '', status: 'BAIXADO', link_termo: '', pasta_drive: pasta,
+      termo_dados: '', termo_status: '', termo_pdf: '',
+    }, email);
+    const abaBens = _abaSS('Bens');
+    const colStatus = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0].indexOf('status') + 1;
+    for (const bemId of ids) {
+      salvarItem('DesincorporacaoItens', { id: Utilities.getUuid(), desincorporacao_id: id, bem_id: bemId }, email);
+      const { rowIndex } = encontrarBem(bemId);
+      if (rowIndex) abaBens.getRange(rowIndex, colStatus).setValue('BAIXADO');
+      registrarMovimentacao({ bem_id: bemId, tipo: 'BAIXA',
+        detalhes: JSON.stringify({ desincorporacao_id: id, codigo, motivo: dados.motivo, destino: dados.destino || '' }),
+        data_hora: dados.data || new Date().toISOString() }, email);
+    }
+    _atualizarVisaoSeguro(ids);
+    return { ok: true, id, codigo };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function criarTermoDesincorporacao(dados, quem) {
+  _garantirColunasTermo();
+  const r = salvarDesincorporacao(dados.desincorporacao || {}, quem);
+  if (!r.ok || r.duplicado) return r.ok ? { ok: false, erro: 'Esta desincorporação já foi registrada' } : r;
+  atualizarLinhaPorId('Desincorporacoes', r.id, {
+    termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
+    termo_status: 'AGUARDANDO',
+  });
+  const ciencia = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim());
+  try {
+    ciencia.forEach(p => _lembrarPessoa(p, p.cargo || 'Administração', quem));
+    if (dados.patrimonio?.nome) _lembrarPessoa({ nome: dados.patrimonio.nome }, 'Patrimônio', quem);
+  } catch (e) {}
+  const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
+  const base = String(dados.base_url || obterUrlApp() || '');
+  const pessoas = ciencia.map(p => ({ papel: 'ciencia', nome: p.nome, telefone: p.whatsapp, cargo: p.cargo || '' }));
+  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome });
+  for (const p of pessoas) {
+    const aid = Utilities.getUuid();
+    salvarItem('Assinaturas', {
+      id: aid, termo_tipo: 'BAIXA', termo_id: r.id, papel: p.papel, nome: String(p.nome).trim(),
+      documento: '', telefone: _telTxt(p.telefone), cargo: String(p.cargo || '').slice(0, 60),
+      assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + aid,
+      expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
+    }, quem);
+  }
+  return { ok: true, id: r.id, codigo: r.codigo };
 }
 
 // ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────

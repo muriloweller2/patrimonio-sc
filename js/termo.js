@@ -106,6 +106,7 @@ function _pessoaEscolher(prefixo, i) {
   if (el('pid')) el('pid').value = p.id || '';
   if (el('tel') && p.whatsapp) el('tel').value = _trTelVisivel(p.whatsapp);
   if (el('doc') && p.documento) el('doc').value = p.documento;
+  if (el('cargo') && p.cargo && !el('cargo').value) el('cargo').value = p.cargo;
   if (prefixo === 'tr-fin') _termo.finId = p._finId || '';
   el('lista').innerHTML = '';
 }
@@ -252,11 +253,11 @@ function _renderTermo() {
     <div style="margin-bottom:14px">${chip}</div>
     <div style="padding:12px;border-radius:10px;background:var(--cor-fundo-alt);margin-bottom:14px;font-size:14px">
       ${t.bens.map(b => `<div><b>${escHTML(b.patrimonio)}</b> ${escHTML(b.descricao || '')}</div>`).join('')}
-      <div style="opacity:.7;margin-top:6px">${escHTML(t.motivo || '')} → ${escHTML(t.destino || '')}</div>
+      <div style="opacity:.7;margin-top:6px">${t.tipo === 'BAIXA' ? '🗑️ Desincorporação · ' : ''}${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>
     </div>
     ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">📄 Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
     ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">💾 Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
-      <p class="texto-suave" style="font-size:12px;margin:-4px 0 12px">O PDF também é salvo sozinho na pasta da retirada quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
+      <p class="texto-suave" style="font-size:12px;margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">👁 Ver como está o termo</a>` : ''}
     ${t.participantes.map(_htmlParticipante).join('')}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">🔄 Atualizar</button>
@@ -298,6 +299,11 @@ function _trMensagem(p) {
   const t = _termo.atual;
   const bens = t.bens.map(b => `${b.descricao || 'Bem'} (patrimônio ${b.patrimonio})`).join(', ');
   const primeiro = String(p.nome || '').split(' ')[0];
+  if (t.tipo === 'BAIXA') {
+    return `Olá, ${primeiro}! Segue o termo de desincorporação ${t.codigo}:\n` +
+      `${bens}\nMotivo: ${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}\n\n` +
+      `Por favor, confira e responda se está ciente e de acordo com a baixa:\n${p.link}`;
+  }
   return `Olá, ${primeiro}! Segue o termo de retirada ${t.codigo}:\n` +
     `${bens}\nMotivo: ${t.motivo}\nDestino: ${t.destino}\n\n` +
     `Por favor, confira e responda se está de acordo com o envio:\n${p.link}`;
@@ -327,7 +333,7 @@ async function _trGerarPdf() {
   if (btn) { btn.disabled = true; btn.textContent = 'Gerando PDF...'; }
   try {
     await chamarBackend('gerarPdfTermo', { retirada_id: _termo.atual.id });
-    mostrarToast('PDF salvo na pasta da retirada ✓', 'ok');
+    mostrarToast('PDF salvo no Drive ✓', 'ok');
     carregarTudo().catch(() => {});
     abrirTermo(_termo.atual.id);
   } catch (e) {

@@ -76,6 +76,7 @@
         <a href="#" onclick="iniciarLevantamento()" class="menu-item">📋 Levantamento</a>
         <a href="#" onclick="iniciarTransferencia()" class="menu-item">🔄 Transferir</a>
         <a href="#" onclick="iniciarRetirada()" class="menu-item">🚚 Retirar</a>
+        <a href="#" onclick="iniciarDesincorporacao()" class="menu-item" data-tela="desincorporacao">🗑️ Desincorporar</a>
         <a href="#" onclick="iniciarForaHospital()" class="menu-item" data-tela="fora-hospital">📦 Fora do hospital</a>
         <hr>
         <span class="menu-secao">Gestão</span>
@@ -150,6 +151,10 @@
           <button class="btn-acao btn-retirar" onclick="iniciarRetirada()">
             <span class="btn-acao-icone">🚚</span>
             <span>Retirar para manutenção</span>
+          </button>
+          <button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao()">
+            <span class="btn-acao-icone">🗑️</span>
+            <span>Desincorporar</span>
           </button>
         </div>
 
@@ -239,6 +244,7 @@
       <section id="tela-levantamento" class="tela-app"></section>
       <section id="tela-transferencia" class="tela-app"></section>
       <section id="tela-retirada" class="tela-app"></section>
+      <section id="tela-desincorporacao" class="tela-app"></section>
       <section id="tela-fora-hospital" class="tela-app"></section>
       <section id="tela-inventario" class="tela-app"></section>
       <section id="tela-wareline" class="tela-app"></section>
@@ -286,6 +292,7 @@
   <script src="js/inventario.js"></script>
   <script src="js/retirada.js"></script>
   <script src="js/termo.js"></script>
+  <script src="js/desincorporacao.js"></script>
   <script src="js/cadastros.js"></script>
   <script src="js/app.js"></script>
   <!-- Tesseract.js: OCR fallback para leitura de plaquetas (lazy load) -->

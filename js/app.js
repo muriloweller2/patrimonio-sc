@@ -262,7 +262,8 @@ async function _htmlFichaBem(bem) {
     ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-transferir" onclick="iniciarTransferencia('${bem.id}')"><span class="btn-acao-icone">🔄</span>Transferir</button>` : ''}
     ${bem.status === 'ATIVO' ? `<button class="btn-acao btn-retirar" onclick="iniciarRetirada('${bem.id}')"><span class="btn-acao-icone">🚚</span>Retirar</button>` : ''}
     ${bem.status === 'FORA DO HOSPITAL' ? `<button class="btn-acao btn-retirar" onclick="registrarRetorno('${bem.id}')"><span class="btn-acao-icone">↩️</span>Retorno</button>` : ''}
-    ${bem.status !== 'BAIXADO' ? `<button class="btn-acao btn-baixa" onclick="confirmarBaixa('${bem.id}')"><span class="btn-acao-icone">🗑️</span>Dar baixa</button>` : ''}
+    ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">🗑️</span>Desincorporar</button>` : ''}
+    ${bem.status === 'BAIXADO' ? `<button class="btn-acao btn-baixa" onclick="termoDaBaixa('${bem.id}')"><span class="btn-acao-icone">📄</span>Termo da baixa</button>` : ''}
   </div>
 
   <h3 class="secao-titulo">Histórico</h3>
@@ -598,6 +599,7 @@ function abrirBotaoFlutuante() {
       <button class="btn-acao btn-levantamento w100" onclick="fecharModal();iniciarLevantamento()"><span>📋</span> Levantamento rápido</button>
       <button class="btn-acao btn-transferir w100" onclick="fecharModal();iniciarTransferencia()"><span>🔄</span> Transferir</button>
       <button class="btn-acao btn-retirar w100" onclick="fecharModal();iniciarRetirada()"><span>🚚</span> Retirar para manutenção</button>
+      <button class="btn-acao btn-baixa w100" onclick="fecharModal();iniciarDesincorporacao()"><span>🗑️</span> Desincorporar</button>
     </div>
   `);
 }
