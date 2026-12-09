@@ -306,7 +306,12 @@ async function _salvarRetirada() {
 
 async function iniciarForaHospital() {
   navegar('fora-hospital');
-  document.getElementById('tela-fora-hospital').innerHTML = await _htmlForaHospital();
+  const tela = document.getElementById('tela-fora-hospital');
+  tela.innerHTML = await _htmlForaHospital();
+  // atualiza com a planilha em segundo plano e redesenha (situação dos termos sempre em dia)
+  if (navigator.onLine) carregarTudo().then(async () => {
+    if (document.getElementById('tela-fora-hospital') === tela && tela.offsetParent !== null) tela.innerHTML = await _htmlForaHospital();
+  }).catch(() => {});
 }
 
 async function _htmlForaHospital() {
@@ -319,9 +324,7 @@ async function _htmlForaHospital() {
     return f ? linkImagemDrive(f.link_editada || f.link_original, 200) : ''; };
   const rets = (await cacheLer('retiradas')) || [];
   const retItens = (await cacheLer('retiradaItens')) || [];
-  const retDoBem = id => retItens.filter(i => i.bem_id === id && !i.retornou_em)
-    .map(i => rets.find(r => r.id === i.retirada_id)).filter(Boolean)
-    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
+  const retDoBem = id => retiradaAtualDoBem(id, retItens, rets);
 
   if (fora.length === 0) {
     return `

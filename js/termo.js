@@ -250,6 +250,7 @@ async function abrirTermo(retId) {
   try {
     _termo.atual = await chamarBackend('statusTermo', { retirada_id: retId });
     _renderTermo();
+    _trGuardarStatusLocal(_termo.atual).catch(() => {});
   } catch (e) {
     tela.innerHTML = `<div class="pagina-cabecalho"><button onclick="navegar('inicio')" class="btn-icone">←</button><h2>Termo</h2></div>
       <p class="texto-suave texto-centro" style="padding:40px">Não foi possível abrir o termo (${escHTML(e.message)}).<br>Precisa de internet.</p>
@@ -456,13 +457,26 @@ async function _trUsarAss(id) {
 
 // ── TERMO A PARTIR DE UM BEM FORA DO HOSPITAL ───────────────────
 
+// Retirada atual do bem: a mais recente ainda em aberto (desempate pela hora do registro e pelo nº do código)
+function retiradaAtualDoBem(bemId, itens, rets) {
+  const seq = c => { const m = String(c || '').match(/^RET-(\d{6})-(\d+)$/); return m ? m[1] + String(m[2]).padStart(4, '0') : ''; };
+  const ordenar = l => l.sort((a, b) => String(b.i.criado_em).localeCompare(String(a.i.criado_em)) || seq(b.r.codigo).localeCompare(seq(a.r.codigo)));
+  const todos = itens.filter(i => i.bem_id === bemId).map(i => ({ i, r: rets.find(r => r.id === i.retirada_id) })).filter(x => x.r);
+  const abertos = ordenar(todos.filter(x => !x.i.retornou_em));
+  return (abertos[0] || ordenar(todos)[0] || {}).r || null;
+}
+
 async function termoDoBem(bemId) {
-  const itens = (await cacheLer('retiradaItens')) || [];
-  const rets = (await cacheLer('retiradas')) || [];
-  const daBem = itens.filter(i => i.bem_id === bemId)
-    .map(i => rets.find(r => r.id === i.retirada_id)).filter(Boolean)
-    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
-  const ret = daBem.find(r => r.termo_status) ;
-  if (!ret) { mostrarToast('Esta retirada não tem termo', 'info'); return; }
+  const ret = retiradaAtualDoBem(bemId, (await cacheLer('retiradaItens')) || [], (await cacheLer('retiradas')) || []);
+  if (!ret || !ret.termo_status) { mostrarToast('Esta retirada não tem termo', 'info'); return; }
   abrirTermo(ret.id);
+}
+
+// Situação do termo vista ao vivo: grava no aparelho para a lista "Fora do hospital" ficar igual
+async function _trGuardarStatusLocal(t) {
+  for (const chave of ['retiradas', 'desincorporacoes']) {
+    const l = (await cacheLer(chave)) || [];
+    const d = l.find(x => x.id === t.id);
+    if (d && d.termo_status !== t.termo_status) { d.termo_status = t.termo_status; if (t.link_termo) d.link_termo = t.link_termo; await cacheSalvar(chave, l); }
+  }
 }

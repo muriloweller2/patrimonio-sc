@@ -374,7 +374,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09s',
+    versao_backend: '2026-12-09t',
     planilha_url: ss.getUrl(),
   };
 }
@@ -781,6 +781,16 @@ function salvarRetirada(dados, email) {
 
   const linhaRet = headerRet.map(k => retirada[k] !== undefined ? retirada[k] : '');
   abaRetiradas.appendRow(linhaRet);
+
+  // Bem estava no hospital (status conferido acima): retirada antiga ainda "em aberto" é resto de retorno que
+  // não ficou registrado. Fecha para não confundir qual é a retirada atual do bem.
+  try {
+    const cB = headerItens.indexOf('bem_id'), cV = headerItens.indexOf('retornou_em');
+    const vals = abaItens.getDataRange().getValues();
+    for (let r = 1; r < vals.length; r++) {
+      if (dados.bens_ids.includes(vals[r][cB]) && !vals[r][cV]) abaItens.getRange(r + 1, cV + 1).setValue(agora);
+    }
+  } catch (e) {}
 
   // Itens da retirada + status dos bens
   for (const bemId of dados.bens_ids) {
