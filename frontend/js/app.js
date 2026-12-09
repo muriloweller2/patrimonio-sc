@@ -281,6 +281,7 @@ async function _htmlFichaBem(bem) {
     ${bem.status === 'FORA DO HOSPITAL' ? `<button class="btn-acao btn-retirar" onclick="registrarRetorno('${bem.id}')"><span class="btn-acao-icone">↩️</span>Retorno</button>` : ''}
     ${bem.status !== 'BAIXADO' && bem.status !== 'RASCUNHO' ? `<button class="btn-acao btn-baixa" onclick="iniciarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">🗑️</span>Desincorporar</button>` : ''}
     ${bem.status === 'BAIXADO' ? `<button class="btn-acao btn-baixa" onclick="termoDaBaixa('${bem.id}')"><span class="btn-acao-icone">📄</span>Termo da baixa</button>` : ''}
+    ${bem.status === 'BAIXADO' ? `<button class="btn-acao btn-levantamento" onclick="estornarDesincorporacao('${bem.id}')"><span class="btn-acao-icone">↩️</span>Estornar baixa</button>` : ''}
   </div>
 
   <h3 class="secao-titulo">Histórico</h3>
@@ -299,6 +300,7 @@ async function _htmlFichaBem(bem) {
 const _TIPO_MOV = {
   INCORPORACAO: 'Incorporação', ALTERACAO: 'Alteração', TRANSFERENCIA: 'Transferência',
   RETIRADA: 'Retirada', RETORNO: 'Retorno', BAIXA: 'Desincorporação', INVENTARIO: 'Inventário',
+  ESTORNO_BAIXA: 'Estorno da desincorporação',
 };
 const _CAMPO_MOV = {
   descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado',
@@ -345,6 +347,10 @@ function _textoMov(m, c) {
       if (d.observacoes) partes.push(d.observacoes);
       break;
     }
+    case 'ESTORNO_BAIXA':
+      if (d.codigo) partes.push(d.codigo);
+      if (d.justificativa) partes.push('Justificativa: ' + d.justificativa);
+      break;
     case 'BAIXA': {
       const des = c.desincorporacoes.find(x => x.id === d.desincorporacao_id);
       if (d.codigo || des) partes.push(d.codigo || des.codigo);

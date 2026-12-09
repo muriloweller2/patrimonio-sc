@@ -398,13 +398,54 @@ async function iniciarListaDesincorporacoes() {
           <div style="flex:1">
             <div style="font-weight:700">${escHTML(d.codigo || '')} <span style="font-weight:400;opacity:.6">${escHTML(data)}</span></div>
             <div style="font-size:13px">${escHTML(d.motivo || '')}${d.destino ? ' → ' + escHTML(d.destino) : ''}</div>
-            <div style="font-size:12px;opacity:.7;margin-top:2px">${bs.map(b => `${escHTML(b.patrimonio)} ${escHTML(b.descricao || '')}`).join(' · ')}</div>
+            <div style="font-size:12px;opacity:.7;margin-top:2px">${itens.filter(i => i.desincorporacao_id === d.id).map(i => { const b = porId[i.bem_id]; return b ? `${escHTML(b.patrimonio)} ${escHTML(b.descricao || '')}${i.estornado_em ? ' <b style="color:#d9822b">(estornado)</b>' : ''}` : ''; }).filter(Boolean).join(' · ')}</div>
             <div style="font-size:12px;margin-top:4px">${chip(d.termo_status)}</div>
           </div>
           ${d.termo_status ? `<button class="btn-secundario" style="font-size:13px;padding:6px 12px" onclick="abrirTermo('${d.id}')">📄 Termo</button>` : ''}
         </div>
       </div>`;
     }).join('')}`;
+}
+
+// ── ESTORNO (desincorporação feita por engano) ──────────────────
+
+function estornarDesincorporacao(bemId) {
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3>↩️ Estornar desincorporação</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    <p style="font-size:14px;margin-bottom:10px">Use só se a baixa foi feita <b>por engano</b>. O bem volta a <b>ATIVO</b> com o mesmo número.
+      A desincorporação continua no histórico, seguida do estorno.</p>
+    <div class="campo-grupo">
+      <label class="campo-label">Justificativa *</label>
+      <textarea id="est-just" class="campo-input" rows="3" placeholder="Ex.: baixa lançada no bem errado; o correto era o 004047"></textarea>
+    </div>
+    <label class="aj-linha" style="margin-bottom:12px">
+      <span class="aj-texto"><span>Confirmo que a baixa foi um engano</span></span>
+      <input type="checkbox" id="est-conf" class="aj-switch">
+    </label>
+    <button id="btn-est" class="btn-primario w100" onclick="_estornarConfirmar('${bemId}')">Estornar</button>`);
+}
+
+async function _estornarConfirmar(bemId) {
+  const just = document.getElementById('est-just')?.value.trim() || '';
+  if (just.length < 10) { mostrarToast('Escreva a justificativa (pelo menos 10 letras)', 'erro'); return; }
+  if (!document.getElementById('est-conf')?.checked) { mostrarToast('Marque a confirmação', 'erro'); return; }
+  if (!navigator.onLine) { mostrarToast('Precisa de internet para estornar', 'erro'); return; }
+  const btn = document.getElementById('btn-est');
+  btn.disabled = true; btn.textContent = 'Estornando...';
+  try {
+    await chamarBackend('estornarDesincorporacao', { bem_id: bemId, justificativa: just });
+    fecharModal();
+    mostrarToast('Desincorporação estornada ✓ · bem ATIVO', 'ok');
+    await carregarTudo().catch(() => {});
+    if (typeof carregarCacheBusca === 'function') await carregarCacheBusca().catch(() => {});
+    abrirBem(bemId);
+  } catch (e) {
+    mostrarToast('Erro: ' + e.message, 'erro');
+    btn.disabled = false; btn.textContent = 'Estornar';
+  }
 }
 
 // Termo da baixa a partir da ficha do bem

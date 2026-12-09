@@ -243,6 +243,7 @@ function doPost(e) {
 
       // ── Desincorporação (baixa) com termo de ciência ──
       case 'criarTermoDesincorporacao': return resposta(criarTermoDesincorporacao(data, quem));
+      case 'estornarDesincorporacao': return resposta(estornarDesincorporacao(data, quem));
 
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
@@ -347,7 +348,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09g',
+    versao_backend: '2026-12-09h',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1664,6 +1665,45 @@ function salvarDesincorporacao(dados, email) {
     }
     _atualizarVisaoSeguro(ids);
     return { ok: true, id, codigo, pasta_drive: pasta };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Estorno: desfaz uma desincorporação feita por engano. O bem volta a ATIVO com o MESMO número;
+// a baixa continua no histórico, seguida do estorno com a justificativa (nada é apagado).
+function estornarDesincorporacao(dados, quem) {
+  const just = String(dados.justificativa || '').trim();
+  if (just.length < 10) return { ok: false, erro: 'Escreva a justificativa do estorno (pelo menos 10 letras)' };
+  _abasDesincorporacao();
+  garantirColunas('DesincorporacaoItens', ['estornado_em', 'estornado_por', 'estorno_justificativa']);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const { rowIndex, bem } = encontrarBem(dados.bem_id);
+    if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+    if (bem.status !== 'BAIXADO') return { ok: false, erro: 'Este bem não está desincorporado' };
+    const agora = new Date().toISOString();
+    const item = _lerObjs('DesincorporacaoItens')
+      .filter(i => i.bem_id === bem.id && !i.estornado_em)
+      .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
+    let des = null;
+    if (item) {
+      atualizarLinhaPorId('DesincorporacaoItens', item.id, { estornado_em: agora, estornado_por: quem, estorno_justificativa: just.slice(0, 500) });
+      des = lerLinhaPorId('Desincorporacoes', item.desincorporacao_id);
+      if (des) {
+        const restantes = _lerObjs('DesincorporacaoItens').filter(i => i.desincorporacao_id === des.id && !i.estornado_em && i.id !== item.id);
+        atualizarLinhaPorId('Desincorporacoes', des.id, { status: restantes.length ? 'BAIXADO (estorno parcial)' : 'ESTORNADA' });
+      }
+    }
+    const abaBens = _abaSS('Bens');
+    const colStatus = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0].indexOf('status') + 1;
+    abaBens.getRange(rowIndex, colStatus).setValue('ATIVO');
+    registrarMovimentacao({ bem_id: bem.id, tipo: 'ESTORNO_BAIXA',
+      detalhes: JSON.stringify({ desincorporacao_id: des ? des.id : '', codigo: des ? des.codigo : '', justificativa: just }),
+      data_hora: agora }, quem);
+    _atualizarVisaoSeguro([bem.id]);
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }
