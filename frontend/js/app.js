@@ -215,6 +215,7 @@ async function _htmlFichaBem(bem) {
     grupos: (await cacheLer('grupos')) || [], subgrupos: (await cacheLer('subgrupos')) || [],
     retiradas: (await cacheLer('retiradas')) || [], empresas: (await cacheLer('empresas')) || [],
     desincorporacoes: (await cacheLer('desincorporacoes')) || [],
+    desincItens: (await cacheLer('desincorporacaoItens')) || [],
   };
   const local  = ((await cacheLer('locais'))   || []).find(l => l.id === bem.local_id);
   const setor  = ((await cacheLer('setores'))  || []).find(s => s.id === bem.setor_id);
@@ -230,6 +231,16 @@ async function _htmlFichaBem(bem) {
     <h2 style="font-variant-numeric:tabular-nums">${escHTML(bem.patrimonio)}</h2>
     <span class="chip-status-${(bem.status||'').replace(/ /g,'-')}" style="font-size:12px;padding:4px 10px;border-radius:12px">${bem.status||'—'}</span>
   </div>
+
+  ${bem.status === 'BAIXADO' ? (() => {
+    const it = ctxMov.desincItens.find(i => i.bem_id === bem.id);
+    const d = it ? ctxMov.desincorporacoes.find(x => x.id === it.desincorporacao_id) : null;
+    const mb = mov.find(m => m.tipo === 'BAIXA');
+    return `<div class="aviso-desinc">
+      <b>⛔ BEM DESINCORPORADO</b>
+      <div>${d ? `${escHTML(d.codigo)} · ${_dataMov(d.data || d.criado_em)}` : mb ? _dataMov(mb.data_hora) : ''}${d?.motivo ? ' · ' + escHTML(d.motivo) : ''}</div>
+      <div style="font-size:12px;margin-top:4px">Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem nem em transferência, retirada ou inventário.</div>
+    </div>`; })() : ''}
 
   <div class="fotos-slider" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:16px;padding-bottom:4px">
     ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure style="margin:0;flex-shrink:0;text-align:center"><img src="${escHTML(linkImagemDrive(l, 1000))}" style="height:260px;max-width:88vw;object-fit:cover;border-radius:10px;cursor:pointer" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption style="font-size:11px;opacity:.7">${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}

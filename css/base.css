@@ -632,3 +632,10 @@ body { zoom: var(--escala-fonte, 1); }
 .tr-ass-dica { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 12px; color: #999; pointer-events: none; }
 .tr-ass-botoes { display: flex; gap: 8px; } .tr-ass-botoes button { flex: 1; }
 #tr-assinatura .btn-secundario { color: #111; border-color: #ccc; background: #fff; }
+
+/* Bem desincorporado: sempre visível, com aviso */
+.card-bem-desinc { border-color: #d9483b !important; opacity: .92; }
+.card-bem-desinc .card-bem-numero { text-decoration: line-through; text-decoration-color: #d9483b; }
+.card-bem-baixado { margin-top: 6px; font-size: 12px; font-weight: 700; color: #d9483b; }
+.aviso-desinc { background: #d9483b1a; border: 1.5px solid #d9483b; color: inherit; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; }
+.aviso-desinc b { color: #d9483b; }

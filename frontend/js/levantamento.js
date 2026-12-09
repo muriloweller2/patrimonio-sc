@@ -230,8 +230,8 @@ function _levAvisoRepetido(num, rep) {
     : rep.onde === 'fila' && rep.item.action === 'RASCUNHO' ? `_abrirRascunho('${rep.item.id}')` : `navegar('pendencias')`;
   abrirModal(`
     <div style="text-align:center">
-      <div style="font-size:40px">⚠️</div>
-      <h3 style="margin:6px 0">${escHTML(num)} já foi escaneado</h3>
+      <div style="font-size:40px">${rep.baixado ? '⛔' : '⚠️'}</div>
+      <h3 style="margin:6px 0">${escHTML(num)} ${rep.baixado ? 'é de um bem desincorporado' : 'já foi escaneado'}</h3>
       <p style="opacity:.8;margin-bottom:4px">${escHTML(rep.texto)}</p>
       ${rep.descricao ? `<p style="font-weight:600">${escHTML(rep.descricao)}</p>` : ''}
       ${rep.local ? `<p style="font-size:13px;opacity:.7">📍 ${escHTML(rep.local)}</p>` : ''}
@@ -395,10 +395,11 @@ async function procurarPatrimonioRepetido(num, ignorarFilaId) {
     descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
   };
   const bens = (await cacheLer('bens')) || [];
-  const bem = bens.find(b => b.status !== 'BAIXADO' && mesmoPat(b, num));
+  const bem = bens.find(b => mesmoPat(b, num));
   if (bem) return {
-    onde: 'bem', bem, quando: bem.criado_em,
-    texto: bem.status === 'RASCUNHO' ? 'Já está salvo como rascunho' : `Já cadastrado (${bem.status || 'ATIVO'})`,
+    onde: 'bem', bem, quando: bem.criado_em, baixado: bem.status === 'BAIXADO',
+    texto: bem.status === 'BAIXADO' ? 'Bem DESINCORPORADO: este número nunca pode ser reutilizado'
+      : bem.status === 'RASCUNHO' ? 'Já está salvo como rascunho' : `Já cadastrado (${bem.status || 'ATIVO'})`,
     descricao: bem.descricao || '', local: nomeLocal(bem.local_id),
   };
   return null;

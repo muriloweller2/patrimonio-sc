@@ -744,8 +744,14 @@ function abrirCameraIncorporacao(campo) {
       const bens = (await cacheLer('bens')) || [];
       const existe = bens.find(b => mesmoPat(b, num));
       const inp = document.getElementById(campo === 'patrimonio' ? 'inc-patrimonio' : 'inc-patrimonio-alt');
+      if (existe && existe.status === 'BAIXADO') {
+        if (inp) inp.value = '';
+        mostrarToast(`Nº ${num} é de um bem DESINCORPORADO e nunca pode ser reutilizado`, 'erro');
+        setTimeout(() => abrirBem(existe.id), 1800);
+        return;
+      }
       if (inp) inp.value = num;
-      if (campo === 'patrimonio' && existe && existe.status !== 'BAIXADO') {
+      if (campo === 'patrimonio' && existe) {
         mostrarToast(`Patrimônio ${num} já cadastrado!`, 'erro');
         setTimeout(() => abrirBem(existe.id), 1500);
       } else if (campo === 'alt' && existe) {

@@ -63,7 +63,9 @@ function _executarBusca(texto) {
     return;
   }
 
-  let resultados = filtrarBens(_bensCached, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
+  const porNumero = /^\d+$/.test(texto);
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
   resultados = ordenarPorBusca(resultados, texto);
 
   if (resultados.length === 0) {
@@ -191,7 +193,7 @@ function cardBemHTML(bem, textoBusca) {
     ? `<span class="card-bem-chip chip-estado chip-${escHTML(bem.estado_conservacao)}">${escHTML(bem.estado_conservacao)}</span>` : '';
 
   return `
-  <button class="card-bem" onclick="abrirBem('${bem.id}')">
+  <button class="card-bem${bem.status === 'BAIXADO' ? ' card-bem-desinc' : ''}" onclick="abrirBem('${bem.id}')">
     ${foto
       ? `<img class="card-bem-foto" src="${escHTML(foto)}" alt="Foto" loading="lazy" onerror="this.outerHTML='<div class=&quot;card-bem-foto card-bem-sem-foto&quot;>📷</div>'">`
       : `<div class="card-bem-foto card-bem-sem-foto">📦</div>`
@@ -203,6 +205,7 @@ function cardBemHTML(bem, textoBusca) {
       ${nomeGrupo ? `<div class="card-bem-local">${escHTML(nomeGrupo)}</div>` : ''}
       <div class="card-bem-local">📍 ${escHTML(local || 'sem local')}</div>
       ${estado || status ? `<div class="card-bem-chips">${estado}${status}</div>` : ''}
+      ${bem.status === 'BAIXADO' ? '<div class="card-bem-baixado">⛔ DESINCORPORADO · número não pode ser reutilizado</div>' : ''}
     </div>
   </button>`;
 }
@@ -267,7 +270,8 @@ function carregarMaisResultados(textoEnc, offset) {
   const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
-  let resultados = filtrarBens(_bensCached, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  const porNumero = /^\d+$/.test(texto.trim());
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
   resultados = ordenarPorBusca(resultados, normalizar(texto));
   const container = document.getElementById('resultados-busca');
   if (!container) return;
