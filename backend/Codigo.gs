@@ -347,7 +347,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09d',
+    versao_backend: '2026-12-09e',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1446,6 +1446,35 @@ function _blocosAssinatura(lista) {
 
 // ─── TERMO DE DESINCORPORAÇÃO ─────────────────────────────────────────────────
 
+// Uma linha de assinatura por pessoa escolhida no termo (à direita, como no modelo do hospital):
+// quem dá ciência pelo WhatsApp aparece com "DE ACORDO" acima da linha; o patrimônio assina com o dedo.
+function _assinaturasBaixa(lista) {
+  return lista.map(a => {
+    let topo;
+    if (PAPEIS_TERMO[a.papel].tipo === 'assinatura') {
+      topo = '';
+      if (a.assinatura_arquivo) {
+        try {
+          const bl = DriveApp.getFileById(a.assinatura_arquivo).getBlob();
+          topo = `<img src="data:image/png;base64,${Utilities.base64Encode(bl.getBytes())}" style="height:70px;max-width:100%">`;
+        } catch (e) {}
+      }
+      if (!topo) topo = `<div class="t-pend">${_usado(a.usado) ? 'Assinado' : 'Aguardando assinatura'}</div>`;
+      else if (a.assinado_em) topo += `<div class="t-doc">assinado em ${_esc(_fmtDataHora(a.assinado_em))}</div>`;
+    } else if (a.resposta === 'APROVADO') {
+      topo = `<div class="t-ok">DE ACORDO<br><small>pelo WhatsApp em ${_esc(_fmtDataHora(a.assinado_em))}</small></div>`;
+    } else if (a.resposta === 'RECUSADO') {
+      topo = `<div class="t-nao">NÃO CONCORDA<br><small>${_esc(a.observacao)}</small></div>`;
+    } else {
+      topo = `<div class="t-pend">Aguardando ciência</div>`;
+    }
+    const cargo = a.papel === 'patrimonio' ? 'RESP. DE REGISTROS PATRIMONIAIS' : _rotuloPart(a);
+    return `<table class="t-assin" style="margin-top:14px"><tr><td style="width:40%"></td>
+      <td class="t-ass" style="width:60%"><div class="t-topo">${topo}</div><div class="t-linha"></div>
+      <div class="t-nome">${_esc(a.nome)}</div><div class="t-papel">${_esc(cargo)}</div></td></tr></table>`;
+  }).join('');
+}
+
 function textosPadraoBaixa(motivo, qtd) {
   const varios = qtd > 1;
   return {
@@ -1464,7 +1493,7 @@ function _htmlTermoBaixa(des, paraPdf) {
   const abertura = td.abertura || padrao.abertura;
   const encerramento = td.encerramento || padrao.encerramento;
   const cab = _imagemCabecalho();
-  const { linhasAss, blocoAprov } = _blocosAssinatura(_assinaturasDoTermo(des.id));
+  const assinantes = _assinaturasDoTermo(des.id).filter(a => PAPEIS_TERMO[a.papel]);
   const motivoTxt = [des.motivo, des.observacoes].filter(Boolean).join(' · ');
   const linhasBens = bens.map(b => `<tr>
     <td class="c"><b>${_esc(_pat(b.patrimonio))}</b></td>
@@ -1497,8 +1526,7 @@ function _htmlTermoBaixa(des, paraPdf) {
     ${des.destino ? `<div class="t-dados"><div><b>Destino:</b> ${_esc(des.destino)}</div></div>` : ''}
     <p>${_esc(encerramento)}</p>
     ${dataExt ? `<div class="t-local">Presidente Venceslau – SP, ${_esc(dataExt)}.</div>` : ''}
-    <table class="t-assin">${linhasAss}</table>
-    ${blocoAprov}
+    ${_assinaturasBaixa(assinantes)}
     <div class="t-rod">${_esc(des.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
   </div>`;
 }

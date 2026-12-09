@@ -70,7 +70,7 @@ function _htmlFormDes() {
     <h3 class="secao-titulo" style="margin-top:8px">Termo e ciência</h3>
     <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
       Os <b>administradores</b> recebem o termo no WhatsApp e tocam em "De acordo".<br>
-      O <b>responsável pelo patrimônio</b> assina com o dedo aqui no celular (opcional).</p>
+      O <b>responsável pelo patrimônio</b> assina com o dedo aqui no celular (opcional).<br>Cada pessoa sai no termo com uma linha de assinatura: <b>nome</b> e <b>cargo</b> (ex.: Administradora, Provedor).</p>
     <div id="des-ciencia"></div>
     <button class="btn-secundario w100" style="margin-bottom:14px" onclick="_desAddCiencia()">＋ Adicionar outra pessoa</button>
 
