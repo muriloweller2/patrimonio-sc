@@ -9,30 +9,11 @@ const _termo = { textos: null, finId: '', atual: null };
 function _htmlTermoForm() {
   _termo.textos = null; _termo.finId = '';
   return `
-    <h3 class="secao-titulo" style="margin-top:8px">Termo e aprovações</h3>
+    <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
     <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
-      <b>Assinam</b> aqui no celular: quem retira e o responsável pelo patrimônio.<br>
-      O <b>setor</b> e o <b>financeiro</b> só recebem uma mensagem no WhatsApp e tocam em "De acordo".</p>
+      <b>Assina</b> aqui no celular: quem retira (e o responsável pelo patrimônio, se ligado).</p>
 
-    <div class="campo-grupo">
-      <label class="campo-label">Responsável do setor (WhatsApp) *</label>
-      <input type="text" id="tr-setor-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
-        oninput="pessoaDigitou('tr-setor')" onfocus="pessoaBuscar('tr-setor')">
-      <input type="hidden" id="tr-setor-pid">
-      <div id="tr-setor-lista" class="lista-sugestoes"></div>
-      <input type="tel" id="tr-setor-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD (ex.: 18 99999-9999)">
-      <input type="hidden" id="tr-setor-id">
-      <div id="tr-setor-info" style="font-size:12px;opacity:.6;margin-top:4px"></div>
-    </div>
-
-    <div class="campo-grupo">
-      <label class="campo-label">Responsável do financeiro (WhatsApp) *</label>
-      <input type="text" id="tr-fin-nome" class="campo-input" placeholder="Digite o nome para buscar" autocomplete="off"
-        oninput="_termo.finId='';pessoaDigitou('tr-fin')" onfocus="pessoaBuscar('tr-fin')">
-      <input type="hidden" id="tr-fin-pid">
-      <div id="tr-fin-lista" class="lista-sugestoes"></div>
-      <input type="tel" id="tr-fin-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD">
-    </div>
+    ${cienciaHTML('tr-ci')}
 
     <label class="aj-linha" style="margin-bottom:6px">
       <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
@@ -48,6 +29,49 @@ function _htmlTermoForm() {
 
     <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_trEditarTextos()">✏️ Editar o texto do termo</button>
   `;
+}
+
+// ── CIÊNCIA (opcional): pessoas que recebem o termo no WhatsApp e tocam em "De acordo" ──
+// Começa vazio; o ＋ adiciona quantas pessoas forem necessárias (vale para retirada e desincorporação).
+const _ciN = {};
+function cienciaHTML(id) {
+  _ciN[id] = 0;
+  return `<div class="campo-grupo">
+    <label class="campo-label">Ciência <span style="font-weight:400;opacity:.6">(opcional)</span></label>
+    <p class="texto-suave" style="font-size:12px;margin:0 0 8px">Quem precisa ficar ciente recebe o termo no WhatsApp e toca em "De acordo". Bem de pouco valor pode ir sem ninguém.</p>
+    <div id="${id}"></div>
+    <button type="button" class="btn-secundario w100" onclick="cienciaAdd('${id}')">＋ Adicionar pessoa para dar ciência</button>
+  </div>`;
+}
+
+function cienciaAdd(id, p = {}) {
+  const pre = `${id}${_ciN[id] = (_ciN[id] || 0) + 1}`;
+  const div = document.createElement('div');
+  div.className = 'ciencia-item';
+  div.dataset.pre = pre;
+  div.style.cssText = 'padding:10px;border:1px solid var(--cor-borda);border-radius:10px;margin-bottom:8px';
+  div.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="text" id="${pre}-nome" class="campo-input" style="flex:1" placeholder="Nome (digite para buscar no cadastro)" autocomplete="off"
+        value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')">
+      <button type="button" onclick="this.closest('.ciencia-item').remove()" class="btn-icone" title="Tirar" style="color:#d9483b">✕</button>
+    </div>
+    <input type="hidden" id="${pre}-pid" value="${escHTML(p.pessoa_id || '')}">
+    <div id="${pre}-lista" class="lista-sugestoes"></div>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input type="text" id="${pre}-cargo" class="campo-input" style="flex:1" placeholder="Cargo" value="${escHTML(p.cargo || '')}">
+      <input type="tel" id="${pre}-tel" class="campo-input" style="flex:1" placeholder="WhatsApp com DDD"
+        value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">
+    </div>`;
+  document.getElementById(id).appendChild(div);
+  if (!p.nome) document.getElementById(`${pre}-nome`)?.focus();
+}
+
+function cienciaColetar(id) {
+  return [...document.querySelectorAll(`#${id} .ciencia-item`)].map(el => {
+    const pre = el.dataset.pre, v = k => document.getElementById(`${pre}-${k}`)?.value.trim() || '';
+    return { nome: v('nome'), cargo: v('cargo'), whatsapp: _trTelCompleto(v('tel')), pessoa_id: v('pid') };
+  }).filter(p => p.nome);
 }
 
 async function _trPrepararFormulario() {
@@ -189,12 +213,9 @@ async function _retGerarTermo() {
   const dados = _retColetar();
   if (!dados) return;
   const val = id => document.getElementById(id)?.value.trim() || '';
-  const setor = { setor_id: val('tr-setor-id'), nome: val('tr-setor-nome'), whatsapp: _trTelCompleto(val('tr-setor-tel')) };
-  const fin = { id: _termo.finId, nome: val('tr-fin-nome'), whatsapp: _trTelCompleto(val('tr-fin-tel')) };
+  const ciencia = cienciaColetar('tr-ci');
   const euAssino = document.getElementById('tr-eu-assino')?.checked;
   const euNome = val('tr-eu-nome');
-  if (!setor.nome) { mostrarToast('Informe o responsável do setor', 'erro'); return; }
-  if (!fin.nome) { mostrarToast('Informe o responsável do financeiro', 'erro'); return; }
   if (euAssino && !euNome) { mostrarToast('Informe seu nome para o termo', 'erro'); return; }
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
@@ -205,7 +226,7 @@ async function _retGerarTermo() {
     const res = await chamarBackend('criarTermoRetirada', {
       retirada: dados,
       termo: _termo.textos || {},
-      setor, financeiro: fin,
+      ciencia,
       patrimonio: euAssino ? { nome: euNome } : null,
       base_url: new URL('termo.html', location.href).href,
     });

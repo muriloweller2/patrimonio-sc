@@ -10,7 +10,6 @@ async function iniciarDesincorporacao(id) {
   navegar('desincorporacao');
   document.getElementById('tela-desincorporacao').innerHTML = _htmlFormDes();
   fotosInit('des-fotos');
-  _desCienciaInicial();
   if (id) {
     const bem = (await _desCandidatos()).find(b => b.id === id);
     if (bem) _desIncluir(bem);
@@ -67,13 +66,9 @@ function _htmlFormDes() {
     <div id="des-fotos" style="margin-bottom:8px"></div>
     <button class="btn-secundario w100" style="margin-bottom:20px" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
 
-    <h3 class="secao-titulo" style="margin-top:8px">Termo e ciência</h3>
-    <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
-      Os <b>administradores</b> recebem o termo no WhatsApp e tocam em "De acordo".<br>
-      O <b>responsável pelo patrimônio</b> assina com o dedo aqui no celular (opcional).<br>Cada pessoa sai no termo com uma linha de assinatura: <b>nome</b> e <b>cargo</b>.<br>
-      Digite o nome para puxar do cadastro (<b>Cadastros → Pessoas</b>). Se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
-    <div id="des-ciencia"></div>
-    <button class="btn-secundario w100" style="margin-bottom:14px" onclick="_desAddCiencia()">＋ Adicionar outra pessoa</button>
+    <h3 class="secao-titulo" style="margin-top:8px">Termo</h3>
+    <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
+    ${cienciaHTML('des-ci')}
 
     <label class="aj-linha" style="margin-bottom:6px">
       <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
@@ -96,42 +91,7 @@ function _htmlFormDes() {
 
 // ── PESSOAS QUE DÃO CIÊNCIA ─────────────────────────────────────
 
-function _desCienciaInicial() {
-  const salvas = ajuste('des_ciencia');
-  const lista = Array.isArray(salvas) && salvas.length ? salvas
-    : [{}, {}];
-  lista.forEach(p => _desAddCiencia(p));
-}
-
-function _desAddCiencia(p = {}) {
-  const i = _des.nCiencia++;
-  const pre = `des-c${i}`;
-  const div = document.createElement('div');
-  div.className = 'campo-grupo des-ciencia-item';
-  div.dataset.pre = pre;
-  div.style.cssText = 'padding:10px;border:1px solid var(--cor-borda);border-radius:10px';
-  div.innerHTML = `
-    <div style="display:flex;gap:8px;align-items:center">
-      <input type="text" id="${pre}-nome" class="campo-input" style="flex:1" placeholder="Nome (digite para buscar no cadastro)" autocomplete="off"
-        value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')">
-      <button onclick="this.closest('.des-ciencia-item').remove()" class="btn-icone" title="Tirar" style="color:#d9483b">✕</button>
-    </div>
-    <input type="hidden" id="${pre}-pid" value="${escHTML(p.pessoa_id || '')}">
-    <div id="${pre}-lista" class="lista-sugestoes"></div>
-    <div style="display:flex;gap:8px;margin-top:6px">
-      <input type="text" id="${pre}-cargo" class="campo-input" style="flex:1" placeholder="Cargo (ex.: Administradora)" value="${escHTML(p.cargo || '')}">
-      <input type="tel" id="${pre}-tel" class="campo-input" style="flex:1" placeholder="WhatsApp com DDD"
-        value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">
-    </div>`;
-  document.getElementById('des-ciencia').appendChild(div);
-}
-
-function _desColetarCiencia() {
-  return [...document.querySelectorAll('.des-ciencia-item')].map(el => {
-    const pre = el.dataset.pre, v = s => document.getElementById(`${pre}-${s}`)?.value.trim() || '';
-    return { nome: v('nome'), cargo: v('cargo'), whatsapp: _trTelCompleto(v('tel')), pessoa_id: v('pid') };
-  }).filter(p => p.nome);
-}
+function _desColetarCiencia() { return cienciaColetar('des-ci'); }
 
 // ── BENS ────────────────────────────────────────────────────────
 
@@ -345,7 +305,6 @@ async function _desGerarTermo() {
   const ciencia = _desColetarCiencia();
   const euAssino = document.getElementById('des-eu-assino')?.checked;
   const euNome = document.getElementById('des-eu-nome')?.value.trim() || '';
-  if (!ciencia.length) { mostrarToast('Informe pelo menos uma pessoa da administração', 'erro'); return; }
   if (euAssino && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
   if (!_desConfirmar(dados.bens_ids.length)) return;
@@ -362,7 +321,6 @@ async function _desGerarTermo() {
       patrimonio: euAssino ? { nome: euNome } : null,
       base_url: new URL('termo.html', location.href).href,
     });
-    salvarAjuste('des_ciencia', ciencia.map(p => ({ nome: p.nome, cargo: p.cargo, whatsapp: p.whatsapp, pessoa_id: p.pessoa_id })));
     _des.bens = [];
     fotosInit('des-fotos');
     mostrarToast(`Termo ${res.codigo} criado ✓`, 'ok');

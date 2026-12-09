@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09q',
+    versao_backend: '2026-12-09r',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1209,12 +1209,16 @@ function criarTermoRetirada(dados, quem) {
       whatsapp: dados.retirada.retirado_por_whatsapp, pessoa_id: dados.retirada.retirado_por_pessoa_id }, '', quem);
     if (dados.patrimonio?.nome) _lembrarPessoa({ nome: dados.patrimonio.nome }, 'Patrimônio', quem);
   } catch (e) {}
+  // Ciência opcional: quantas pessoas o usuário adicionar (pode ser nenhuma)
+  const ciencia = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim());
+  try { ciencia.forEach(p => _lembrarPessoa(p, p.cargo || '', quem)); } catch (e) {}
 
   const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
   const base = String(dados.base_url || obterUrlApp() || '');
   const pessoas = [
     { papel: 'setor', nome: s.nome, telefone: s.whatsapp },
     { papel: 'financeiro', nome: f.nome, telefone: f.whatsapp },
+    ...ciencia.map(p => ({ papel: 'ciencia', nome: String(p.nome).trim(), telefone: p.whatsapp, cargo: p.cargo || '' })),
     { papel: 'retirante', nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento },
   ];
   if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome });
@@ -1224,11 +1228,12 @@ function criarTermoRetirada(dados, quem) {
     const id = Utilities.getUuid();
     salvarItem('Assinaturas', {
       id, termo_tipo: 'RETIRADA', termo_id: retId, papel: p.papel, nome: p.nome,
-      documento: p.documento || '', telefone: _telTxt(p.telefone),
+      documento: p.documento || '', telefone: _telTxt(p.telefone), cargo: String(p.cargo || '').slice(0, 60),
       assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + id,
       expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
     }, quem);
   }
+  try { _atualizarStatusTermo(retId); } catch (e) {}
   return { ok: true, id: retId, codigo };
 }
 
@@ -1609,7 +1614,7 @@ function _blocosAssinatura(lista) {
     : a.resposta === 'RECUSADO' ? `<span class="t-nao2">Não concorda</span>: ${_esc(a.observacao)}`
     : '<span class="t-pend2">aguardando resposta</span>';
   const blocoAprov = aprovam.length ? `<div class="t-aprov"><b>Ciência dos responsáveis</b>${aprovam.map(a =>
-    `<div>${a.papel === 'ciencia' ? _esc(a.cargo || 'Administração') : PAPEIS_TERMO[a.papel].rotulo.replace('RESPONSÁVEL', 'Responsável').replace(' DO ', ' do ').replace('SETOR', 'setor').replace('FINANCEIRO', 'financeiro')}: <b>${_esc(a.nome)}</b> · ${situacao(a)}</div>`).join('')}</div>` : '';
+    `<div>${a.papel === 'ciencia' ? _esc(a.cargo || 'Ciente') : PAPEIS_TERMO[a.papel].rotulo.replace('RESPONSÁVEL', 'Responsável').replace(' DO ', ' do ').replace('SETOR', 'setor').replace('FINANCEIRO', 'financeiro')}: <b>${_esc(a.nome)}</b> · ${situacao(a)}</div>`).join('')}</div>` : '';
   return { linhasAss, blocoAprov };
 }
 
@@ -1882,6 +1887,8 @@ function criarTermoDesincorporacao(dados, quem) {
       expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
     }, quem);
   }
+  // sem ninguém para dar ciência nem assinar: o termo já nasce completo (e o PDF é gerado)
+  try { _atualizarStatusTermo(r.id); } catch (e) {}
   return { ok: true, id: r.id, codigo: r.codigo };
 }
 
