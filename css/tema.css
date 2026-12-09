@@ -181,3 +181,82 @@ select option { background: var(--cor-cartao); color: var(--cor-texto); }
 .nav-icone .ic, .btn-acao-icone .ic, .logo-icone .ic, .card-bem-sem-foto .ic, .btn-icone .ic { width: 1em; height: 1em; vertical-align: middle; }
 .btn-icone .ic { width: 20px; height: 20px; }
 .logo-icone { color: var(--cor-primario); }
+
+/* ── ETAPA 2: barra inferior e tela "Mais" ───────────── */
+.nav-inferior {
+  height: calc(68px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-shadow: 0 -4px 16px rgba(0,0,0,.18);
+}
+.nav-btn { gap: 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; }
+.nav-btn .nav-icone {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 56px; height: 30px; border-radius: 15px; font-size: 22px;
+  transition: background .15s, color .15s;
+}
+.nav-btn.ativo .nav-icone { background: color-mix(in srgb, var(--cor-primario) 18%, transparent); color: var(--cor-primario); }
+.nav-btn.ativo { color: var(--cor-texto); }
+.nav-btn .badge { top: -4px; right: 6px; border: 2px solid var(--cor-nav); background: var(--cor-erro); color: #fff; }
+.nav-btn-acao { flex: 0 0 72px; margin: 0; border-radius: 0; background: none !important; }
+.nav-acao-circulo {
+  display: flex; align-items: center; justify-content: center;
+  width: 52px; height: 52px; border-radius: 16px; font-size: 26px;
+  background: var(--cor-primario); color: var(--cor-primario-txt);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--cor-primario) 40%, transparent);
+  transform: translateY(-10px); transition: transform .1s;
+}
+.nav-btn-acao:active .nav-acao-circulo { transform: translateY(-10px) scale(.94); }
+.nav-acao-circulo .ic { width: 1em; height: 1em; stroke-width: 2.4; }
+.nav-icone .ic { width: 22px; height: 22px; }
+@media (max-width: 999px) { .conteudo-principal { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
+
+/* Pílulas de status */
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 24px; justify-content: center;
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: color-mix(in srgb, var(--cor-texto-suave) 18%, transparent); color: var(--cor-texto);
+}
+.pill-ok    { background: color-mix(in srgb, var(--cor-ok) 18%, transparent);    color: var(--cor-ok); }
+.pill-aviso { background: color-mix(in srgb, var(--cor-aviso) 18%, transparent); color: var(--cor-aviso); }
+.pill-erro  { background: color-mix(in srgb, var(--cor-erro) 18%, transparent);  color: var(--cor-erro); }
+
+/* Tela "Mais": grupos em cartão */
+.menu-grupo-titulo {
+  margin: 18px 4px 8px; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--cor-texto-suave);
+}
+.menu-grupo { background: var(--cor-cartao); border: 1px solid var(--cor-borda); border-radius: 16px; overflow: hidden; }
+.menu-linha {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 10px 14px;
+  background: none; border: none; text-align: left; cursor: pointer; color: var(--cor-texto);
+  font-size: calc(15.5px * var(--ft, 1)); font-weight: 500;
+}
+.menu-linha + .menu-linha { border-top: 1px solid var(--cor-borda); }
+.menu-linha:active, .menu-linha:hover { background: var(--cor-fundo-alt); }
+.menu-linha-txt { flex: 1; }
+.menu-linha::after {
+  content: ''; width: 8px; height: 8px; flex-shrink: 0; margin-left: 4px;
+  border-right: 2px solid var(--cor-texto-suave); border-top: 2px solid var(--cor-texto-suave);
+  transform: rotate(45deg); opacity: .7;
+}
+.menu-linha-sair::after { display: none; }
+.menu-linha-sair .menu-linha-txt { color: var(--cor-erro); }
+.menu-linha-ic {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 38px; height: 38px; border-radius: 11px; font-size: 20px;
+  background: color-mix(in srgb, var(--cor-texto-suave) 16%, transparent); color: var(--cor-texto);
+}
+.menu-linha-ic .ic { width: 20px; height: 20px; }
+.c-verde   { background: color-mix(in srgb, #10B981 18%, transparent); color: #10B981; }
+.c-azul    { background: color-mix(in srgb, #3B82F6 18%, transparent); color: #60A5FA; }
+.c-roxo    { background: color-mix(in srgb, #8B5CF6 18%, transparent); color: #A78BFA; }
+.c-laranja { background: color-mix(in srgb, #F97316 18%, transparent); color: #FB923C; }
+.c-amarelo { background: color-mix(in srgb, #F59E0B 18%, transparent); color: #FBBF24; }
+.c-vermelho{ background: color-mix(in srgb, #EF4444 18%, transparent); color: #F87171; }
+body:not(.tema-escuro) .c-azul { color: #2563EB; }
+body:not(.tema-escuro) .c-roxo { color: #7C3AED; }
+body:not(.tema-escuro) .c-laranja { color: #EA580C; }
+body:not(.tema-escuro) .c-amarelo { color: #B45309; }
+body:not(.tema-escuro) .c-vermelho { color: #DC2626; }
+body:not(.tema-escuro) .c-verde { color: #059669; }
+#mais-cont-fora { background: color-mix(in srgb, #F97316 20%, transparent); color: #FB923C; }

@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v47';
+const CACHE = 'patrimonio-sc-v48';
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',

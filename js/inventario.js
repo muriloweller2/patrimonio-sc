@@ -292,7 +292,7 @@ async function _invRender() {
     ['lidos', `Lidos (${c.lidos.length})`],
     ['fora', `Fora do lugar (${c.foraLugar.length})`],
     ['naocad', `Não cadastrados (${c.naoCad.length})`],
-    ['forahosp', `Fora do hospital (${c.foraHospital.length})`],
+    ['forahosp', `Retirados (${c.foraHospital.length})`],
     ['rasc', `Rascunhos (${c.rascunhos.length})`],
   ];
 
@@ -386,7 +386,7 @@ function _invHtmlAba(c, nomes) {
           : `<button class="btn-secundario" style="padding:6px 10px;font-size:calc(13px * var(--ft, 1))" onclick="_invCriarRascunho('${l.id}')">Criar rascunho</button>`}</div>`;
       }).join('') || vazio('Nenhuma plaqueta sem cadastro.');
     case 'forahosp':
-      return c.foraHospital.map(b => _invLinhaBem(b, nomes, ' · não conta como faltando')).join('') || vazio('Nenhum bem fora do hospital.');
+      return c.foraHospital.map(b => _invLinhaBem(b, nomes, ' · não conta como faltando')).join('') || vazio('Nenhum bem retirado.');
     case 'rasc':
       return c.rascunhos.map(b => _invLinhaBem(b, nomes, c.achado[b.id] ? ' · ✓ lido' : ' · a completar')).join('') || vazio('Nenhum rascunho neste escopo.');
   }
@@ -566,7 +566,7 @@ function _invHtmlResumo(t) {
   return `<div class="cards-resumo" style="flex-wrap:wrap">
     ${item(t.esperados, 'esperados')}${item(t.conferidos, 'conferidos', '#1e8c46')}
     ${item(t.fora_do_lugar, 'fora do lugar', '#d9822b')}${item(t.nao_cadastrados, 'não cadastrados', '#d9483b')}
-    ${item(t.nao_encontrados, 'não encontrados', '#d9483b')}${item(t.fora_hospital, 'fora do hospital')}
+    ${item(t.nao_encontrados, 'não encontrados', '#d9483b')}${item(t.fora_hospital, 'retirados')}
   </div>`;
 }
 

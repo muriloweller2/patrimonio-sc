@@ -42,23 +42,22 @@
     <nav id="nav-inferior" class="nav-inferior">
       <button class="nav-btn ativo" data-tela="inicio" onclick="navegar('inicio')">
         <span class="nav-icone">🏠</span>
-        <span>Início</span>
+        <span class="nav-rotulo">Início</span>
       </button>
       <button class="nav-btn" data-tela="busca" onclick="navegar('busca')">
         <span class="nav-icone">🔍</span>
-        <span>Buscar</span>
+        <span class="nav-rotulo">Bens</span>
       </button>
-      <button class="nav-btn nav-btn-acao" data-tela="acao" onclick="abrirMenuAcao()">
-        <span class="nav-icone">＋</span>
+      <button class="nav-btn nav-btn-acao" data-tela="acao" onclick="abrirMenuAcao()" title="Nova operação">
+        <span class="nav-acao-circulo">➕</span>
       </button>
       <button class="nav-btn" data-tela="pendencias" onclick="navegar('pendencias')">
-        <span class="nav-icone">📤</span>
-        <span>Enviar</span>
-        <span id="badge-pendencias" class="badge oculto">0</span>
+        <span class="nav-icone">📤<span id="badge-pendencias" class="badge oculto">0</span></span>
+        <span class="nav-rotulo">Enviar</span>
       </button>
       <button class="nav-btn" data-tela="mais" onclick="navegar('mais')">
         <span class="nav-icone">☰</span>
-        <span>Mais</span>
+        <span class="nav-rotulo">Mais</span>
       </button>
     </nav>
 
@@ -69,7 +68,7 @@
       </div>
       <nav class="menu-lateral-nav">
         <a href="#" onclick="navegar('inicio')" class="menu-item ativo" data-tela="inicio">🏠 Início</a>
-        <a href="#" onclick="navegar('busca')" class="menu-item" data-tela="busca">🔍 Buscar bens</a>
+        <a href="#" onclick="navegar('busca')" class="menu-item" data-tela="busca">🔍 Bens</a>
         <hr>
         <span class="menu-secao">Operações</span>
         <a href="#" onclick="iniciarIncorporacao()" class="menu-item">➕ Incorporar</a>
@@ -77,11 +76,11 @@
         <a href="#" onclick="iniciarTransferencia()" class="menu-item">⇄ Transferir</a>
         <a href="#" onclick="iniciarRetirada()" class="menu-item">🚚 Retirar</a>
         <a href="#" onclick="iniciarDesincorporacao()" class="menu-item" data-tela="desincorporacao">🗑️ Desincorporar</a>
-        <a href="#" onclick="iniciarForaHospital()" class="menu-item" data-tela="fora-hospital">📦 Fora do hospital</a>
+        <a href="#" onclick="iniciarForaHospital()" class="menu-item" data-tela="fora-hospital">🚚 Retiradas</a>
         <hr>
         <span class="menu-secao">Gestão</span>
         <a href="#" onclick="iniciarInventario()" class="menu-item" data-tela="inventario">📊 Inventário</a>
-        <a href="#" onclick="navegar('wareline')" class="menu-item" data-tela="wareline">📋 Wareline</a>
+        <a href="#" onclick="navegar('wareline')" class="menu-item" data-tela="wareline">🧾 Lançamentos</a>
         <a href="#" onclick="iniciarCadastros()" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
         <hr>
         <a href="#" onclick="navegar('pendencias')" class="menu-item" data-tela="pendencias">
@@ -122,7 +121,7 @@
           </div>
           <div class="card-resumo card-alerta" id="card-fora" onclick="iniciarForaHospital()">
             <span class="card-numero" id="total-fora">—</span>
-            <span class="card-label">Fora do hospital</span>
+            <span class="card-label">Retiradas</span>
           </div>
           <div class="card-resumo" id="card-rascunhos" onclick="navegar('rascunhos')">
             <span class="card-numero" id="total-rascunhos">—</span>
@@ -130,7 +129,7 @@
           </div>
           <div class="card-resumo" id="card-wareline" onclick="navegar('wareline')">
             <span class="card-numero" id="total-wareline">—</span>
-            <span class="card-label">Pendentes Wareline</span>
+            <span class="card-label">Lançamentos pendentes</span>
           </div>
         </div>
 
@@ -170,7 +169,7 @@
       <!-- Tela: Busca -->
       <section id="tela-busca" class="tela-app">
         <div class="pagina-cabecalho">
-          <h2>Buscar bens</h2>
+          <h2>Bens</h2>
           <button class="btn-mais-busca" onclick="abrirMenuNovoBusca()" title="Adicionar">＋</button>
         </div>
         <div class="busca-container">
@@ -199,7 +198,7 @@
               <option value="PÉSSIMO">Péssimo</option>
             </select>
             <label class="filtro-check">
-              <input type="checkbox" id="filtro-wareline" onchange="aplicarFiltros()"> Pendentes Wareline
+              <input type="checkbox" id="filtro-wareline" onchange="aplicarFiltros()"> Lançamentos pendentes
             </label>
           </div>
         </div>
@@ -226,16 +225,22 @@
 
       <!-- Tela: Mais / Menu -->
       <section id="tela-mais" class="tela-app">
-        <div class="pagina-cabecalho"><h2>Menu</h2></div>
-        <div class="menu-lista">
-          <button class="menu-lista-item" onclick="iniciarInventario()">📊 Inventário</button>
-          <button class="menu-lista-item" onclick="navegar('wareline')">📋 Wareline — O que lançar</button>
-          <button class="menu-lista-item" onclick="iniciarForaHospital()">📦 Fora do hospital</button>
-          <button class="menu-lista-item" onclick="iniciarRascunhos()">📝 Rascunhos</button>
-          <button class="menu-lista-item" onclick="iniciarCadastros()">🗂️ Cadastros</button>
-          <hr>
-          <button class="menu-lista-item" onclick="navegar('ajustes')">⚙️ Ajustes</button>
-          <button class="menu-lista-item" onclick="logout()">🚪 Sair</button>
+        <div class="pagina-cabecalho"><h2>Mais</h2></div>
+        <p class="menu-grupo-titulo">Acompanhamento</p>
+        <div class="menu-grupo">
+          <button class="menu-linha" onclick="iniciarForaHospital()"><span class="menu-linha-ic c-laranja">🚚</span><span class="menu-linha-txt">Retiradas</span><span class="pill oculto" id="mais-cont-fora"></span></button>
+          <button class="menu-linha" onclick="navegar('wareline')"><span class="menu-linha-ic c-azul">🧾</span><span class="menu-linha-txt">Lançamentos</span><span class="pill oculto" id="mais-cont-lanc"></span></button>
+          <button class="menu-linha" onclick="iniciarRascunhos()"><span class="menu-linha-ic c-amarelo">📝</span><span class="menu-linha-txt">Rascunhos</span><span class="pill oculto" id="mais-cont-rasc"></span></button>
+        </div>
+        <p class="menu-grupo-titulo">Gestão</p>
+        <div class="menu-grupo">
+          <button class="menu-linha" onclick="iniciarInventario()"><span class="menu-linha-ic c-roxo">📊</span><span class="menu-linha-txt">Inventário</span></button>
+          <button class="menu-linha" onclick="iniciarCadastros()"><span class="menu-linha-ic c-verde">🗂️</span><span class="menu-linha-txt">Cadastros</span></button>
+        </div>
+        <p class="menu-grupo-titulo">Conta</p>
+        <div class="menu-grupo">
+          <button class="menu-linha" onclick="navegar('ajustes')"><span class="menu-linha-ic">⚙️</span><span class="menu-linha-txt">Ajustes</span></button>
+          <button class="menu-linha menu-linha-sair" onclick="logout()"><span class="menu-linha-ic c-vermelho">🚪</span><span class="menu-linha-txt">Sair</span></button>
         </div>
       </section>
 
@@ -248,7 +253,10 @@
       <section id="tela-desincorporacao" class="tela-app"></section>
       <section id="tela-fora-hospital" class="tela-app"></section>
       <section id="tela-inventario" class="tela-app"></section>
-      <section id="tela-wareline" class="tela-app"></section>
+      <section id="tela-wareline" class="tela-app">
+        <div class="pagina-cabecalho"><button onclick="navegar('mais')" class="btn-icone">←</button><h2>Lançamentos</h2></div>
+        <p class="texto-suave texto-centro" style="padding:40px 16px">Em breve: aqui vai aparecer o que foi feito em cada dia para lançar no Wareline.</p>
+      </section>
       <section id="tela-cadastros" class="tela-app"></section>
       <section id="tela-rascunhos" class="tela-app"></section>
       <section id="tela-ajustes" class="tela-app"></section>

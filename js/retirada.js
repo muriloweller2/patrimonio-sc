@@ -330,9 +330,9 @@ async function _htmlForaHospital() {
     return `
       <div class="pagina-cabecalho">
         <button onclick="navegar('mais')" class="btn-icone">←</button>
-        <h2>Fora do hospital</h2>
+        <h2>Retiradas</h2>
       </div>
-      <p class="texto-suave texto-centro" style="padding:40px">Nenhum bem fora do hospital no momento</p>
+      <p class="texto-suave texto-centro" style="padding:40px">Nenhuma retirada em aberto no momento</p>
     `;
   }
 
@@ -341,7 +341,7 @@ async function _htmlForaHospital() {
   return `
     <div class="pagina-cabecalho">
       <button onclick="navegar('mais')" class="btn-icone">←</button>
-      <h2>Fora do hospital (${fora.length})</h2>
+      <h2>Retiradas (${fora.length})</h2>
     </div>
     ${(() => {
       // Separa em grupos: concluídos (verde), aguardando (amarelo), recusados (vermelho) e sem termo

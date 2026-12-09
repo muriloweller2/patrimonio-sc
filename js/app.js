@@ -155,6 +155,13 @@ async function sincronizar(silencioso = false) {
 
 // ── CONTADORES DA TELA INICIAL ────────────────────────────────
 
+function _pillMais(id, n) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = n;
+  el.classList.toggle('oculto', !n);
+}
+
 async function _atualizarContadoresTela() {
   const bens = (await cacheLer('bens')) || [];
   const ativos    = bens.filter(b => b.status === 'ATIVO').length;
@@ -166,6 +173,7 @@ async function _atualizarContadoresTela() {
   _setText('total-fora',      fora);
   _setText('total-rascunhos', rascunhos);
   _setText('total-wareline',  wareline);
+  _pillMais('mais-cont-fora', fora); _pillMais('mais-cont-lanc', wareline); _pillMais('mais-cont-rasc', rascunhos);
 
   // Ocultar card de fora se zero
   document.getElementById('card-fora')?.classList.toggle('oculto', fora === 0);
@@ -307,7 +315,7 @@ const _TIPO_MOV = {
 const _CAMPO_MOV = {
   descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado',
   marca: 'Marca', modelo: 'Modelo', numero_serie: 'Nº série', valor: 'Valor',
-  observacoes: 'Observações', lancado_wareline: 'Wareline', patrimonio: 'Patrimônio',
+  observacoes: 'Observações', lancado_wareline: 'Lançado', patrimonio: 'Patrimônio',
   patrimonio_alternativo: 'Alternativo',
 };
 
