@@ -348,7 +348,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09i',
+    versao_backend: '2026-12-09j',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1296,7 +1296,7 @@ function gerarPdfTermoAgora(dados) {
 function _gerarPdfTermo(ret, fase) {
   const info = _docTermo(ret.id);
   const nomeTipo = info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada';
-  const html = '<html><head><meta charset="utf-8"></head><body>' + _htmlTermo(ret, true) + '</body></html>';
+  const html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0;padding:0}</style></head><body style="margin:0">' + _htmlTermo(ret, true) + '</body></html>';
   const sufixo = fase === 'FINAL' ? 'assinado' : fase === 'ASSINADO' ? 'assinado (aguardando de acordo)' : 'parcial';
   const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
     .setName(`${ret.codigo} - ${nomeTipo} ${sufixo}.pdf`);
