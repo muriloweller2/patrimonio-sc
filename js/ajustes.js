@@ -36,8 +36,9 @@ function qualidadeFoto() { return QUALIDADES_FOTO[ajuste('qualidade')] || QUALID
 
 function aplicarFonte() {
   const f = ajuste('fonte');
-  document.body.classList.toggle('fonte-grande', f === 'grande');
-  document.body.classList.toggle('fonte-muito-grande', f === 'muito_grande');
+  // Tamanho da letra: escala de toda a tela (normal = 1)
+  const escala = { muito_pequeno: 0.85, pequeno: 0.93, normal: 1, grande: 1.12, muito_grande: 1.25 }[f] || 1;
+  document.documentElement.style.setProperty('--escala-fonte', escala);
 }
 
 function nomeUsuario() {
@@ -201,7 +202,7 @@ async function _renderAjustes() {
     <div class="aj-secao">
       <h3>🎨 Aparência</h3>
       ${_ajOpcoes('tema', 'Tema', [['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']])}
-      ${_ajOpcoes('fonte', 'Tamanho da letra', [['normal', 'Normal'], ['grande', 'Grande'], ['muito_grande', 'Muito grande']])}
+      ${_ajOpcoes('fonte', 'Tamanho da letra', [['muito_pequeno', 'Muito pequeno'], ['pequeno', 'Pequeno'], ['normal', 'Normal'], ['grande', 'Grande'], ['muito_grande', 'Muito grande']])}
     </div>
 
     <div class="aj-secao">

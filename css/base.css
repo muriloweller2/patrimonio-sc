@@ -599,15 +599,14 @@ body {
 .aj-switch:checked { background: var(--cor-primario); }
 .aj-switch:checked::after { left: 23px; }
 .aj-segmentos { display: flex; border: 1px solid var(--cor-borda); border-radius: 10px; overflow: hidden; }
-.aj-segmentos button { flex: 1; padding: 9px 4px; border: none; background: transparent; color: var(--cor-texto); font: inherit; font-size: 14px; cursor: pointer; }
+.aj-segmentos button { flex: 1; min-width: 0; line-height: 1.2; padding: 9px 3px; border: none; background: transparent; color: var(--cor-texto); font: inherit; font-size: 14px; cursor: pointer; }
 .aj-segmentos button + button { border-left: 1px solid var(--cor-borda); }
 .aj-segmentos button.ativo { background: var(--cor-primario); color: var(--cor-primario-txt); font-weight: 600; }
 .aj-lente-ativa { border-color: var(--cor-primario) !important; font-weight: 600; }
 .btn-link { background: none; border: none; color: var(--cor-primario); text-decoration: underline; cursor: pointer; padding: 4px 0; align-self: flex-start; font: inherit; font-size: 13px; }
 
 /* Tamanho da letra (Ajustes) */
-body.fonte-grande #conteudo-principal, body.fonte-grande .modal { zoom: 1.12; }
-body.fonte-muito-grande #conteudo-principal, body.fonte-muito-grande .modal { zoom: 1.25; }
+#conteudo-principal, .modal { zoom: var(--escala-fonte, 1); }
 
 /* ── TERMO DE RETIRADA ───────────────────────────────── */
 .tr-chip { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--cor-fundo-alt); }
