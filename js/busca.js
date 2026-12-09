@@ -17,6 +17,8 @@ async function carregarCacheBusca() {
   _gruposCached    = (await cacheLer('grupos'))    || [];
   _subgruposCached = (await cacheLer('subgrupos')) || [];
   _popularFiltros();
+  const campo = document.getElementById('campo-busca');
+  if (campo) _executarBusca(campo.value);
 }
 
 function _popularFiltros() {
@@ -58,18 +60,20 @@ function _executarBusca(texto) {
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
 
-  if (!texto) {
-    container.innerHTML = '<p class="texto-suave texto-centro">Digite para buscar ou escaneie uma plaqueta</p>';
-    return;
-  }
+  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare].filter(Boolean).length;
+  document.getElementById('filtros-ativos')?.classList.toggle('oculto', !nFiltros);
 
   // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
   const porNumero = /^\d+$/.test(texto);
   let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
-  resultados = ordenarPorBusca(resultados, texto);
+  resultados = texto ? ordenarPorBusca(resultados, texto)
+    : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+
+  const cont = document.getElementById('busca-contagem');
+  if (cont) cont.textContent = resultados.length === 1 ? '1 bem' : `${resultados.length} bens`;
 
   if (resultados.length === 0) {
-    container.innerHTML = '<p class="texto-suave texto-centro">Nenhum patrimônio encontrado</p>';
+    container.innerHTML = `<p class="texto-suave texto-centro" style="padding:32px 0">${texto ? 'Nenhum patrimônio encontrado' : 'Nenhum bem nesta lista'}</p>`;
     return;
   }
 
@@ -78,7 +82,7 @@ function _executarBusca(texto) {
 
   if (resultados.length > 20) {
     container.insertAdjacentHTML('beforeend',
-      `<button class="btn-secundario w100" onclick="carregarMaisResultados('${encodeURIComponent(texto)}', 20)">
+      `<button class="btn-secundario w100 btn-carregar-mais" onclick="carregarMaisResultados('${encodeURIComponent(texto)}', 20)">
         Ver mais ${resultados.length - 20} resultados
       </button>`
     );
@@ -181,33 +185,31 @@ function cardBemHTML(bem, textoBusca) {
   const foto = _fotoParaBem(bem.id);
   const local = _nomeLocal(bem.local_id, bem.setor_id);
   const numFormatado = destacar(String(bem.patrimonio || ''), textoBusca);
-  const grupo = _gruposCached.find(g => g.id === bem.grupo_id);
-  const sub = _subgruposCached.find(s => s.id === bem.subgrupo_id);
-  const nomeGrupo = [grupo?.nome, sub?.nome].filter(Boolean).join(' · ');
-  const marcaModelo = [bem.marca, bem.modelo].filter(Boolean).join(' / ');
-  const alt = bem.patrimonio_alternativo
-    ? `<span class="card-bem-alt">alt. ${destacar(String(bem.patrimonio_alternativo), textoBusca)}</span>` : '';
-  const status = bem.status && bem.status !== 'ATIVO'
-    ? `<span class="card-bem-chip chip-status-${bem.status.replace(/ /g, '-')}">${escHTML(chipStatus(bem.status))}</span>` : '';
+  const alt = bem.patrimonio_alternativo && /^\d+$/.test(textoBusca || '') && String(bem.patrimonio_alternativo).includes(textoBusca)
+    ? ` <span class="item-bem-alt">alt. ${destacar(String(bem.patrimonio_alternativo), textoBusca)}</span>` : '';
+  const st = bem.status || 'ATIVO';
+  const pill = { 'ATIVO': ['Ativo', 'pill-ok'], 'FORA DO HOSPITAL': ['Retirado', 'pill-aviso'],
+    'RASCUNHO': ['Rascunho', ''], 'BAIXADO': ['Baixado', 'pill-erro'] }[st] || [st, ''];
   const estado = bem.estado_conservacao
-    ? `<span class="card-bem-chip chip-estado chip-${escHTML(bem.estado_conservacao)}">${escHTML(bem.estado_conservacao)}</span>` : '';
+    ? `<span class="ponto-estado chip-${escHTML(bem.estado_conservacao)}" title="${escHTML(bem.estado_conservacao)}"></span>` : '';
 
   return `
-  <button class="card-bem${bem.status === 'BAIXADO' ? ' card-bem-desinc' : ''}" onclick="abrirBem('${bem.id}')">
+  <button class="item-bem${st === 'BAIXADO' ? ' item-bem-baixado' : ''}" onclick="abrirBem('${bem.id}')">
     ${foto
-      ? `<img class="card-bem-foto" src="${escHTML(foto)}" alt="Foto" loading="lazy" onerror="this.outerHTML='<div class=&quot;card-bem-foto card-bem-sem-foto&quot;>📷</div>'">`
-      : `<div class="card-bem-foto card-bem-sem-foto">📦</div>`
-    }
-    <div class="card-bem-info">
-      <div class="card-bem-numero">${numFormatado} ${alt}</div>
-      <div class="card-bem-desc">${escHTML(bem.descricao || '—')}</div>
-      ${marcaModelo || bem.numero_serie ? `<div class="card-bem-local">${escHTML(marcaModelo)}${marcaModelo && bem.numero_serie ? ' · ' : ''}${bem.numero_serie ? 'S/N ' + escHTML(bem.numero_serie) : ''}</div>` : ''}
-      ${nomeGrupo ? `<div class="card-bem-local">${escHTML(nomeGrupo)}</div>` : ''}
-      <div class="card-bem-local">📍 ${escHTML(local || 'sem local')}</div>
-      ${estado || status ? `<div class="card-bem-chips">${estado}${status}</div>` : ''}
-      ${bem.status === 'BAIXADO' ? '<div class="card-bem-baixado">⛔ DESINCORPORADO · número não pode ser reutilizado</div>' : ''}
-    </div>
+      ? `<img class="item-bem-foto" src="${escHTML(foto)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=&quot;item-bem-foto item-bem-sem-foto&quot;>📦</span>'">`
+      : `<span class="item-bem-foto item-bem-sem-foto">📦</span>`}
+    <span class="item-bem-info">
+      <span class="item-bem-desc">${escHTML(bem.descricao || 'Sem descrição')}</span>
+      <span class="item-bem-linha">${estado}<b class="item-bem-num">${numFormatado}</b>${alt}<span>·</span><span class="item-bem-local">${escHTML(local || 'sem local')}</span></span>
+    </span>
+    <span class="pill ${pill[1]}">${escHTML(pill[0])}</span>
   </button>`;
+}
+
+function escolherStatusBusca(btn) {
+  document.querySelectorAll('#chips-status .chip-st').forEach(b => b.classList.toggle('ativo', b === btn));
+  document.getElementById('filtro-status').value = btn.dataset.st;
+  aplicarFiltros();
 }
 
 function destacar(texto, busca) {
@@ -272,7 +274,8 @@ function carregarMaisResultados(textoEnc, offset) {
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
   const porNumero = /^\d+$/.test(texto.trim());
   let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
-  resultados = ordenarPorBusca(resultados, normalizar(texto));
+  resultados = texto.trim() ? ordenarPorBusca(resultados, normalizar(texto))
+    : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
   const container = document.getElementById('resultados-busca');
   if (!container) return;
   const proximo = resultados.slice(offset, offset + 20);
@@ -281,7 +284,7 @@ function carregarMaisResultados(textoEnc, offset) {
   proximo.forEach(b => container.insertAdjacentHTML('beforeend', cardBemHTML(b, texto)));
   if (resultados.length > offset + 20) {
     container.insertAdjacentHTML('beforeend',
-      `<button class="btn-secundario w100 btn-carregar-mais" onclick="carregarMaisResultados('${encodeURIComponent(textoEnc)}', ${offset + 20})">
+      `<button class="btn-secundario w100 btn-carregar-mais" onclick="carregarMaisResultados('${encodeURIComponent(texto)}', ${offset + 20})">
         Ver mais ${resultados.length - offset - 20} resultados
       </button>`);
   }

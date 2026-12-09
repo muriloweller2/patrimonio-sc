@@ -142,6 +142,8 @@ async function sincronizar(silencioso = false) {
     if (!silencioso) mostrarToast('Backend não configurado — veja as instruções', 'info');
     return;
   }
+  const btnSinc = document.getElementById('btn-sinc');
+  btnSinc?.classList.add('girando');
   try {
     if (!silencioso) _atualizarStatusConexao('enviando');
     await carregarTudo();
@@ -150,6 +152,8 @@ async function sincronizar(silencioso = false) {
     if (!silencioso) { mostrarToast('Sincronizado', 'ok'); _atualizarStatusConexao('ok'); }
   } catch (err) {
     if (!silencioso) { mostrarToast('Erro ao sincronizar: ' + err.message, 'erro'); _atualizarStatusConexao('erro'); }
+  } finally {
+    btnSinc?.classList.remove('girando');
   }
 }
 

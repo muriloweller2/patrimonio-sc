@@ -103,10 +103,10 @@
           <div>
             <h2 id="saudacao">Olá!</h2>
             <p id="data-hoje" class="texto-suave"></p>
+            <button id="btn-sinc" class="btn-sinc" onclick="sincronizar()" title="Buscar dados novos da planilha">🔄<span>Sincronizar</span></button>
           </div>
           <div class="cabecalho-acoes">
             <button onclick="abrirNotificacoes()" class="btn-icone sino" title="Notificações">🔔<span id="sino-badge" class="sino-badge oculto"></span></button>
-            <button onclick="sincronizar()" class="btn-icone" title="Sincronizar">🔄</button>
           </div>
         </div>
 
@@ -176,24 +176,33 @@
       <!-- Tela: Busca -->
       <section id="tela-busca" class="tela-app">
         <div class="pagina-cabecalho">
-          <h2>Bens</h2>
-          <button class="btn-mais-busca" onclick="abrirMenuNovoBusca()" title="Adicionar">＋</button>
+          <div>
+            <h2>Bens</h2>
+            <p id="busca-contagem" class="texto-suave"></p>
+          </div>
+          <div class="cabecalho-acoes">
+            <button id="btn-filtros" class="btn-quadrado" onclick="toggleFiltrosAvancados()" title="Filtros">🎚️<span id="filtros-ativos" class="badge-ponto oculto"></span></button>
+            <button class="btn-quadrado btn-quadrado-primario" onclick="abrirMenuNovoBusca()" title="Adicionar">＋</button>
+          </div>
         </div>
         <div class="busca-container">
           <div class="campo-busca-wrapper">
-            <input type="search" id="campo-busca" class="campo-busca" placeholder="Número, descrição, setor..." autocomplete="off" oninput="buscar(this.value)">
+            <label class="busca-caixa">
+              <span class="busca-caixa-ic">🔍</span>
+              <input type="search" id="campo-busca" placeholder="Buscar nº, nome ou local" autocomplete="off" oninput="buscar(this.value)">
+            </label>
             <button class="btn-camera-busca" onclick="abrirCameraParaBusca()" title="Escanear plaqueta">📷</button>
           </div>
-          <div class="chips-buscar-em" id="chips-buscar-em"></div>
-          <div class="filtros-busca">
-            <select id="filtro-status" onchange="aplicarFiltros()">
-              <option value="ATIVO">Ativos</option>
-              <option value="BAIXADO">Baixados</option>
-              <option value="">Todos</option>
-            </select>
-            <button class="btn-filtro" onclick="toggleFiltrosAvancados()">Filtros ▾</button>
+          <input type="hidden" id="filtro-status" value="ATIVO">
+          <div class="chips-status" id="chips-status">
+            <button class="chip-st ativo" data-st="ATIVO" onclick="escolherStatusBusca(this)">Ativos</button>
+            <button class="chip-st" data-st="FORA DO HOSPITAL" onclick="escolherStatusBusca(this)">Retirados</button>
+            <button class="chip-st" data-st="RASCUNHO" onclick="escolherStatusBusca(this)">Rascunhos</button>
+            <button class="chip-st" data-st="BAIXADO" onclick="escolherStatusBusca(this)">Baixados</button>
+            <button class="chip-st" data-st="" onclick="escolherStatusBusca(this)">Todos</button>
           </div>
           <div id="filtros-avancados" class="filtros-avancados oculto">
+            <div class="chips-buscar-em" id="chips-buscar-em"></div>
             <select id="filtro-setor" onchange="aplicarFiltros()"><option value="">Todos os setores</option></select>
             <select id="filtro-grupo" onchange="aplicarFiltros()"><option value="">Todos os grupos</option></select>
             <select id="filtro-estado" onchange="aplicarFiltros()">
@@ -209,9 +218,7 @@
             </label>
           </div>
         </div>
-        <div id="resultados-busca" class="resultados-busca">
-          <p class="texto-suave texto-centro">Digite para buscar ou escaneie uma plaqueta</p>
-        </div>
+        <div id="resultados-busca" class="resultados-busca"></div>
       </section>
 
       <!-- Tela: Pendências -->
