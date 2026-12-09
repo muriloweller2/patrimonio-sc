@@ -23,25 +23,23 @@ async function iniciarLevantamento() {
 
 async function _htmlLevEscolhaLocal() {
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
-      <h2>Levantamento rápido</h2>
-    </div>
-    <p style="margin-bottom:16px;opacity:.7">Escolha o setor e local onde você está</p>
-    <div class="campo-grupo">
-      <label>Setor</label>
-      <input type="text" id="lev-setor" class="campo-input" placeholder="Buscar setor..." autocomplete="off"
-        oninput="buscaCadastroGenerico('setor',this.value,'lev-setor-lista',_levSelecionarSetor)">
-      <input type="hidden" id="lev-setor-id">
-      <div id="lev-setor-lista" class="lista-sugestoes"></div>
-    </div>
-    <div class="campo-grupo">
-      <label>Local *</label>
-      <input type="text" id="lev-local" class="campo-input" placeholder="Buscar local..." autocomplete="off"
-        oninput="buscaCadastroGenerico('local',this.value,'lev-local-lista',_levSelecionarLocal)">
-      <input type="hidden" id="lev-local-id">
-      <div id="lev-local-lista" class="lista-sugestoes"></div>
-    </div>
+    ${cabForm("voltarTela('inicio')", 'Levantamento rápido', 'Registrar bens de uma sala')}
+    <p class="form-intro">Escolha uma vez onde você está. Tudo o que registrar depois fica neste local.</p>
+    ${formCard('Onde você está', 'local', 'azul', `
+      <div class="campo-grupo">
+        <label>Setor</label>
+        <input type="text" id="lev-setor" class="campo-input" placeholder="Buscar setor..." autocomplete="off"
+          oninput="buscaCadastroGenerico('setor',this.value,'lev-setor-lista',_levSelecionarSetor)">
+        <input type="hidden" id="lev-setor-id">
+        <div id="lev-setor-lista" class="lista-sugestoes"></div>
+      </div>
+      <div class="campo-grupo" style="margin-bottom:0">
+        <label>Local *</label>
+        <input type="text" id="lev-local" class="campo-input" placeholder="Buscar local..." autocomplete="off"
+          oninput="buscaCadastroGenerico('local',this.value,'lev-local-lista',_levSelecionarLocal)">
+        <input type="hidden" id="lev-local-id">
+        <div id="lev-local-lista" class="lista-sugestoes"></div>
+      </div>`)}
     <button class="btn-primario btn-levantamento w100" onclick="_levIniciarScan()">Começar levantamento</button>
   `;
 }
@@ -93,44 +91,42 @@ async function _htmlLevScan() {
   }).join('');
 
   return `
-    <div class="pagina-cabecalho">
-      <button onclick="iniciarLevantamento()" class="btn-icone">←</button>
-      <div>
+    <div class="pagina-cabecalho form-cabecalho">
+      <button onclick="iniciarLevantamento()" class="btn-quadrado" title="Trocar local">${ic('voltar')}</button>
+      <div class="ficha-cab-txt">
+        <span class="texto-suave">${escHTML(_lev.setorNome ? _lev.setorNome + ' · ' : '')}${escHTML(_lev.localNome)}</span>
         <h2>Levantamento</h2>
-        <p style="font-size:calc(13px * var(--ft, 1));opacity:.6">${escHTML(_lev.setorNome ? _lev.setorNome + ' · ' : '')}${escHTML(_lev.localNome)}</p>
       </div>
-      <span id="lev-contador" class="badge-contador">0 bens</span>
+      <span id="lev-contador" class="badge-contador lev-contador">0 bens</span>
     </div>
 
-    <div id="lev-bem-atual" class="lev-bem-atual-box"></div>
+    ${formCard('Bem atual', 'caixa', 'azul', `
+      <div id="lev-bem-atual" class="lev-bem-atual-box"></div>
+      <div class="lev-acoes">
+        <button class="btn-primario btn-levantamento lev-btn-scan" onclick="_levEscanear()">${ic('camera')} Escanear plaqueta</button>
+        <button class="btn-quadrado" onclick="_levEntrarManual()" title="Digitar número">${ic('lapis')}</button>
+      </div>
+      <button class="btn-secundario w100 lev-btn-foto" onclick="_levTirarFoto()">${ic('imagem')} Tirar foto <span id="lev-n-fotos"></span></button>
+    `)}
 
-    <div style="display:flex;gap:8px;margin-bottom:16px">
-      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_levEscanear()">📷 Escanear plaqueta</button>
-      <button class="btn-secundario" onclick="_levEntrarManual()">⌨ Digitar</button>
-    </div>
-    <button class="btn-secundario w100" style="margin-bottom:16px" onclick="_levTirarFoto()">📸 Tirar foto <span id="lev-n-fotos"></span></button>
-
-    <div class="campo-grupo">
-      <label class="campo-label">Classificação rápida</label>
+    ${formCard('Classificação rápida', 'pastas', 'azul', `
       <div class="botoes-subgrupos-rapidos" id="lev-subgrupos">
         ${botoesSubgrupos}
         <button class="btn-subgrupo-rapido btn-subgrupo-outro" onclick="_levSubgrupoOutro()">Outro...</button>
       </div>
-    </div>
+      <div id="lev-form-extra" style="margin-top:12px">
+        <input type="text" id="lev-descricao" class="campo-input" placeholder="Breve descrição (opcional)">
+      </div>
+    `)}
 
-    <div id="lev-form-extra" class="campo-grupo">
-      <input type="text" id="lev-descricao" class="campo-input" placeholder="Breve descrição (opcional)">
-    </div>
+    <button class="btn-primario btn-levantamento w100" id="lev-btn-salvar" onclick="_levSalvar()" disabled>
+      Salvar e próximo ${ic('seguir')}
+    </button>
 
-    <div style="display:flex;gap:8px;margin-top:4px">
-      <button class="btn-primario btn-levantamento" style="flex:1" id="lev-btn-salvar" onclick="_levSalvar()" disabled>
-        Salvar e próximo ➜
-      </button>
+    <div class="lev-registrados">
+      <h3 class="secao-titulo">Registrados aqui</h3>
+      <div id="lev-lista"><div class="form-vazio">Nenhum bem registrado ainda</div></div>
     </div>
-
-    <hr style="margin:16px 0;opacity:.15">
-    <h3 class="secao-titulo">Registrados aqui (${_lev.bens.length})</h3>
-    <div id="lev-lista"></div>
   `;
 }
 
@@ -139,19 +135,18 @@ function _levAtualizarBemAtual() {
   const div = document.getElementById('lev-bem-atual');
   if (!div) return;
   if (_levAtual.patrimonio || _levAtual.fotos.length) {
-    div.innerHTML = `<div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--cor-fundo-alt)">
-      ${_levAtual.fotos.length ? `<img src="${(_levAtual.fotos[_levAtual.fotos.length-1].url_editada || _levAtual.fotos[_levAtual.fotos.length-1].url_local)}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex-shrink:0">` : ''}
-      <div style="flex:1;min-width:0">
-        <div style="font-size:22px;font-weight:700">${escHTML(_levAtual.patrimonio || '—')}</div>
-        ${_levAtual.subgrupoNome ? `<div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
-        ${_levAtual.fotos.length ? `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">📸 ${_levAtual.fotos.length} foto(s)</div>` : ''}
+    const f = _levAtual.fotos[_levAtual.fotos.length - 1];
+    div.innerHTML = `<div class="lev-atual">
+      ${f ? `<img src="${f.url_editada || f.url_local}" class="lev-atual-foto">` : `<span class="lev-atual-foto c-azul">${ic('caixa')}</span>`}
+      <div class="bem-mini-txt">
+        <div class="lev-atual-num">${escHTML(_levAtual.patrimonio || 'Sem número')}</div>
+        ${_levAtual.subgrupoNome ? `<div class="bem-mini-desc">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
+        ${_levAtual.fotos.length ? `<div class="bem-mini-desc">${_levAtual.fotos.length} foto(s)</div>` : ''}
       </div>
-      <button onclick="_levLimparAtual()" style="border:none;background:none;cursor:pointer;font-size:20px;color:#d9483b;flex-shrink:0">✕</button>
+      <button onclick="_levLimparAtual()" class="bem-mini-x" title="Descartar">${ic('fechar')}</button>
     </div>`;
   } else {
-    div.innerHTML = `<div style="text-align:center;padding:20px;border-radius:12px;border:1px dashed var(--cor-borda);opacity:.6">
-      Escaneie uma plaqueta ou adicione manualmente
-    </div>`;
+    div.innerHTML = `<div class="form-vazio" style="margin-bottom:0">Escaneie uma plaqueta ou tire uma foto</div>`;
   }
 }
 
@@ -308,10 +303,10 @@ async function _levSalvar() {
   const lista = document.getElementById('lev-lista');
   if (lista) {
     lista.innerHTML = _lev.bens.slice().reverse().map(b =>
-      `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;border:1px solid var(--cor-borda);margin-bottom:6px">
-        <span style="font-size:calc(14px * var(--ft, 1));font-weight:700">${escHTML(b.patrimonio || '—')}</span>
-        ${b.subgrupo ? `<span style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.subgrupo)}</span>` : ''}
-        <span style="margin-left:auto;font-size:calc(12px * var(--ft, 1));background:#d4f5e9;color:#0a5c3c;padding:2px 8px;border-radius:10px">Salvo</span>
+      `<div class="lev-reg">
+        <span class="lev-reg-ic">${ic('check')}</span>
+        <span class="bem-mini-num">${escHTML(b.patrimonio || 'Sem número')}</span>
+        <span class="bem-mini-desc lev-reg-sub">${escHTML(b.subgrupo || '')}</span>
       </div>`
     ).join('');
   }
@@ -328,51 +323,31 @@ async function iniciarRascunhos() {
 async function _htmlRascunhos() {
   const fila = (await filaListar()) || [];
   const rascunhos = fila.filter(i => i.action === 'RASCUNHO');
+  const cab = cabForm("voltarTela('mais')", 'Rascunhos', 'Completar cadastro');
   if (rascunhos.length === 0) {
-    return `
-      <div class="pagina-cabecalho">
-        <button onclick="voltarTela('mais')" class="btn-icone">←</button>
-        <h2>Rascunhos</h2>
-      </div>
-      <p class="texto-suave texto-centro" style="padding:40px">Nenhum rascunho salvo</p>
-    `;
+    return `${cab}<div class="form-vazio" style="margin-top:8px">Nenhum rascunho salvo</div>`;
   }
-  // Agrupar por local_id
   const setores = (await cacheLer('setores')) || [];
   const locais = (await cacheLer('locais')) || [];
   const grupos = {};
   rascunhos.forEach(r => {
     const lid = r.data?.local_id || '';
-    if (!grupos[lid]) grupos[lid] = [];
-    grupos[lid].push(r);
+    (grupos[lid] = grupos[lid] || []).push(r);
   });
   const html = Object.entries(grupos).map(([lid, itens]) => {
     const local = locais.find(l => l.id === lid);
     const setor = setores.find(s => s.id === local?.setor_id);
-    const titulo = local ? `${setor?.nome || ''} · ${local.nome}` : 'Sem local';
-    return `
-      <div style="margin-bottom:20px">
-        <h3 class="secao-titulo">${escHTML(titulo)} <span class="badge-contador">${itens.length}</span></h3>
-        ${itens.map(r => `
-          <div style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;border:1px solid var(--cor-borda);margin-bottom:8px;cursor:pointer"
-            onclick="_abrirRascunho('${r.id}')">
-            <div style="flex:1">
-              <div style="font-weight:600">${escHTML(r.data?.patrimonio || '—')}</div>
-              <div style="font-size:calc(13px * var(--ft, 1));opacity:.6">${escHTML(r.data?.descricao || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</div>
-            </div>
-            <span style="font-size:calc(13px * var(--ft, 1));opacity:.5">→</span>
-          </div>
-        `).join('')}
-      </div>
-    `;
+    const titulo = local ? (setor ? `${setor.nome} · ${local.nome}` : local.nome) : 'Sem local';
+    return formCard(escHTML(titulo), 'local', 'azul', itens.map(r => `
+      <button class="rasc-item" onclick="_abrirRascunho('${r.id}')">
+        <span class="bem-mini-txt">
+          <span class="bem-mini-num">${escHTML(r.data?.patrimonio || 'Sem número')}</span>
+          <span class="bem-mini-desc">${escHTML(r.data?.descricao || r.data?.subgrupo_nome || 'Sem descrição')} · ${new Date(r.quando).toLocaleDateString('pt-BR')}</span>
+        </span>
+        ${ic('seguir')}
+      </button>`).join(''), `${itens.length}`);
   }).join('');
-  return `
-    <div class="pagina-cabecalho">
-      <button onclick="voltarTela('mais')" class="btn-icone">←</button>
-      <h2>Rascunhos</h2>
-    </div>
-    ${html}
-  `;
+  return `${cab}<p class="form-intro">Toque num rascunho para completar o cadastro.</p>${html}`;
 }
 
 function _abrirRascunho(filaId) { return abrirItemFila(filaId); }
