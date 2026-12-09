@@ -775,6 +775,8 @@ function _setText(id, val) {
 let _novTimer = null;
 function iniciarAvisosTermos() {
   if (_novTimer) return;
+  _atualizarSino();
+  setTimeout(() => { _checarMudancasTermos(); _checarAtrasos(); }, 6000);
   _novTimer = setInterval(checarNovidadesTermos, 90000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checarNovidadesTermos(); });
   setTimeout(checarNovidadesTermos, 4000);
@@ -795,8 +797,9 @@ async function checarNovidadesTermos() {
         : `❌ ${n.nome} NÃO concordou com o termo ${n.codigo}${n.observacao ? ': ' + n.observacao : ''}`;
       mostrarToast(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro');
       _notificarCelular(txt, n.termo_id);
+      registrarNotificacao(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro', { termo: n.termo_id });
     }
-    carregarTudo().then(() => carregarCacheBusca()).catch(() => {});
+    carregarTudo().then(() => carregarCacheBusca()).then(_checarMudancasTermos).catch(() => {});
   } catch (e) { /* sem aviso: tenta de novo depois */ }
   finally { window._novOcupado = false; }
 }
@@ -817,4 +820,112 @@ async function ativarAvisosTermos(ligar) {
   salvarAjuste('avisos_termo', p === 'granted');
   mostrarToast(p === 'granted' ? 'Notificações ligadas ✓' : 'O celular não deu permissão para notificar', p === 'granted' ? 'ok' : 'erro');
   _renderAjustes();
+}
+
+
+// ── CENTRAL DE NOTIFICAÇÕES (sininho) ─────────────────────────
+// Fica guardada no aparelho. Qualquer parte do app registra com registrarNotificacao().
+// acao: { termo: id } abre o termo; { bem: id } abre a ficha; { tela: 'pendencias' } navega.
+const _NOT_MAX = 150;
+function _notLer() { try { return JSON.parse(localStorage.getItem('notificacoes') || '[]'); } catch (e) { return []; } }
+function _notGravar(l) { localStorage.setItem('notificacoes', JSON.stringify(l.slice(0, _NOT_MAX))); _atualizarSino(); }
+
+function registrarNotificacao(texto, tipo = 'info', acao = null) {
+  const l = _notLer();
+  l.unshift({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), texto, tipo, acao, quando: new Date().toISOString(), lida: false });
+  _notGravar(l);
+}
+
+function _atualizarSino() {
+  const b = document.getElementById('sino-badge');
+  if (!b) return;
+  const n = _notLer().filter(x => !x.lida).length;
+  b.textContent = n > 99 ? '99+' : n;
+  b.classList.toggle('oculto', !n);
+}
+
+function abrirNotificacoes() {
+  const l = _notLer();
+  const cor = { ok: '#16a34a', erro: '#dc2626', aviso: '#d4a017', info: 'var(--cor-texto-suave)' };
+  const quando = iso => { const d = new Date(iso); const hoje = new Date().toDateString() === d.toDateString();
+    return hoje ? 'hoje ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+  abrirModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3>🔔 Notificações</h3>
+      <button onclick="fecharModal()" class="btn-icone">✕</button>
+    </div>
+    ${!l.length ? '<p class="texto-suave texto-centro" style="padding:30px 0">Nenhuma notificação</p>' : `
+    <div style="max-height:60vh;overflow-y:auto;margin:0 -4px">
+      ${l.map(n => `<div onclick="_notAbrir('${n.id}')" style="display:flex;gap:10px;padding:10px 8px;border-bottom:1px solid var(--cor-borda);cursor:${n.acao ? 'pointer' : 'default'};${n.lida ? 'opacity:.65' : ''}">
+        <span style="width:8px;height:8px;border-radius:50%;margin-top:7px;flex-shrink:0;background:${n.lida ? 'transparent' : cor[n.tipo] || cor.info}"></span>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;${n.lida ? '' : 'font-weight:600'}">${escHTML(n.texto)}</div>
+          <div class="texto-suave" style="font-size:12px;margin-top:2px">${quando(n.quando)}${n.acao ? ' · toque para abrir' : ''}</div>
+        </div>
+      </div>`).join('')}
+    </div>
+    <button class="btn-secundario w100" style="margin-top:12px;color:#d9483b" onclick="_notLimpar()">🗑️ Limpar notificações</button>`}
+  `);
+  // abriu a lista: todas passam a lidas
+  _notGravar(l.map(n => ({ ...n, lida: true })));
+}
+
+function _notAbrir(id) {
+  const n = _notLer().find(x => x.id === id);
+  if (!n || !n.acao) return;
+  fecharModal();
+  if (n.acao.termo) abrirTermo(n.acao.termo);
+  else if (n.acao.bem) abrirBem(n.acao.bem);
+  else if (n.acao.tela) navegar(n.acao.tela);
+}
+
+function _notLimpar() {
+  if (!confirm('Apagar todas as notificações?')) return;
+  _notGravar([]);
+  fecharModal();
+  mostrarToast('Notificações apagadas', 'ok');
+}
+
+// Termo que ficou completo desde a última olhada (retirada ou desincorporação)
+async function _checarMudancasTermos() {
+  try {
+    const antes = JSON.parse(localStorage.getItem('termos_status') || 'null');
+    const docs = [...((await cacheLer('retiradas')) || []), ...((await cacheLer('desincorporacoes')) || [])];
+    const agora = {};
+    docs.forEach(d => { if (d.termo_status) agora[d.id] = String(d.termo_status); });
+    if (antes) {
+      docs.forEach(d => {
+        const st = agora[d.id];
+        if (st === 'COMPLETO' && antes[d.id] && antes[d.id] !== 'COMPLETO') {
+          const tipo = String(d.codigo || '').startsWith('DES-') ? 'desincorporação' : 'retirada';
+          const txt = `📄 Termo de ${tipo} ${d.codigo} completo: todos responderam e assinaram`;
+          registrarNotificacao(txt, 'ok', { termo: d.id });
+          _notificarCelular(txt, d.id);
+        }
+      });
+    }
+    localStorage.setItem('termos_status', JSON.stringify(agora));
+  } catch (e) {}
+}
+
+// Retirada com previsão de retorno vencida: avisa uma vez por bem e por data
+async function _checarAtrasos() {
+  try {
+    const hoje = new Date().toISOString().slice(0, 10);
+    const bens = ((await cacheLer('bens')) || []).filter(b => b.status === 'FORA DO HOSPITAL');
+    const rets = (await cacheLer('retiradas')) || [];
+    const itens = (await cacheLer('retiradaItens')) || [];
+    const ja = JSON.parse(localStorage.getItem('atrasos_avisados') || '{}');
+    for (const b of bens) {
+      const r = itens.filter(i => i.bem_id === b.id && !i.retornou_em).map(i => rets.find(x => x.id === i.retirada_id)).filter(Boolean)[0];
+      const prev = r && String(r.previsao_retorno || '').slice(0, 10);
+      if (!prev || prev >= hoje) continue;
+      const k = b.id + '|' + prev;
+      if (ja[k]) continue;
+      ja[k] = 1;
+      registrarNotificacao(`⏰ Retorno atrasado: ${b.patrimonio} ${b.descricao || ''} (previsto ${new Date(prev + 'T00:00:00').toLocaleDateString('pt-BR')}, ${r.codigo})`, 'aviso', { bem: b.id });
+    }
+    localStorage.setItem('atrasos_avisados', JSON.stringify(ja));
+  } catch (e) {}
 }

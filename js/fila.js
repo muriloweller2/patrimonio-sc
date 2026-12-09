@@ -139,6 +139,7 @@ async function _processarEnvio(ids) {
       const res = await enviarFila(payload);
       let erros = nBloq;
       const resultados = res.resultados || [];
+      const enviadosPorTipo = {};
 
       for (let n = 0; n < itensParaEnviar.length; n++) {
         const item = itensParaEnviar[n];
@@ -155,14 +156,20 @@ async function _processarEnvio(ids) {
             erros++;
           } else {
             await filaRemover(item.id);
+            enviadosPorTipo[item.action] = (enviadosPorTipo[item.action] || 0) + 1;
           }
           await _atualizarBadgePendencias();
         } else {
           await filaAtualizar(item.id, { estado: 'erro', erro: resultado.erro });
           erros++;
+          const d = item.data || {};
+          if (typeof registrarNotificacao === 'function')
+            registrarNotificacao(`⚠️ Não foi enviado (${_NOME_ACAO_NOT[item.action] || item.action}${d.patrimonio ? ' ' + d.patrimonio : ''}): ${resultado.erro}`, 'erro', { tela: 'pendencias' });
         }
       }
 
+      const resumo = Object.entries(enviadosPorTipo).map(([a, n]) => `${n} ${_NOME_ACAO_NOT[a] || a}`).join(', ');
+      if (resumo && typeof registrarNotificacao === 'function') registrarNotificacao(`📤 Enviado para a planilha: ${resumo}`, 'info');
       if (erros === 0) {
         mostrarToast(`${payload.length} item(s) enviado(s) com sucesso`, 'ok');
         _atualizarStatusConexao('ok');
@@ -321,3 +328,8 @@ function formatarData(iso) {
   const [ano, mes, dia] = iso.split('-');
   return `${dia}/${mes}/${ano}`;
 }
+
+// Nomes curtos das ações para as notificações
+const _NOME_ACAO_NOT = { INCORPORACAO: 'incorporação', ALTERACAO: 'alteração', TRANSFERENCIA: 'transferência', RETIRADA: 'retirada',
+  RETORNO: 'retorno', DESINCORPORACAO: 'desincorporação', BAIXA: 'baixa', RASCUNHO: 'rascunho', INVENTARIO: 'inventário',
+  INVENTARIO_ITEM: 'leitura de inventário', ANEXO: 'anexo' };

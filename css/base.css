@@ -639,3 +639,9 @@ body { zoom: var(--escala-fonte, 1); }
 .card-bem-baixado { margin-top: 6px; font-size: 12px; font-weight: 700; color: #d9483b; }
 .aviso-desinc { background: #d9483b1a; border: 1.5px solid #d9483b; color: inherit; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; }
 .aviso-desinc b { color: #d9483b; }
+
+/* Sininho de notificações */
+.sino { position: relative; }
+.sino-badge { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.sino-badge.oculto { display: none; }
