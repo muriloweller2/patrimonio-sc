@@ -349,7 +349,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09l',
+    versao_backend: '2026-12-09m',
     planilha_url: ss.getUrl(),
   };
 }
@@ -2604,6 +2604,7 @@ function onOpen() {
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
     .addItem('🧪 Criar bens de exemplo', 'criarDadosExemplo')
     .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
+    .addItem('🔤 Corrigir acentos quebrados (├┤ ├º)', 'corrigirTextosQuebrados')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
       .addItem('🚫 Desativar selecionados', 'desativarSelecionados')
@@ -2720,7 +2721,7 @@ function criarDadosExemplo() {
 }
 
 function apagarDadosExemplo() {
-  const bens = _lerObjs('Bens').filter(b => String(b.observacoes) === EXEMPLO_MARCA);
+  const bens = _lerObjs('Bens').filter(b => String(b.observacoes).startsWith('EXEMPLO (dado'));
   const ids = new Set(bens.map(b => b.id));
   if (!ids.size) { try { SpreadsheetApp.getUi().alert('Nenhum bem de exemplo encontrado.'); } catch (e) {} return; }
   const links = [];
@@ -2738,4 +2739,39 @@ function _apagarLinhasPorIdSet(nomeAba, ids) {
   const vals = aba.getDataRange().getValues();
   const iId = vals[0].indexOf('id');
   for (let r = vals.length - 1; r >= 1; r--) if (ids.has(vals[r][iId])) aba.deleteRow(r + 1);
+}
+
+// ─── REPARO DE ACENTOS ────────────────────────────────────────────────────────
+// Texto UTF-8 lido como página de código 850 (ex.: "Patrim├┤nio" → "Patrimônio").
+// Só troca a célula quando a conversão dá um texto válido; texto certo não é tocado.
+const _CP850 = "\u00c7\u00fc\u00e9\u00e2\u00e4\u00e0\u00e5\u00e7\u00ea\u00eb\u00e8\u00ef\u00ee\u00ec\u00c4\u00c5\u00c9\u00e6\u00c6\u00f4\u00f6\u00f2\u00fb\u00f9\u00ff\u00d6\u00dc\u00f8\u00a3\u00d8\u00d7\u0192\u00e1\u00ed\u00f3\u00fa\u00f1\u00d1\u00aa\u00ba\u00bf\u00ae\u00ac\u00bd\u00bc\u00a1\u00ab\u00bb\u2591\u2592\u2593\u2502\u2524\u00c1\u00c2\u00c0\u00a9\u2563\u2551\u2557\u255d\u00a2\u00a5\u2510\u2514\u2534\u252c\u251c\u2500\u253c\u00e3\u00c3\u255a\u2554\u2569\u2566\u2560\u2550\u256c\u00a4\u00f0\u00d0\u00ca\u00cb\u00c8\u0131\u00cd\u00ce\u00cf\u2518\u250c\u2588\u2584\u00a6\u00cc\u2580\u00d3\u00df\u00d4\u00d2\u00f5\u00d5\u00b5\u00fe\u00de\u00da\u00db\u00d9\u00fd\u00dd\u00af\u00b4\u00ad\u00b1\u2017\u00be\u00b6\u00a7\u00f7\u00b8\u00b0\u00a8\u00b7\u00b9\u00b3\u00b2\u25a0\u00a0";
+function _desfazerCp850(t) {
+  if (typeof t !== 'string' || !/[─-╿▀-■]/.test(t)) return null;
+  const bytes = [];
+  for (const ch of t) {
+    const c = ch.charCodeAt(0);
+    if (c < 128) { bytes.push(c); continue; }
+    const i = _CP850.indexOf(ch);
+    if (i < 0) return null;
+    bytes.push(128 + i);
+  }
+  const out = Utilities.newBlob(bytes.map(b => b > 127 ? b - 256 : b)).getDataAsString('UTF-8');
+  return out.includes('�') || out === t ? null : out;
+}
+
+function corrigirTextosQuebrados() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  let n = 0;
+  ss.getSheets().forEach(aba => {
+    if (aba.getLastRow() < 1 || aba.getLastColumn() < 1) return;
+    const rg = aba.getDataRange();
+    const vals = rg.getValues();
+    vals.forEach((linha, r) => linha.forEach((v, c) => {
+      const novo = _desfazerCp850(v);
+      if (novo !== null) { aba.getRange(r + 1, c + 1).setValue(novo); n++; }
+    }));
+  });
+  _atualizarVisaoSeguro();
+  const msg = n ? `${n} células corrigidas.` : 'Nenhum texto quebrado encontrado.';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
 }
