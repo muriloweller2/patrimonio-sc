@@ -210,6 +210,12 @@ async function _htmlFichaBem(bem) {
     .filter(m => m.bem_id === bem.id)
     .sort((a, b) => b.data_hora.localeCompare(a.data_hora));
 
+  const ctxMov = {
+    locais: (await cacheLer('locais')) || [], setores: (await cacheLer('setores')) || [],
+    grupos: (await cacheLer('grupos')) || [], subgrupos: (await cacheLer('subgrupos')) || [],
+    retiradas: (await cacheLer('retiradas')) || [], empresas: (await cacheLer('empresas')) || [],
+    desincorporacoes: (await cacheLer('desincorporacoes')) || [],
+  };
   const local  = ((await cacheLer('locais'))   || []).find(l => l.id === bem.local_id);
   const setor  = ((await cacheLer('setores'))  || []).find(s => s.id === bem.setor_id);
   const grupo  = ((await cacheLer('grupos'))   || []).find(g => g.id === bem.grupo_id);
@@ -271,11 +277,86 @@ async function _htmlFichaBem(bem) {
     ${mov.length === 0 ? '<p class="texto-suave">Sem histórico</p>' :
       mov.map(m => `
       <div style="font-size:13px;padding:8px 12px;border-radius:8px;background:var(--cor-fundo-alt)">
-        <strong>${m.tipo}</strong> · ${escHTML(m.usuario||'?')} · ${m.data_hora ? m.data_hora.slice(0,16).replace('T',' ') : ''}
-        ${m.detalhes ? `<div class="texto-suave" style="font-size:11px;margin-top:2px">${escHTML(m.detalhes)}</div>` : ''}
+        <strong>${_TIPO_MOV[m.tipo] || m.tipo}</strong> · ${_dataMov(m.data_hora)}
+        ${(() => { const d = _textoMov(m, ctxMov); return d ? `<div class="texto-suave" style="font-size:12px;margin-top:2px">${escHTML(d)}</div>` : ''; })()}
       </div>`).join('')
     }
   </div>`;
+}
+
+// ── Histórico legível ─────────────────────────────────────────
+const _TIPO_MOV = {
+  INCORPORACAO: 'Incorporação', ALTERACAO: 'Alteração', TRANSFERENCIA: 'Transferência',
+  RETIRADA: 'Retirada', RETORNO: 'Retorno', BAIXA: 'Desincorporação', INVENTARIO: 'Inventário',
+};
+const _CAMPO_MOV = {
+  descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado',
+  marca: 'Marca', modelo: 'Modelo', numero_serie: 'Nº série', valor: 'Valor',
+  observacoes: 'Observações', lancado_wareline: 'Wareline', patrimonio: 'Patrimônio',
+  patrimonio_alternativo: 'Alternativo',
+};
+
+function _dataMov(v) {
+  if (!v) return '';
+  const s = String(v);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(s);
+  return isNaN(d) ? s.slice(0, 10) : d.toLocaleDateString('pt-BR');
+}
+
+function _textoMov(m, c) {
+  let d;
+  try { d = JSON.parse(m.detalhes || '{}'); } catch (e) { return m.detalhes || ''; }
+  if (!d || typeof d !== 'object') return '';
+  const nome = (lista, id) => (lista.find(x => x.id === id) || {}).nome || '';
+  const lugar = (setorId, localId) => [nome(c.setores, setorId), nome(c.locais, localId)].filter(Boolean).join(' · ');
+  const partes = [];
+  switch (m.tipo) {
+    case 'INCORPORACAO':
+      if (d.origem === 'rascunho') partes.push('Cadastro finalizado a partir do rascunho');
+      else if (d.local_id) partes.push('Local: ' + lugar((c.locais.find(l => l.id === d.local_id) || {}).setor_id, d.local_id));
+      break;
+    case 'TRANSFERENCIA': {
+      const de = lugar(d.setor_origem_id, d.local_origem_id), para = lugar(d.setor_destino_id || (c.locais.find(l => l.id === d.local_destino_id) || {}).setor_id, d.local_destino_id);
+      if (de || para) partes.push(`${de || '?'} → ${para || '?'}`);
+      if (d.motivo) partes.push('Motivo: ' + d.motivo);
+      if (d.inventario_id) partes.push('Feita no inventário');
+      break;
+    }
+    case 'RETIRADA': case 'RETORNO': {
+      const r = c.retiradas.find(x => x.id === d.retirada_id);
+      if (r) {
+        const emp = nome(c.empresas, r.destino_empresa_id);
+        partes.push([r.codigo, emp].filter(Boolean).join(' · '));
+        if (m.tipo === 'RETIRADA' && r.motivo) partes.push('Motivo: ' + r.motivo);
+      }
+      if (d.observacoes) partes.push(d.observacoes);
+      break;
+    }
+    case 'BAIXA': {
+      const des = c.desincorporacoes.find(x => x.id === d.desincorporacao_id);
+      if (d.codigo || des) partes.push(d.codigo || des.codigo);
+      if (d.motivo) partes.push('Motivo: ' + d.motivo);
+      if (d.destino) partes.push('Destino: ' + d.destino);
+      break;
+    }
+    case 'ALTERACAO':
+      for (const [campo, v] of Object.entries(d)) {
+        if (!v || typeof v !== 'object') continue;
+        const fmt = x => {
+          if (campo === 'grupo_id') return nome(c.grupos, x) || '—';
+          if (campo === 'subgrupo_id') return nome(c.subgrupos, x) || '—';
+          return (x === '' || x == null) ? '—' : String(x);
+        };
+        partes.push(`${_CAMPO_MOV[campo] || campo}: ${fmt(v.antes)} → ${fmt(v.depois)}`);
+      }
+      break;
+    default:
+      if (d.motivo) partes.push('Motivo: ' + d.motivo);
+      if (d.observacao) partes.push(d.observacao);
+  }
+  return partes.join(' · ');
 }
 
 // ── TELA: INCORPORAÇÃO ────────────────────────────────────────
