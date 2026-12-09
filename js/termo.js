@@ -106,7 +106,7 @@ function _pessoaEscolher(prefixo, i) {
   if (el('pid')) el('pid').value = p.id || '';
   if (el('tel') && p.whatsapp) el('tel').value = _trTelVisivel(p.whatsapp);
   if (el('doc') && p.documento) el('doc').value = p.documento;
-  if (el('cargo') && p.cargo && !el('cargo').value) el('cargo').value = p.cargo;
+  if (el('cargo') && p.cargo) el('cargo').value = p.cargo;
   if (prefixo === 'tr-fin') _termo.finId = p._finId || '';
   el('lista').innerHTML = '';
 }

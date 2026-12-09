@@ -347,7 +347,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09e',
+    versao_backend: '2026-12-09f',
     planilha_url: ss.getUrl(),
   };
 }
@@ -1041,7 +1041,9 @@ function _lembrarPessoa(p, cargoPadrao, quem) {
   const tel = _soDigitos(p.whatsapp || p.telefone);
   if (tel && tel !== _soDigitos(existe.whatsapp)) campos.whatsapp = _telTxt(tel);
   if (p.documento && p.documento !== existe.documento) campos.documento = String(p.documento).slice(0, 40);
-  if (!existe.cargo && (p.cargo || cargoPadrao)) campos.cargo = p.cargo || cargoPadrao;
+  // Cargo digitado na tela atualiza o cadastro (a pessoa pode ter mudado de cargo)
+  if (p.cargo && String(p.cargo).trim() !== String(existe.cargo || '').trim()) campos.cargo = String(p.cargo).trim().slice(0, 60);
+  else if (!existe.cargo && cargoPadrao) campos.cargo = cargoPadrao;
   if (Object.keys(campos).length) atualizarLinhaPorId('Pessoas', existe.id, campos);
 }
 

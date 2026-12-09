@@ -70,7 +70,8 @@ function _htmlFormDes() {
     <h3 class="secao-titulo" style="margin-top:8px">Termo e ciência</h3>
     <p class="texto-suave" style="font-size:13px;margin:-4px 0 12px">
       Os <b>administradores</b> recebem o termo no WhatsApp e tocam em "De acordo".<br>
-      O <b>responsável pelo patrimônio</b> assina com o dedo aqui no celular (opcional).<br>Cada pessoa sai no termo com uma linha de assinatura: <b>nome</b> e <b>cargo</b> (ex.: Administradora, Provedor).</p>
+      O <b>responsável pelo patrimônio</b> assina com o dedo aqui no celular (opcional).<br>Cada pessoa sai no termo com uma linha de assinatura: <b>nome</b> e <b>cargo</b>.<br>
+      Digite o nome para puxar do cadastro (<b>Cadastros → Pessoas</b>). Se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
     <div id="des-ciencia"></div>
     <button class="btn-secundario w100" style="margin-bottom:14px" onclick="_desAddCiencia()">＋ Adicionar outra pessoa</button>
 
@@ -98,7 +99,7 @@ function _htmlFormDes() {
 function _desCienciaInicial() {
   const salvas = ajuste('des_ciencia');
   const lista = Array.isArray(salvas) && salvas.length ? salvas
-    : [{ cargo: 'Administração' }, { cargo: 'Financeiro' }];
+    : [{}, {}];
   lista.forEach(p => _desAddCiencia(p));
 }
 
@@ -110,16 +111,18 @@ function _desAddCiencia(p = {}) {
   div.dataset.pre = pre;
   div.style.cssText = 'padding:10px;border:1px solid var(--cor-borda);border-radius:10px';
   div.innerHTML = `
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-      <input type="text" id="${pre}-cargo" class="campo-input" style="flex:1" placeholder="Cargo (ex.: Diretor administrativo)" value="${escHTML(p.cargo || '')}">
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="text" id="${pre}-nome" class="campo-input" style="flex:1" placeholder="Nome (digite para buscar no cadastro)" autocomplete="off"
+        value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')">
       <button onclick="this.closest('.des-ciencia-item').remove()" class="btn-icone" title="Tirar" style="color:#d9483b">✕</button>
     </div>
-    <input type="text" id="${pre}-nome" class="campo-input" placeholder="Nome (digite para buscar)" autocomplete="off"
-      value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')">
-    <input type="hidden" id="${pre}-pid">
+    <input type="hidden" id="${pre}-pid" value="${escHTML(p.pessoa_id || '')}">
     <div id="${pre}-lista" class="lista-sugestoes"></div>
-    <input type="tel" id="${pre}-tel" class="campo-input" style="margin-top:6px" placeholder="WhatsApp com DDD"
-      value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">`;
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input type="text" id="${pre}-cargo" class="campo-input" style="flex:1" placeholder="Cargo (ex.: Administradora)" value="${escHTML(p.cargo || '')}">
+      <input type="tel" id="${pre}-tel" class="campo-input" style="flex:1" placeholder="WhatsApp com DDD"
+        value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">
+    </div>`;
   document.getElementById('des-ciencia').appendChild(div);
 }
 
@@ -359,7 +362,7 @@ async function _desGerarTermo() {
       patrimonio: euAssino ? { nome: euNome } : null,
       base_url: new URL('termo.html', location.href).href,
     });
-    salvarAjuste('des_ciencia', ciencia.map(p => ({ nome: p.nome, cargo: p.cargo, whatsapp: p.whatsapp })));
+    salvarAjuste('des_ciencia', ciencia.map(p => ({ nome: p.nome, cargo: p.cargo, whatsapp: p.whatsapp, pessoa_id: p.pessoa_id })));
     _des.bens = [];
     fotosInit('des-fotos');
     mostrarToast(`Termo ${res.codigo} criado ✓`, 'ok');
