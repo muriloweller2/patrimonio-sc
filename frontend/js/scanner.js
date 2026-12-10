@@ -31,7 +31,7 @@ async function abrirScanner(opcoes = {}) {
     }
     return;
   }
-  _scTelaTipo();
+  _scTelaCamera(); // abre direto na câmera; o botão de enviar arquivo fica nela
 }
 
 // Projeto = páginas endireitadas (sem filtro e sem marcações) + modo, giro e marcações
@@ -73,20 +73,6 @@ function _scSair() {
   _scFechar();
 }
 
-// ── 1. Tipo do documento ─────────────────────────────────────────
-
-function _scTelaTipo() {
-  const wrap = document.getElementById('sc-wrap');
-  wrap.innerHTML = `
-    <div class="scanner-topo"><button class="editor-btn" onclick="_scSair()">✕</button><span>Digitalizar documento</span><span></span></div>
-    <div style="padding:24px 16px;display:flex;flex-direction:column;gap:12px">
-      <p style="opacity:.8">Qual é o tipo do documento?</p>
-      ${_SC_TIPOS.map(([v, n]) => `<button class="scanner-opcao" onclick="_scEscolherTipo('${v}')">📄 ${n}</button>`).join('')}
-    </div>`;
-}
-
-function _scEscolherTipo(t) { _sc.tipo = t; _scTelaCamera(); }
-
 // ── 2. Câmera com detecção ───────────────────────────────────────
 
 async function _scTelaCamera() {
@@ -109,9 +95,12 @@ async function _scTelaCamera() {
   const vid = wrap.querySelector('#sc-vid');
   vid.addEventListener('click', _scToqueFoco);
   try {
-    _sc.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
+    // saiu desta tela enquanto a câmera abria: não deixa a câmera ligada
+    if (!vid.isConnected) { stream.getTracks().forEach(t => t.stop()); return; }
+    _sc.stream = stream;
     _sc.track = _sc.stream.getVideoTracks()[0];
     vid.srcObject = _sc.stream;
     await vid.play().catch(() => {});
@@ -427,7 +416,7 @@ async function _scReceberArquivos(fs) {
     const nome = f.name.replace(/\.pdf$/i, '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 60) || 'arquivo';
     const paginas = ((await f.text()).match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length || 1;
     await _sc.opcoes.onConcluir?.({
-      id: crypto.randomUUID(), nome: `${_sc.tipo}_${nome}.pdf`, base64, tipo: _sc.tipo, paginas,
+      id: crypto.randomUUID(), nome: `${nome}.pdf`, base64, tipo: _sc.tipo, paginas,
       url_local: URL.createObjectURL(new Blob([f], { type: 'application/pdf' })),
     });
     prontos++;
@@ -634,11 +623,12 @@ async function _scCantosOk(i, recemCapturada) {
 function _scTelaPaginas() {
   _scPararCamera();
   const wrap = document.getElementById('sc-wrap');
-  const nomeTipo = (_SC_TIPOS.find(t => t[0] === _sc.tipo) || [])[1] || 'Documento';
+  const nomeTipo = (_SC_TIPOS.find(t => t[0] === _sc.tipo) || [])[1];
+  const titulo = nomeTipo && _sc.tipo !== 'outro' ? nomeTipo : 'Documento';
   wrap.innerHTML = `
     <div class="scanner-topo">
       <button class="editor-btn" onclick="_scSair()">✕</button>
-      <span>${escHTML(nomeTipo)} · ${_sc.paginas.length} pág.</span>
+      <span>${escHTML(titulo)} · ${_sc.paginas.length} pág.</span>
       <button class="editor-btn editor-btn-ok" onclick="_scConcluir()" ${_sc.paginas.length ? '' : 'disabled'}>Concluir PDF</button>
     </div>
     <div style="flex:1;overflow:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px;align-content:start">
@@ -730,7 +720,7 @@ async function _scConcluir() {
     const data = diaLocal();
     const doc = {
       id: crypto.randomUUID(),
-      nome: `${_sc.tipo}_${data}_${Date.now() % 100000}.pdf`,
+      nome: `${_sc.tipo === 'outro' ? 'documento' : _sc.tipo}_${data}_${Date.now() % 100000}.pdf`,
       base64: await blobParaBase64(blob),
       tipo: _sc.tipo, paginas: imgs.length,
       url_local: URL.createObjectURL(blob),

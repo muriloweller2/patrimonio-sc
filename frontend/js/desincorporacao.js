@@ -61,10 +61,12 @@ function _htmlFormDes() {
     <div id="des-fotos" style="margin-bottom:8px"></div>
     <button class="btn-secundario w100" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>`, 'opcional')}
 
-    ${formCard('Laudo e documentos', 'clipe', 'azul', `
-    <p class="form-dica" style="margin:0 0 10px">Vão direto para a pasta da desincorporação no Drive.</p>
-    <div id="des-docs" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
-    <button class="btn-secundario w100" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>`, 'opcional')}
+    ${formCard('Documentos', 'documento', 'azul', `
+    <div class="campo-grupo">
+      <div id="des-docs" style="display:flex;flex-direction:column;gap:8px"></div>
+      <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>
+      <p class="form-dica">Laudo técnico, termo de doação...</p>
+    </div>`, 'opcional')}
 
     ${formCard('Termo', 'termo', 'verde', `
     <p class="form-dica" style="margin:0 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
