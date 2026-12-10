@@ -85,7 +85,10 @@ async function _scTelaCamera() {
       <span id="sc-txt">Procurando a folha...</span>
       <button class="editor-btn" id="sc-btn-auto" onclick="_scToggleAuto()">AUTO</button>
     </div>
-    <button class="sc-arquivo" onclick="_scEscolherArquivo()">${ic('clipe')} Enviar arquivo do celular</button>
+    <div class="sc-envio">
+      <button class="sc-arquivo" onclick="_scEscolherArquivo('galeria')">${ic('imagem')} Galeria</button>
+      <button class="sc-arquivo" onclick="_scEscolherArquivo('pdf')">${ic('documento')} Arquivo PDF</button>
+    </div>
     <div class="camera-controles">
       <button class="camera-btn" id="sc-btn-luz" onclick="_scToggleLuz()" style="opacity:.6">🔦</button>
       <button class="camera-btn camera-btn-foto" id="sc-btn-foto" onclick="_scCapturar(false)">📷</button>
@@ -109,7 +112,7 @@ async function _scTelaCamera() {
     _sc.ativo = true; _sc.capturando = false; _sc.quadroAnt = null; _sc.movMedio = null; _sc.paradoDesde = 0;
     _scLoop();
   } catch {
-    mostrarToast('Câmera indisponível: use "Enviar arquivo do celular"', 'info');
+    mostrarToast('Câmera indisponível: use "Galeria" ou "Arquivo PDF"', 'info');
   }
 }
 
@@ -368,10 +371,11 @@ async function _scCapturar(auto) {
   else mostrarToast(`Página ${_sc.paginas.length} capturada ✓`, 'ok');
 }
 
-// Arquivo que já está no celular: imagens viram páginas; PDF entra pronto, como documento
-function _scEscolherArquivo() {
+// Arquivo que já está no celular: imagens viram páginas; PDF entra pronto, como documento.
+// Cada tipo tem seu botão: só imagem abre a galeria; só PDF abre os arquivos (juntos, o Android oferece a câmera).
+function _scEscolherArquivo(origem) {
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'image/*,application/pdf'; inp.multiple = true;
+  inp.type = 'file'; inp.accept = origem === 'galeria' ? 'image/*' : 'application/pdf'; inp.multiple = true;
   _sc.escolhendo = true; // a captura automática espera
   const voltou = () => { _sc.escolhendo = false; };
   inp.addEventListener('cancel', voltou);
@@ -638,7 +642,8 @@ function _scTelaPaginas() {
           <div style="font-size:calc(12px * var(--ft, 1));opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''} · toque p/ editar</div>
         </div>`).join('')}
       <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scTelaCamera()">＋<br>Mais páginas</button>
-      <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scEscolherArquivo()">${ic('clipe')}<br>Do arquivo</button>
+      <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scEscolherArquivo('galeria')">${ic('imagem')}<br>Galeria</button>
+      ${_sc.opcoes.projeto ? '' : `<button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scEscolherArquivo('pdf')">${ic('documento')}<br>Arquivo PDF</button>`}
     </div>`;
 }
 
