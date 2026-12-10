@@ -45,6 +45,8 @@ async function iniciarApp() {
   navegar('inicio');
   _instalarBotaoVoltar();
   iniciarAvisosTermos();
+  setTimeout(() => retomarEnvios().catch(() => {}), 1500);
+  saidaProcessar(); // termos e assinaturas que ficaram por enviar
 }
 
 // ── BOTÃO VOLTAR DO CELULAR ───────────────────────────────────
@@ -945,7 +947,7 @@ function _setText(id, val) {
 }
 
 // ── AVISO: ALGUÉM RESPONDEU UM TERMO ──────────────────────────
-// Enquanto o app está aberto, pergunta ao servidor a cada 1,5 min (e ao voltar para o app)
+// Enquanto o app está aberto, pergunta ao servidor a cada 45 s (e ao voltar para o app)
 // se alguém deu "de acordo" ou "não concordo" pelo link. Mostra aviso na tela e,
 // se permitido em Ajustes, uma notificação do celular.
 let _novTimer = null;
@@ -953,7 +955,7 @@ function iniciarAvisosTermos() {
   if (_novTimer) return;
   _atualizarSino();
   setTimeout(() => { _checarMudancasTermos(); _checarAtrasos(); }, 6000);
-  _novTimer = setInterval(checarNovidadesTermos, 90000);
+  _novTimer = setInterval(checarNovidadesTermos, 45000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checarNovidadesTermos(); });
   setTimeout(checarNovidadesTermos, 4000);
 }

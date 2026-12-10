@@ -49,13 +49,43 @@ async function cacheSalvar(chave, valor) {
   });
 }
 
-async function cacheLer(chave) {
+// Várias chaves numa gravação só (bem mais rápido no celular)
+async function cacheSalvarVarios(valores) {
   const db = await abrirDB();
   return new Promise((resolve, reject) => {
+    const tx = db.transaction('cache', 'readwrite'), store = tx.objectStore('cache');
+    for (const [chave, valor] of Object.entries(valores)) store.put({ chave, valor, em: Date.now() });
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function cacheLer(chave) {
+  const db = await abrirDB();
+  const valor = await new Promise((resolve, reject) => {
     const req = db.transaction('cache').objectStore('cache').get(chave);
     req.onsuccess = () => resolve(req.result ? req.result.valor : null);
     req.onerror   = () => reject(req.error);
   });
+  return chave === 'bens' && valor ? _comFila(valor) : valor;
+}
+
+// O que está nas Pendências já vale na tela: o bem devolvido sai de "Retiradas" na hora,
+// sem esperar o envio. (Item com erro não conta: a planilha não aceitou.)
+let _filaStatus = null; // { bem_id: status }, refeito quando a fila muda
+async function _comFila(bens) {
+  if (!_filaStatus) {
+    const m = {};
+    for (const i of await filaListar()) {
+      if (i.estado === 'erro') continue;
+      const d = i.data || {}, ids = [].concat(d.bens_ids || [], d.bem_id || []);
+      const st = { RETORNO: 'ATIVO', RETIRADA: 'FORA DO HOSPITAL', DESINCORPORACAO: 'BAIXADO' }[i.action];
+      if (st) ids.forEach(id => { m[id] = st; });
+    }
+    _filaStatus = m;
+  }
+  for (const b of bens) if (_filaStatus[b.id] && b.status !== 'BAIXADO') b.status = _filaStatus[b.id];
+  return bens;
 }
 
 // Apaga a cópia da planilha guardada no celular (a fila fica)
@@ -87,7 +117,7 @@ async function filaAdicionar(item) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('fila', 'readwrite');
     tx.objectStore('fila').put(registro);
-    tx.oncomplete = () => resolve(registro);
+    tx.oncomplete = () => { _filaStatus = null; resolve(registro); };
     tx.onerror    = () => reject(tx.error);
   });
 }
@@ -115,7 +145,7 @@ async function filaAtualizar(id, campos) {
     if (!item) return resolve(null);
     Object.assign(item, campos);
     store.put(item);
-    tx.oncomplete = () => resolve(item);
+    tx.oncomplete = () => { if (campos.estado) _filaStatus = null; resolve(item); };
     tx.onerror    = () => reject(tx.error);
   });
 }
@@ -125,7 +155,7 @@ async function filaRemover(id) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('fila', 'readwrite');
     tx.objectStore('fila').delete(id);
-    tx.oncomplete = resolve;
+    tx.oncomplete = () => { _filaStatus = null; resolve(); };
     tx.onerror    = () => reject(tx.error);
   });
 }

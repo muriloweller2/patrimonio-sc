@@ -16,8 +16,24 @@ async function enfileirar(action, dados, opcoesExtra = {}) {
     docs:   opcoesExtra.docs  || [],
   });
   await _atualizarBadgePendencias();
+  if (['RETORNO', 'RETIRADA', 'DESINCORPORACAO'].includes(action)) _filaRedesenhar();
   if (!opcoesExtra.silencioso) mostrarToast(`Salvo ✓ · aguardando envio`, 'ok');
   return item;
+}
+
+// Listas e contadores refletem a fila na hora
+function _filaRedesenhar() { carregarCacheBusca().then(_atualizarContadoresTela).catch(() => {}); }
+
+// Envio que o usuário já tinha mandado e a página recarregou no meio: continua sozinho
+async function retomarEnvios() {
+  const ids = (await filaListar()).filter(i => ['enviando', 'arquivos'].includes(i.estado)).map(i => i.id);
+  if (ids.length && navigator.onLine) await _processarEnvio(ids);
+}
+
+// Operação pendente de algum destes bens (o termo vai direto à planilha e passaria na frente dela)
+async function bemComPendencia(ids) {
+  return (await filaListar()).some(i => i.action !== 'ETIQUETA' && i.action !== 'INVENTARIO_ITEM'
+    && [].concat(i.data?.bens_ids || [], i.data?.bem_id || [], i.data?.id || []).some(x => ids.includes(x)));
 }
 
 // Renderizar lista de pendências
@@ -143,6 +159,9 @@ async function _processarEnvio(ids) {
 
     // Sai da tela na hora (evita tocar de novo e enviar repetido)
     itensParaEnviar.forEach(i => document.querySelector(`.item-pendencia[data-id="${i.id}"]`)?.remove());
+    mostrarToast('Enviando em segundo plano: pode continuar usando o app', 'info');
+
+    for (const i of itensParaEnviar) await filaAtualizar(i.id, { estado: 'enviando', erro: '' });
 
     // Preparar payload (sem fotos/docs ainda — serão enviados por arquivo separado)
     const payload = itensParaEnviar.map(i => ({ id: i.id, action: i.action, data: i.data }));
@@ -157,7 +176,7 @@ async function _processarEnvio(ids) {
         const item = itensParaEnviar[n];
         // Casa pelo id do item da fila; se não achar, pela posição
         const resultado = resultados.find(r => r.id === item.id) || resultados[n];
-        if (!resultado) continue;
+        if (!resultado) { await filaAtualizar(item.id, { estado: 'pendente' }); continue; }
         if (resultado.ok) {
           // Registro gravado. Agora as fotos/documentos, um por um; só sai da fila quando todos subirem.
           // (Mesmo se o servidor disser "repetido", sobe o que faltou: o servidor ignora arquivo já recebido.)
@@ -167,6 +186,9 @@ async function _processarEnvio(ids) {
             await filaAtualizar(item.id, { estado: 'erro', erro: `Registro enviado, mas ${falta} arquivo(s) não subiram. Toque em Tentar de novo` });
             erros++;
           } else {
+            // mantém na tela o resultado até a próxima sincronização
+            await filaAtualizar(item.id, { estado: 'arquivos' });
+            await cacheSalvar('bens', (await cacheLer('bens')) || []);
             await filaRemover(item.id);
             enviadosPorTipo[item.action] = (enviadosPorTipo[item.action] || 0) + 1;
           }

@@ -299,6 +299,7 @@ async function iniciarForaHospital() {
   navegar('fora-hospital');
   const tela = document.getElementById('tela-fora-hospital');
   tela.innerHTML = await _htmlForaHospital();
+  termosAdiantar();
   // atualiza com a planilha em segundo plano e redesenha (situação dos termos sempre em dia)
   if (navigator.onLine) carregarTudo().then(async () => {
     if (document.getElementById('tela-fora-hospital') === tela && tela.offsetParent !== null) tela.innerHTML = await _htmlForaHospital();
@@ -421,8 +422,10 @@ async function registrarRetorno(id) {
 }
 
 async function _confirmarRetorno(bemId) {
+  const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId) || {};
   await enfileirar('RETORNO', {
     bem_id: bemId,
+    patrimonio: bem.patrimonio || '', descricao: bem.descricao || '', // para a lista de Pendências
     data: document.getElementById('ret-data-retorno')?.value || diaLocal(),
     observacoes: document.getElementById('ret-obs-retorno')?.value.trim() || '',
   });

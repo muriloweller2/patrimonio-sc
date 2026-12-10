@@ -216,6 +216,37 @@ async function _retGerarTermo() {
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
 
+  if (await bemComPendencia(_ret.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
+  if (termoRapido()) {
+    const uid = () => crypto.randomUUID();
+    ciencia.forEach(p => { p.assinatura_id = uid(); });
+    const retId = uid(), patId = uid();
+    const bens = _ret.bens.slice();
+    document.getElementById('btn-ret-termo').disabled = true;
+    try { await _termoCriarNaHora({
+      action: 'criarTermoRetirada', id: dados.id, tipo: 'RETIRADA', bens, motivo: dados.motivo, destino: dados.destino_empresa_nome || '',
+      participantes: [
+        ...ciencia.map(p => _trParticipante(p.assinatura_id, 'ciencia', p.nome, p)),
+        _trParticipante(retId, 'retirante', dados.retirado_por_nome, { documento: dados.retirado_por_documento }),
+        ...(euAssino ? [_trParticipante(patId, 'patrimonio', euNome)] : []),
+      ],
+      dados: {
+        retirada: dados, termo: _termo.textos || {}, ciencia, retirante_assinatura_id: retId,
+        patrimonio: euAssino ? { nome: euNome, assinatura_id: patId } : null,
+      },
+      pessoas: [
+        { nome: dados.retirado_por_nome, documento: dados.retirado_por_documento, whatsapp: dados.retirado_por_whatsapp, pessoa_id: dados.retirado_por_pessoa_id },
+        ...(euAssino ? [{ nome: euNome, cargo_padrao: 'Patrimônio' }] : []), ...ciencia,
+      ],
+    }); } catch (e) {
+      mostrarToast('Erro: ' + e.message, 'erro');
+      const b = document.getElementById('btn-ret-termo'); if (b) b.disabled = false;
+      return;
+    }
+    _ret.bens = [];
+    return;
+  }
+
   const btn = document.getElementById('btn-ret-termo');
   btn.disabled = true; btn.textContent = 'Gerando o termo...';
   try {
@@ -238,16 +269,124 @@ async function _retGerarTermo() {
 
 // ── TELA DO TERMO ───────────────────────────────────────────────
 
+const _TR_ROTULO = { ciencia: 'CIÊNCIA DA ADMINISTRAÇÃO', retirante: 'RESPONSÁVEL PELA RETIRADA', patrimonio: 'RESPONSÁVEL PELO PATRIMÔNIO' };
+function _trParticipante(id, papel, nome, p = {}) {
+  return { id, papel, nome, rotulo: papel === 'ciencia' && p.cargo ? p.cargo.toUpperCase() : _TR_ROTULO[papel],
+    tipo: papel === 'ciencia' ? 'aprovacao' : 'assinatura', documento: p.documento || '', telefone: p.whatsapp || '',
+    link: new URL('termo.html', location.href).href + '?t=' + id, resposta: '', feito: false, assinado_em: '' };
+}
+
+// Guarda o termo no celular, abre a tela na hora (já dá para assinar) e manda para a planilha por trás
+async function _termoCriarNaHora({ action, id, tipo, bens, motivo, destino, participantes, dados, pessoas }) {
+  await cacheSalvar('termo:' + id, { id, tipo, codigo: '', motivo, destino, termo_status: 'AGUARDANDO', link_termo: '', participantes,
+    bens: bens.map(b => ({ patrimonio: b.patrimonio, descricao: b.descricao })) });
+  await saidaAdicionar(action, id, { ...dados, rapido: true, base_url: new URL('termo.html', location.href).href });
+  await saidaAdicionar('lembrarPessoas', id, { pessoas });
+  // o bem já aparece fora/baixado nas listas (a sincronização confirma depois)
+  const ids = new Set(bens.map(b => b.id));
+  const todos = (await cacheLer('bens')) || [];
+  todos.forEach(b => { if (ids.has(b.id)) b.status = tipo === 'BAIXA' ? 'BAIXADO' : 'FORA DO HOSPITAL'; });
+  await cacheSalvar('bens', todos);
+  carregarCacheBusca().then(_atualizarContadoresTela).catch(() => {});
+  mostrarToast('Termo pronto ✓', 'ok');
+  abrirTermo(id);
+}
+
+function _termoMarcarAssinado(t, assinaturaId, quando) {
+  const p = t.participantes.find(x => x.id === assinaturaId);
+  if (p && !p.feito) { p.feito = true; p.resposta = 'ASSINADO'; p.assinado_em = quando || new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
+}
+
+// Soma ao termo o que ainda está na caixa de saída
+async function _termoComPendencias(t) {
+  const ops = (await saidaListar()).filter(o => o.termo === t.id);
+  const r = JSON.parse(JSON.stringify(t));
+  const erro = ops.find(o => o.erro);
+  r._erro = erro ? erro.erro : '';
+  r._criando = ops.some(o => o.action.startsWith('criarTermo'));
+  r._enviando = !erro && ops.some(o => o.action !== 'lembrarPessoas');
+  ops.filter(o => o.action === 'assinarTermo' && !o.erro).forEach(o => _termoMarcarAssinado(r, o.dados.assinatura_id));
+  return r;
+}
+
+const _termoNaTela = id => _termo.abertoId === id && _telaAtual() === 'termo';
+
+async function _termoRedesenhar(id) {
+  if (!_termoNaTela(id)) return;
+  const t = await cacheLer('termo:' + id);
+  if (!t) return;
+  const r = await _termoComPendencias(t);
+  if (!_termoNaTela(id)) return;
+  _termo.atual = r;
+  _renderTermo();
+}
+
+// Busca a situação na planilha sem travar a tela
+async function _termoAtualizar(id) {
+  if ((await saidaListar()).some(o => o.termo === id && o.action.startsWith('criarTermo'))) return; // ainda não existe lá
+  const t = await chamarBackend('statusTermo', { retirada_id: id }).catch(e => { if (e.definitivo) throw e; return chamarBackend('statusTermo', { retirada_id: id }, { tempo: 30000 }); });
+  await cacheSalvar('termo:' + id, t);
+  _trGuardarStatusLocal(t).catch(() => {});
+  await _termoRedesenhar(id);
+}
+
+// Com o termo aberto e gente por responder, o "de acordo" aparece sozinho
+setInterval(() => {
+  const t = _termo.atual;
+  if (!t || !navigator.onLine || document.visibilityState !== 'visible' || !_termoNaTela(t.id) || _termo.ocupado) return;
+  if (!t.participantes.some(p => p.tipo === 'aprovacao' && !p.resposta && !p.expirado)) return;
+  _termo.ocupado = true;
+  _termoAtualizar(t.id).catch(() => {}).finally(() => { _termo.ocupado = false; });
+}, 15000);
+
+// Termo nunca aberto neste celular: mostra já o que veio na sincronização
+async function _termoResumoLocal(id) {
+  for (const [chave, itens, campo, tipo] of [['retiradas', 'retiradaItens', 'retirada_id', 'RETIRADA'], ['desincorporacoes', 'desincorporacaoItens', 'desincorporacao_id', 'BAIXA']]) {
+    const d = ((await cacheLer(chave)) || []).find(x => x.id === id);
+    if (!d) continue;
+    const bens = (await cacheLer('bens')) || [];
+    const emp = tipo === 'RETIRADA' ? ((await cacheLer('empresas')) || []).find(e => e.id === d.destino_empresa_id) : null;
+    return { id, tipo, codigo: d.codigo, motivo: d.motivo, destino: emp ? emp.nome : d.destino || '', termo_status: d.termo_status, link_termo: d.link_termo,
+      bens: ((await cacheLer(itens)) || []).filter(i => i[campo] === id).map(i => bens.find(b => b.id === i.bem_id)).filter(Boolean),
+      participantes: [], _parcial: true };
+  }
+  return null;
+}
+
+// Ao abrir Retiradas, busca antes os termos em andamento: tocar em "Termo" abre na hora
+let _termoAdiantando = false;
+async function termosAdiantar() {
+  if (_termoAdiantando || !navigator.onLine) return;
+  _termoAdiantando = true;
+  try {
+    const fora = new Set(((await cacheLer('bens')) || []).filter(b => b.status === 'FORA DO HOSPITAL').map(b => b.id));
+    const ids = new Set(((await cacheLer('retiradaItens')) || []).filter(i => fora.has(i.bem_id) && !i.retornou_em).map(i => i.retirada_id));
+    const abertos = ((await cacheLer('retiradas')) || []).filter(r => ids.has(r.id) && r.termo_status);
+    let n = 0;
+    for (const r of abertos) {
+      if (n >= 4 || (await cacheLer('termo:' + r.id))) continue;
+      n++;
+      await _termoAtualizar(r.id);
+    }
+  } catch (e) { /* abre do jeito normal */ }
+  finally { _termoAdiantando = false; }
+}
+
 async function abrirTermo(retId) {
+  _termo.abertoId = retId;
   navegar('termo');
   const tela = document.getElementById('tela-termo');
-  tela.innerHTML = `${cabForm("voltarTela('inicio')", 'Termo')}
+  // o que o celular já sabe aparece na hora; a planilha atualiza em seguida
+  const local = await cacheLer('termo:' + retId);
+  const resumo = local ? null : await _termoResumoLocal(retId);
+  if (local) await _termoRedesenhar(retId);
+  else if (resumo) { _termo.atual = resumo; _renderTermo(); }
+  else tela.innerHTML = `${cabForm("voltarTela('inicio')", 'Termo')}
     <p class="texto-suave texto-centro" style="padding:40px">Carregando...</p>`;
   try {
-    _termo.atual = await chamarBackend('statusTermo', { retirada_id: retId });
-    _renderTermo();
-    _trGuardarStatusLocal(_termo.atual).catch(() => {});
+    await _termoAtualizar(retId);
   } catch (e) {
+    if (local || !_termoNaTela(retId)) return;
     tela.innerHTML = `${cabForm("voltarTela('inicio')", 'Termo')}
       <p class="texto-suave texto-centro" style="padding:40px">Não foi possível abrir o termo (${escHTML(e.message)}).<br>Precisa de internet.</p>
       <button class="btn-secundario w100" onclick="abrirTermo('${escHTML(retId)}')">${ic('sincronizar')} Tentar de novo</button>`;
@@ -265,21 +404,24 @@ function _renderTermo() {
   const qualquerLink = (t.participantes[0] || {}).link;
 
   document.getElementById('tela-termo').innerHTML = `
-    ${cabForm("voltarTela('inicio')", 'Termo ' + escHTML(t.codigo), t.tipo === 'BAIXA' ? 'Desincorporação' : 'Retirada')}
-    <div style="margin-bottom:14px">${chip}</div>
+    ${cabForm("voltarTela('inicio')", 'Termo ' + (escHTML(t.codigo) || 'novo'), t.tipo === 'BAIXA' ? 'Desincorporação' : 'Retirada')}
+    <div style="margin-bottom:14px">${chip}${t._enviando ? ` <span class="texto-suave" style="font-size:calc(13px * var(--ft, 1))">${ic('nuvem')} Guardado · enviando para a planilha</span>` : ''}</div>
+    ${t._erro ? formCard('Não foi aceito pela planilha', 'alerta', 'vermelho', `<p style="margin:0 0 10px">${escHTML(t._erro)}</p>
+      <div style="display:flex;gap:8px"><button class="btn-secundario" style="flex:1" onclick="saidaTentar('${t.id}')">Tentar de novo</button>
+      <button class="btn-secundario" style="flex:1;color:#d9483b" onclick="saidaDescartar('${t.id}')">Descartar</button></div>`) : ''}
     ${formCard('Bens', 'caixa', t.tipo === 'BAIXA' ? 'vermelho' : 'laranja',
       t.bens.map(b => `<div class="tr-bem"><span class="bem-mini-num">${escHTML(b.patrimonio)}</span><span class="bem-mini-desc">${escHTML(b.descricao || '')}</span></div>`).join('') +
       `<div class="tr-motivo">${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>`, `${t.bens.length}`)}
     ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">${ic('documento')} Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
-    ${!completo || !t.link_termo ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
+    ${!t._criando && !t._parcial && (!completo || !t.link_termo) ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
       <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
-    ${qualquerLink ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
-    ${formCard('Quem participa', 'assinar', 'azul', t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'))).join(''))}
+    ${qualquerLink && !t._criando ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
+    ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando)).join(''))}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">${ic('sincronizar')} Atualizar</button>
     <div style="height:20px"></div>`;
 }
 
-function _htmlParticipante(p, cancelado) {
+function _htmlParticipante(p, cancelado, criando) {
   let estado, acoes = '';
   if (p.tipo === 'aprovacao') {
     if (p.resposta === 'APROVADO') estado = `<span class="tr-ok">${ic('check')} De acordo em ${escHTML(p.assinado_em)}</span>`;
@@ -287,7 +429,10 @@ function _htmlParticipante(p, cancelado) {
     else if (p.expirado) estado = `<span class="tr-nao">${ic('relogio')} O link venceu</span>`;
     else estado = `<span class="tr-pend">${ic('ampulheta')} Aguardando o de acordo</span>`;
     if (p.resposta !== 'APROVADO') {
-      if (p.resposta === 'RECUSADO' || p.expirado) {
+      if (criando) {
+        // só libera o envio quando a planilha aceitou o termo (senão a pessoa abriria um link inválido)
+        acoes = `<button class="btn-secundario" style="flex:1" disabled>${ic('ampulheta')} Preparando o link…</button>`;
+      } else if (p.resposta === 'RECUSADO' || p.expirado) {
         acoes = `<button class="btn-secundario" style="flex:1" onclick="_trNovoLink('${p.id}')">${ic('sincronizar')} Gerar novo link</button>`;
       } else {
         acoes = `<button class="btn-primario btn-whats" style="flex:1" onclick="_trWhatsApp('${p.id}')">${ic('mensagem')} Enviar no WhatsApp</button>
@@ -329,7 +474,8 @@ async function _trWhatsApp(id) {
   if (!tel) {
     tel = _trTelCompleto(prompt(`WhatsApp de ${p.nome} (com DDD):`) || '');
     if (!tel) return;
-    try { await chamarBackend('novoLinkTermo', { assinatura_id: id, telefone: tel }); p.telefone = tel; } catch (e) {}
+    p.telefone = tel;
+    chamarBackend('novoLinkTermo', { assinatura_id: id, telefone: tel }).catch(() => {}); // abre o WhatsApp já
   }
   window.open(`https://wa.me/${tel}?text=${encodeURIComponent(_trMensagem(p))}`, '_blank');
 }
@@ -368,6 +514,7 @@ async function _trNovoLink(id) {
 
 function _trAssinar(id) {
   const p = _termo.atual.participantes.find(x => x.id === id);
+  _termo.assTermo = _termo.atual.id;
   const div = document.createElement('div');
   div.id = 'tr-assinatura';
   div.innerHTML = `
@@ -434,6 +581,23 @@ async function _trUsarAss(id) {
   if (!imagem) { mostrarToast('Faça a assinatura primeiro', 'erro'); return; }
   const docEl = document.getElementById('tr-ass-doc');
   const btn = document.getElementById('tr-ass-ok');
+  if (termoRapido()) {
+    btn.disabled = true;
+    const termoId = _termo.assTermo;
+    try {
+      // sem o termo guardado no celular não haveria o que mostrar enquanto envia
+      if (!(await cacheLer('termo:' + termoId))) await cacheSalvar('termo:' + termoId, _termo.atual);
+      await saidaAdicionar('assinarTermo', termoId, { assinatura_id: id, imagem, documento: docEl ? docEl.value.trim() : undefined });
+    } catch (e) {
+      mostrarToast('Não foi possível guardar a assinatura: ' + e.message, 'erro');
+      btn.disabled = false;
+      return;
+    }
+    document.getElementById('tr-assinatura').remove();
+    mostrarToast('Assinado ✓', 'ok');
+    _termoRedesenhar(termoId);
+    return;
+  }
   btn.disabled = true; btn.textContent = 'Salvando...';
   try {
     const res = await chamarBackend('assinarTermo', { assinatura_id: id, imagem, documento: docEl ? docEl.value.trim() : undefined });

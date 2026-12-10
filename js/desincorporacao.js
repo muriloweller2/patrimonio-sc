@@ -293,12 +293,34 @@ async function _desGerarTermo() {
   const euNome = document.getElementById('des-eu-nome')?.value.trim() || '';
   if (euAssino && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
+  if (await bemComPendencia(_des.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
   if (!_desConfirmar(dados.bens_ids.length)) return;
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
 
   const btn = document.getElementById('btn-des-termo');
   btn.disabled = true; btn.textContent = 'Gerando o termo...';
   try {
+    if (termoRapido()) {
+      ciencia.forEach(p => { p.assinatura_id = crypto.randomUUID(); });
+      const patId = crypto.randomUUID();
+      const bens = _des.bens.slice();
+      await _termoCriarNaHora({
+        action: 'criarTermoDesincorporacao', id: dados.id, tipo: 'BAIXA', bens, motivo: dados.motivo, destino: dados.destino,
+        participantes: [
+          ...ciencia.map(p => _trParticipante(p.assinatura_id, 'ciencia', p.nome, p)),
+          ...(euAssino ? [_trParticipante(patId, 'patrimonio', euNome)] : []),
+        ],
+        dados: {
+          desincorporacao: dados, termo: _des.textos || {}, ciencia,
+          fotos: (await _desFotosTermo()).map((f, i) => ({ ...f, upload_id: `${dados.id}-f${i}` })),
+          patrimonio: euAssino ? { nome: euNome, assinatura_id: patId } : null,
+        },
+        pessoas: [...ciencia.map(p => ({ ...p, cargo_padrao: 'Administração' })), ...(euAssino ? [{ nome: euNome, cargo_padrao: 'Patrimônio' }] : [])],
+      });
+      _des.bens = [];
+      fotosInit('des-fotos');
+      return;
+    }
     const res = await chamarBackend('criarTermoDesincorporacao', {
       desincorporacao: dados,
       termo: _des.textos || {},

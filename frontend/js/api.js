@@ -1,23 +1,36 @@
 // patrimonio-sc — Comunicação com o backend Apps Script
 
-async function chamarBackend(action, dados = {}) {
+// tempo: limite de espera. O Google às vezes trava 2 minutos numa chamada; melhor desistir e tentar de novo
+async function chamarBackend(action, dados = {}, { tempo = 90000 } = {}) {
   const usuario = await authLer();
   if (!usuario) throw new Error('Não autenticado');
 
   const nome = typeof ajuste === 'function' ? ajuste('nome') : '';
   const body = JSON.stringify({ action, token: usuario.id_token, data: dados, nome });
 
+  const ctl = new AbortController();
+  const relogio = setTimeout(() => ctl.abort(), tempo);
+  try {
   const resp = await fetch(APP_CONFIG.BACKEND_URL, {
     method: 'POST',
     // Apps Script precisa de text/plain para evitar preflight CORS
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body,
+    signal: ctl.signal,
   });
 
   if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
   const json = await resp.json();
-  if (!json.ok) throw new Error(json.erro || 'Erro desconhecido no servidor');
+  if (!json.ok) {
+    const e = new Error(json.erro || 'Erro desconhecido no servidor');
+    e.definitivo = !json.excecao; // recusado pela regra (não adianta repetir)
+    throw e;
+  }
   return json;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('O servidor demorou demais para responder');
+    throw e;
+  } finally { clearTimeout(relogio); }
 }
 
 // ── CARGA INICIAL ─────────────────────────────────────────────
@@ -38,30 +51,32 @@ async function carregarTudo() {
   const inicio = Date.now();
   const res = await chamarBackend('carregarTudo');
   // Salvar em cache local
-  await cacheSalvar('bens', res.bens || []);
-  await cacheSalvar('setores', _comCadRecentes('setores', res.setores || [], inicio));
-  await cacheSalvar('locais', _comCadRecentes('locais', res.locais || [], inicio));
-  await cacheSalvar('grupos', _comCadRecentes('grupos', res.grupos || [], inicio));
-  await cacheSalvar('subgrupos', _comCadRecentes('subgrupos', res.subgrupos || [], inicio));
-  await cacheSalvar('empresas', _comCadRecentes('empresas', res.empresas || [], inicio));
-  await cacheSalvar('transportadoras', _comCadRecentes('transportadoras', res.transportadoras || [], inicio));
-  await cacheSalvar('responsaveisFinanceiro', _comCadRecentes('responsaveisFinanceiro', res.responsaveisFinanceiro || [], inicio));
-  await cacheSalvar('pessoas', _comCadRecentes('pessoas', res.pessoas || [], inicio));
-  await cacheSalvar('usuarios', res.usuarios || []);
-  await cacheSalvar('config', res.config || []);
-  await cacheSalvar('retiradas', res.retiradas || []);
-  await cacheSalvar('retiradaItens', res.retiradaItens || []);
-  await cacheSalvar('desincorporacoes', res.desincorporacoes || []);
-  await cacheSalvar('desincorporacaoItens', res.desincorporacaoItens || []);
-  await cacheSalvar('inventarios', res.inventarios || []);
-  await cacheSalvar('inventarioItens', res.inventarioItens || []);
-  await cacheSalvar('fotos', res.fotos || []);
-  await cacheSalvar('documentos', res.documentos || []);
-  await cacheSalvar('movimentacoes', res.movimentacoes || []);
-  await cacheSalvar('componentes', res.componentes || []);
-  await cacheSalvar('etiquetas', res.etiquetas || []);
-  await cacheSalvar('backup', res.backup || null);
-  await cacheSalvar('ultimaSincronizacao', res.carregadoEm);
+  await cacheSalvarVarios({
+    'bens': res.bens || [],
+    'setores': _comCadRecentes('setores', res.setores || [], inicio),
+    'locais': _comCadRecentes('locais', res.locais || [], inicio),
+    'grupos': _comCadRecentes('grupos', res.grupos || [], inicio),
+    'subgrupos': _comCadRecentes('subgrupos', res.subgrupos || [], inicio),
+    'empresas': _comCadRecentes('empresas', res.empresas || [], inicio),
+    'transportadoras': _comCadRecentes('transportadoras', res.transportadoras || [], inicio),
+    'responsaveisFinanceiro': _comCadRecentes('responsaveisFinanceiro', res.responsaveisFinanceiro || [], inicio),
+    'pessoas': _comCadRecentes('pessoas', res.pessoas || [], inicio),
+    'usuarios': res.usuarios || [],
+    'config': res.config || [],
+    'retiradas': res.retiradas || [],
+    'retiradaItens': res.retiradaItens || [],
+    'desincorporacoes': res.desincorporacoes || [],
+    'desincorporacaoItens': res.desincorporacaoItens || [],
+    'inventarios': res.inventarios || [],
+    'inventarioItens': res.inventarioItens || [],
+    'fotos': res.fotos || [],
+    'documentos': res.documentos || [],
+    'movimentacoes': res.movimentacoes || [],
+    'componentes': res.componentes || [],
+    'etiquetas': res.etiquetas || [],
+    'backup': res.backup || null,
+    'ultimaSincronizacao': res.carregadoEm,
+  });
   localStorage.setItem('backend_meta', JSON.stringify({ versao_backend: res.versao_backend || '', planilha_url: res.planilha_url || '' }));
   return res;
 }

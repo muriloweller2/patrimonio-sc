@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10b
+// Versão: 2026-12-10c
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -237,6 +237,7 @@ function doPost(e) {
       // ── Termo de retirada com aprovação ──
       case 'criarTermoRetirada': return resposta(criarTermoRetirada(data, quem));
       case 'statusTermo':        return resposta(statusTermo(data));
+      case 'lembrarPessoas':     return resposta(lembrarPessoas(data, quem));
       case 'novidadesTermos':    return resposta(novidadesTermos(data || {}));
       case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
       case 'assinarTermo':       return resposta(assinarTermo(data, quem));
@@ -259,7 +260,8 @@ function doPost(e) {
         return resposta({ ok: false, erro: `Ação desconhecida: ${action}` });
     }
   } catch (err) {
-    Logger.log(err.stack); return resposta({ ok: false, erro: err.message });
+    // excecao: erro passageiro (trava, Google fora do ar): o app tenta de novo sozinho
+    Logger.log(err.stack); return resposta({ ok: false, excecao: true, erro: err.message });
   }
 }
 
@@ -379,7 +381,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10b',
+    versao_backend: '2026-12-10c',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -1143,10 +1145,13 @@ function _bensDoTermo(info) {
 }
 
 function _garantirColunasTermo() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('cols_termo')) return; // conferido há pouco
   garantirColunas('Assinaturas', ['telefone', 'resposta', 'observacao', 'assinatura_arquivo', 'cargo']);
   garantirColunas('Retiradas', ['termo_dados', 'termo_status', 'termo_pdf']);
   garantirColunas('Setores', ['responsavel_nome', 'responsavel_whatsapp']);
   garantirColunas('ResponsaveisFinanceiro', ['whatsapp']);
+  cache.put('cols_termo', '1', 21600);
 }
 
 // ── Pessoas (quem retira, responsáveis): nome, cargo, WhatsApp, documento ──
@@ -1211,8 +1216,12 @@ function criarTermoRetirada(dados, quem) {
   _garantirColunasTermo();
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  let retId, codigo;
+  let retId, codigo, ja = null;
   try {
+    // Reenvio do app (a resposta anterior se perdeu): continua de onde parou, sem repetir
+    ja = dados.rapido && dados.retirada.id ? lerLinhaPorId('Retiradas', dados.retirada.id) : null;
+    if (ja) { retId = ja.id; codigo = ja.codigo; }
+    else {
     // Bem já fora não sai de novo
     const bens = _lerObjs('Bens');
     for (const id of dados.retirada.bens_ids || []) {
@@ -1225,11 +1234,13 @@ function criarTermoRetirada(dados, quem) {
     const r = salvarRetirada({ ...dados.retirada, codigo }, quem);
     if (!r.ok) return r;
     retId = r.id;
+    }
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
 
-  atualizarLinhaPorId('Retiradas', retId, {
+  if (!ja || !ja.termo_status) atualizarLinhaPorId('Retiradas', retId, {
     termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
     termo_status: 'AGUARDANDO',
   });
@@ -1247,7 +1258,8 @@ function criarTermoRetirada(dados, quem) {
     if (fid) atualizarLinhaPorId('ResponsaveisFinanceiro', fid, { whatsapp: _telTxt(f.whatsapp) });
   }
 
-  try {
+  // App novo manda as pessoas depois (ação lembrarPessoas), para o termo sair mais rápido
+  if (!dados.rapido) try {
     _lembrarPessoa(s, 'Responsável do setor', quem);
     _lembrarPessoa(f, 'Financeiro', quem);
     _lembrarPessoa({ nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento,
@@ -1256,30 +1268,70 @@ function criarTermoRetirada(dados, quem) {
   } catch (e) {}
   // Ciência opcional: quantas pessoas o usuário adicionar (pode ser nenhuma)
   const ciencia = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim());
-  try { ciencia.forEach(p => _lembrarPessoa(p, p.cargo || '', quem)); } catch (e) {}
+  if (!dados.rapido) try { ciencia.forEach(p => _lembrarPessoa(p, p.cargo || '', quem)); } catch (e) {}
 
   const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
   const base = String(dados.base_url || obterUrlApp() || '');
   const pessoas = [
     { papel: 'setor', nome: s.nome, telefone: s.whatsapp },
     { papel: 'financeiro', nome: f.nome, telefone: f.whatsapp },
-    ...ciencia.map(p => ({ papel: 'ciencia', nome: String(p.nome).trim(), telefone: p.whatsapp, cargo: p.cargo || '' })),
-    { papel: 'retirante', nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento },
+    ...ciencia.map(p => ({ papel: 'ciencia', nome: String(p.nome).trim(), telefone: p.whatsapp, cargo: p.cargo || '', id: p.assinatura_id })),
+    { papel: 'retirante', id: dados.retirante_assinatura_id, nome: dados.retirada.retirado_por_nome, documento: dados.retirada.retirado_por_documento },
   ];
-  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome });
+  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome, id: dados.patrimonio.assinatura_id });
 
-  for (const p of pessoas) {
-    if (!p.nome) continue;
-    const id = Utilities.getUuid();
-    salvarItem('Assinaturas', {
-      id, termo_tipo: 'RETIRADA', termo_id: retId, papel: p.papel, nome: p.nome,
-      documento: p.documento || '', telefone: _telTxt(p.telefone), cargo: String(p.cargo || '').slice(0, 60),
-      assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + id,
-      expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
-    }, quem);
-  }
-  try { _atualizarStatusTermo(retId); } catch (e) {}
-  return { ok: true, id: retId, codigo };
+  _gravarAssinaturas(pessoas, 'RETIRADA', retId, base, expira, quem);
+  return _finalizarTermo(retId, codigo, dados.rapido);
+}
+
+// Todos os participantes de uma vez. O id pode vir do app; se já existe na planilha, não repete.
+function _gravarAssinaturas(pessoas, tipo, termoId, base, expira, quem) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const aba = _abaSS('Assinaturas');
+    const [header, ...rows] = aba.getDataRange().getValues();
+    const tem = new Set(rows.map(r => r[header.indexOf('id')]));
+    const agora = new Date().toISOString();
+    const linhas = [];
+    pessoas.forEach(p => {
+      const nome = String(p.nome || '').trim();
+      if (!nome) return;
+      const id = _tokenLink(p.id) === '__invalido__' ? Utilities.getUuid() : p.id;
+      if (tem.has(id)) return;
+      const d = {
+        id, termo_tipo: tipo, termo_id: termoId, papel: p.papel, nome,
+        documento: p.documento || '', telefone: _telTxt(p.telefone), cargo: String(p.cargo || '').slice(0, 60),
+        assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + id,
+        expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
+        criado_em: agora, criado_por: quem,
+      };
+      linhas.push(header.map(k => d[k] !== undefined ? _celPat(k, d[k]) : ''));
+    });
+    if (linhas.length) {
+      const ini = aba.getLastRow() + 1, sobra = aba.getMaxRows() - (ini + linhas.length - 1);
+      if (sobra < 0) aba.insertRowsAfter(aba.getMaxRows(), -sobra);
+      aba.getRange(ini, 1, linhas.length, header.length).setValues(linhas);
+    }
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+}
+
+// Situação do termo novo + tudo que a tela precisa (o app não faz outra consulta)
+function _finalizarTermo(id, codigo, rapido) {
+  try { _atualizarStatusTermo(id); } catch (e) { Logger.log('Status do termo: ' + e); }
+  if (!rapido) return { ok: true, id, codigo };
+  return _soLeitura(() => {
+    const st = _statusTermo({ termo_id: id });
+    // deixa o link do WhatsApp já pronto para abrir
+    (st.participantes || []).filter(p => p.tipo === 'aprovacao').forEach(p => { try { verTermo({ t: p.id, so_resumo: true }); } catch (e) {} });
+    return st;
+  });
+}
+
+function lembrarPessoas(dados, quem) {
+  (dados.pessoas || []).slice(0, 30).forEach(p => { try { _lembrarPessoa(p, p.cargo_padrao || '', quem); } catch (e) {} });
+  return { ok: true };
 }
 
 function _assinaturasDoTermo(retId) {
@@ -1290,7 +1342,8 @@ function _assinaturasDoTermo(retId) {
 
 function _usado(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
-function statusTermo(dados) {
+function statusTermo(dados) { return _soLeitura(() => _statusTermo(dados)); }
+function _statusTermo(dados) {
   const info = _docTermo(dados.termo_id || dados.retirada_id);
   if (!info) return { ok: false, erro: 'Termo não encontrado' };
   const ret = info.doc;
@@ -1345,6 +1398,23 @@ function novoLinkTermo(dados) {
 }
 
 function assinarTermo(dados, quem) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let termoId;
+  try {
+    const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
+    // Repetição (o navegador ou o app reenviam quando a conexão cai): já entrou, vale a primeira
+    if (a && _usado(a.usado) && a.resposta === 'ASSINADO') termoId = a.termo_id;
+    else {
+      const r = _assinarTermo(dados, quem);
+      if (!r.ok) return r;
+      termoId = r.termo_id;
+      SpreadsheetApp.flush();
+    }
+  } finally { lock.releaseLock(); }
+  return { ok: true, termo_status: _atualizarStatusTermo(termoId) };
+}
+function _assinarTermo(dados, quem) {
   const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
   if (!a) return { ok: false, erro: 'Participante não encontrado' };
   if (PAPEIS_TERMO[a.papel]?.tipo !== 'assinatura') return { ok: false, erro: 'Este participante só dá o de acordo pelo link' };
@@ -1362,7 +1432,7 @@ function assinarTermo(dados, quem) {
     documento: dados.documento !== undefined ? String(dados.documento).slice(0, 40) : a.documento,
     observacao: 'Assinado no app de ' + quem,
   });
-  return { ok: true, termo_status: _atualizarStatusTermo(a.termo_id) };
+  return { ok: true, termo_id: a.termo_id };
 }
 
 // ── Público (link do WhatsApp, sem login) ──
@@ -1374,7 +1444,28 @@ function _termoCancelado(info) {
   return info.tipo === 'BAIXA' && (info.doc.status === 'ESTORNADA' || String(info.doc.termo_status || '').startsWith('CANCELADO'));
 }
 
+// Resumo guardado por até 6 h: o link abre sem ler a planilha. Responder sempre confere na planilha.
 function verTermo(dados) {
+  const k = 'vt_' + _tokenLink(dados.t);
+  const cache = CacheService.getScriptCache();
+  if (dados.so_resumo) {
+    const g = cache.get(k);
+    if (g) { const o = JSON.parse(g); if (!o.expira || Date.parse(o.expira) > Date.now()) return o.r; }
+  }
+  return _soLeitura(() => {
+    const r = _verTermo(dados);
+    if (dados.so_resumo && r.ok && r.pode_responder) {
+      const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
+      const expira = a.expira_em ? new Date(a.expira_em).toISOString() : '';
+      try { cache.put(k, JSON.stringify({ expira, r }), 21600); } catch (e) {}
+    }
+    return r;
+  });
+}
+function _limparVerTermo(lista) {
+  if (lista.length) CacheService.getScriptCache().removeAll(lista.map(a => 'vt_' + a.id));
+}
+function _verTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
   if (!a || !PAPEIS_TERMO[a.papel]) return { ok: false, erro: 'Link inválido' };
   const info = _docTermo(a.termo_id);
@@ -1406,7 +1497,12 @@ function responderTermo(dados) {
   try {
     const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
     if (!a || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
-    if (_usado(a.usado)) return { ok: false, erro: 'Este link já foi respondido' };
+    if (_usado(a.usado)) {
+      // Reenvio da mesma resposta (a confirmação se perdeu no caminho): tudo certo
+      if (a.resposta !== (dados.resposta === 'APROVADO' ? 'APROVADO' : 'RECUSADO')) return { ok: false, erro: 'Este link já foi respondido' };
+      _atualizarStatusTermo(a.termo_id);
+      return { ok: true, repetido: true };
+    }
     const infoT = _docTermo(a.termo_id);
     if (infoT && _termoCancelado(infoT)) return { ok: false, erro: 'Este termo foi cancelado (a desincorporação foi estornada)' };
     if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
@@ -1418,6 +1514,7 @@ function responderTermo(dados) {
       resposta: aprovado ? 'APROVADO' : 'RECUSADO', observacao: obs,
     });
     termoId = a.termo_id;
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -1429,6 +1526,7 @@ function responderTermo(dados) {
 
 function _atualizarStatusTermo(retId) {
   const lista = _assinaturasDoTermo(retId);
+  _limparVerTermo(lista);
   let status;
   const recusou = lista.filter(a => a.resposta === 'RECUSADO');
   const faltam = lista.filter(a => !_usado(a.usado));
@@ -1466,7 +1564,7 @@ function gerarPdfTermoAgora(dados) {
 function _gerarPdfTermo(ret, fase) {
   const info = _docTermo(ret.id);
   const nomeTipo = info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada';
-  const html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0;padding:0}</style></head><body style="margin:0">' + _htmlTermo(ret, true) + '</body></html>';
+  const html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0;padding:0}</style></head><body style="margin:0">' + _soLeitura(() => _htmlTermo(ret, true)) + '</body></html>';
   const sufixo = fase === 'FINAL' ? 'assinado' : fase === 'ASSINADO' ? 'assinado (aguardando de acordo)' : 'parcial';
   const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
     .setName(`${ret.codigo} - ${nomeTipo} ${sufixo}.pdf`);
@@ -1822,11 +1920,7 @@ function gerarCodigoDesincorporacao() {
 
 function _pastaDesincorporacao(codigo, motivo) {
   try {
-    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
-    const pasta = obterOuCriarPasta('Desincorporacoes', raiz);
-    const ano = new Date().getFullYear().toString();
-    const mes = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'MM');
-    const pastaMes = obterOuCriarPasta(mes, obterOuCriarPasta(ano, pasta));
+    const pastaMes = _pastaDoMes('Desincorporacoes');
     return pastaMes.createFolder(`${codigo} · ${String(motivo || '').split(':')[0]}`).getId();
   } catch (e) {
     Logger.log('Erro ao criar pasta de desincorporação: ' + e.message);
@@ -1912,6 +2006,7 @@ function estornarDesincorporacao(dados, quem) {
     registrarMovimentacao({ bem_id: bem.id, tipo: 'ESTORNO_BAIXA',
       detalhes: JSON.stringify({ desincorporacao_id: des ? des.id : '', codigo: des ? des.codigo : '', justificativa: just }),
       data_hora: agora }, quem);
+    if (des) _limparVerTermo(_assinaturasDoTermo(des.id));
     _atualizarVisaoSeguro([bem.id]);
     return { ok: true };
   } finally {
@@ -1922,8 +2017,10 @@ function estornarDesincorporacao(dados, quem) {
 function criarTermoDesincorporacao(dados, quem) {
   _garantirColunasTermo();
   const r = salvarDesincorporacao(dados.desincorporacao || {}, quem);
-  if (!r.ok || r.duplicado) return r.ok ? { ok: false, erro: 'Esta desincorporação já foi registrada' } : r;
-  atualizarLinhaPorId('Desincorporacoes', r.id, {
+  if (r.ok && r.duplicado && dados.rapido) r.codigo = (lerLinhaPorId('Desincorporacoes', r.id) || {}).codigo;
+  else if (!r.ok || r.duplicado) return r.ok ? { ok: false, erro: 'Esta desincorporação já foi registrada' } : r;
+  const jaD = r.duplicado ? lerLinhaPorId('Desincorporacoes', r.id) : null;
+  if (!jaD || !jaD.termo_status) atualizarLinhaPorId('Desincorporacoes', r.id, {
     termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
     termo_status: 'AGUARDANDO',
   });
@@ -1931,26 +2028,17 @@ function criarTermoDesincorporacao(dados, quem) {
     try { _salvarFotoBaixa(r.id, f.base64, f.nome || `foto_${i + 1}.jpg`, f.upload_id || ''); } catch (e) { Logger.log('Foto do termo: ' + e.message); }
   });
   const ciencia = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim());
-  try {
+  if (!dados.rapido) try {
     ciencia.forEach(p => _lembrarPessoa(p, p.cargo || 'Administração', quem));
     if (dados.patrimonio?.nome) _lembrarPessoa({ nome: dados.patrimonio.nome }, 'Patrimônio', quem);
   } catch (e) {}
   const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
   const base = String(dados.base_url || obterUrlApp() || '');
-  const pessoas = ciencia.map(p => ({ papel: 'ciencia', nome: p.nome, telefone: p.whatsapp, cargo: p.cargo || '' }));
-  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome });
-  for (const p of pessoas) {
-    const aid = Utilities.getUuid();
-    salvarItem('Assinaturas', {
-      id: aid, termo_tipo: 'BAIXA', termo_id: r.id, papel: p.papel, nome: String(p.nome).trim(),
-      documento: '', telefone: _telTxt(p.telefone), cargo: String(p.cargo || '').slice(0, 60),
-      assinado_em: '', link_unico: base + (base.includes('?') ? '&' : '?') + 't=' + aid,
-      expira_em: expira, usado: false, resposta: '', observacao: '', assinatura_arquivo: '',
-    }, quem);
-  }
+  const pessoas = ciencia.map(p => ({ papel: 'ciencia', nome: p.nome, telefone: p.whatsapp, cargo: p.cargo || '', id: p.assinatura_id }));
+  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome, id: dados.patrimonio.assinatura_id });
+  _gravarAssinaturas(pessoas, 'BAIXA', r.id, base, expira, quem);
   // sem ninguém para dar ciência nem assinar: o termo já nasce completo (e o PDF é gerado)
-  try { _atualizarStatusTermo(r.id); } catch (e) {}
-  return { ok: true, id: r.id, codigo: r.codigo };
+  return _finalizarTermo(r.id, r.codigo, dados.rapido);
 }
 
 // ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────
@@ -2067,9 +2155,22 @@ function garantirColunas(nomeAba, colunas) {
   if (faltam.length) aba.getRange(1, header.length + 1, 1, faltam.length).setValues([faltam]);
 }
 
+// Dentro de _soLeitura cada aba é lida uma vez só. Usar apenas em função que NÃO grava na planilha.
+let _MEMO = null;
+function _soLeitura(fn) {
+  const antes = _MEMO;
+  _MEMO = antes || {};
+  try { return fn(); } finally { _MEMO = antes; }
+}
+function _valoresAba(nome) {
+  if (_MEMO && _MEMO[nome]) return _MEMO[nome];
+  const v = _planilha().getSheetByName(nome).getDataRange().getValues();
+  if (_MEMO) _MEMO[nome] = v;
+  return v;
+}
+
 function lerLinhaPorId(nomeAba, id) {
-  const aba = _planilha().getSheetByName(nomeAba);
-  const [header, ...rows] = aba.getDataRange().getValues();
+  const [header, ...rows] = _valoresAba(nomeAba);
   const iId = header.indexOf('id');
   const row = rows.find(r => r[iId] === id);
   if (!row) return null;
@@ -2245,12 +2346,7 @@ function criarPastaBem(nomePasta) {
 
 function criarPastaRetirada(codigo, nomeEmpresa) {
   try {
-    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
-    const pasta = obterOuCriarPasta('Retiradas', raiz);
-    const ano = new Date().getFullYear().toString();
-    const mes = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'MM');
-    const pastaAno = obterOuCriarPasta(ano, pasta);
-    const pastaMes = obterOuCriarPasta(mes, pastaAno);
+    const pastaMes = _pastaDoMes('Retiradas');
     const nomePasta = `${codigo} · ${nomeEmpresa}`;
     const pastaRet = pastaMes.createFolder(nomePasta);
     return pastaRet.getId();
@@ -2258,6 +2354,18 @@ function criarPastaRetirada(codigo, nomeEmpresa) {
     Logger.log('Erro ao criar pasta de retirada: ' + e.message);
     return '';
   }
+}
+
+// Pasta <tipo>/<ano>/<mês>: guarda o id (procurar pasta por pasta no Drive leva segundos)
+function _pastaDoMes(tipo) {
+  const [ano, mes] = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM').split('-');
+  const props = PropertiesService.getScriptProperties(), k = `pasta_${tipo}_${ano}_${mes}`;
+  const id = props.getProperty(k);
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const base = obterOuCriarPasta(tipo, obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER));
+  const f = obterOuCriarPasta(mes, obterOuCriarPasta(ano, base));
+  props.setProperty(k, f.getId());
+  return f;
 }
 
 function obterOuCriarPasta(nome, pai) {
@@ -2347,9 +2455,11 @@ const VISAO = {
 function _abaSS(nome) { return _planilha().getSheetByName(nome); }
 
 function _lerObjs(nome) {
-  const aba = _abaSS(nome);
-  if (!aba || aba.getLastRow() <= 1) return [];
-  const [h, ...rows] = aba.getDataRange().getValues();
+  if (!(_MEMO && _MEMO[nome])) {
+    const aba = _abaSS(nome);
+    if (!aba || aba.getLastRow() <= 1) return [];
+  }
+  const [h, ...rows] = _valoresAba(nome);
   return rows.map(r => { const o = {}; h.forEach((k, i) => o[k] = r[i]); return o; });
 }
 

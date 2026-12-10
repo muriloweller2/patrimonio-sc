@@ -700,3 +700,7 @@ body:not(.tema-escuro) .aj-erro { color: #DC2626; }
 .etq-op summary { cursor: pointer; color: var(--cor-texto-suave); font-size: calc(14px * var(--ft, 1)); padding: 8px 0; }
 button:disabled { opacity: .5; }
 @media (min-width: 1000px) { #tela-wareline, #tela-relatorios { max-width: 860px; } #tela-etiquetas { max-width: 560px; } }
+
+/* Toque demorado selecionava palavra e abria a busca do Google por cima do app */
+#tela-inicio, #tela-fora-hospital, #tela-termo, #tela-pendencias { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#tela-pendencias input, #tela-fora-hospital input { user-select: text; -webkit-user-select: text; }

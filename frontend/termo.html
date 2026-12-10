@@ -45,11 +45,28 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 async function api(action, data) {
-  const r = await fetch(APP_CONFIG.BACKEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, data }) });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.erro || 'Erro');
-  return j;
+  const ctl = new AbortController(), rel = setTimeout(() => ctl.abort(), action === 'responderTermo' ? 30000 : 15000);
+  try {
+    const r = await fetch(APP_CONFIG.BACKEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, data }), signal: ctl.signal, keepalive: action === 'responderTermo' });
+    const j = await r.json();
+    if (!j.ok) { const e = new Error(j.erro || 'Erro'); e.definitivo = !j.excecao; throw e; }
+    return j;
+  } finally { clearTimeout(rel); }
 }
+// Leitura: o Google às vezes falha à toa; tenta de novo antes de mostrar erro
+async function ler(data) {
+  for (let n = 0; ; n++) {
+    try { return await api('verTermo', data); }
+    catch (e) { if (e.definitivo || n >= 2) throw e; await new Promise(r => setTimeout(r, 800)); }
+  }
+}
+
+// Resposta dada neste celular que o hospital ainda não confirmou
+const K = 'resp_' + t;
+const pendente = () => { try { return JSON.parse(localStorage.getItem(K)); } catch (e) { return memoria; } };
+let memoria = null;
+function guardar(p) { memoria = p; try { p ? localStorage.setItem(K, JSON.stringify(p)) : localStorage.removeItem(K); } catch (e) {} }
 
 function _htmlAcao(d) {
   const r = d.resumo;
@@ -69,14 +86,15 @@ function _htmlAcao(d) {
   return '';
 }
 
-// 1º pedido: só o essencial (rápido) → os botões aparecem logo.
-// 2º pedido: o documento completo, que aparece embaixo quando chegar.
+// Os dois pedidos saem juntos: o resumo com os botões chega primeiro, o documento aparece embaixo depois.
 async function carregar() {
+  const doc = ler({ t });
+  doc.catch(() => {});
   try {
-    const d = await api('verTermo', { t, so_resumo: true });
+    const d = await ler({ t, so_resumo: true });
     if (d.titulo) { document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo; }
     $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
-    $('acao').innerHTML = _htmlAcao(d);
+    if (!pendente()) $('acao').innerHTML = _htmlAcao(d);
     $('doc').innerHTML = '<div class="centro"><span class="girando"></span>Carregando o documento...</div>';
   } catch (e) {
     $('sub').textContent = '';
@@ -84,11 +102,11 @@ async function carregar() {
     return;
   }
   try {
-    const full = await api('verTermo', { t });
+    const full = await doc;
     $('doc').innerHTML = full.html;
-    $('acao2').innerHTML = full.pode_responder ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
+    $('acao2').innerHTML = full.pode_responder && !pendente() && !respondeu ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
   } catch (e) {
-    $('doc').innerHTML = `<div class="centro">Não foi possível mostrar o documento (${esc(e.message)}). Você pode responder mesmo assim.</div>`;
+    $('doc').innerHTML = `<div class="centro">Não foi possível mostrar o documento (${esc(e.message)}).</div>`;
   }
 }
 
@@ -99,20 +117,51 @@ function naoConcordo(btn) {
   alvo.querySelector('textarea').focus();
 }
 
-async function responder(resposta, observacao = '') {
+// Tocou: a tela responde na hora. O envio segue por trás e repete até o hospital confirmar.
+let respondeu = false;
+function responder(resposta, observacao = '') {
   if (resposta === 'RECUSADO' && !observacao.trim()) { alert('Escreva o motivo'); return; }
-  document.querySelectorAll('button').forEach(b => b.disabled = true);
-  try {
-    await api('responderTermo', { t, resposta, observacao });
-    await carregar();
-    window.scrollTo(0, 0);
-  } catch (e) {
-    alert(e.message);
-    document.querySelectorAll('button').forEach(b => b.disabled = false);
+  if (respondeu) return;
+  guardar({ resposta, observacao, tent: 0 });
+  window.scrollTo(0, 0);
+  enviar();
+}
+
+function telaRespondido(p, situacao) {
+  respondeu = true;
+  $('acao2').innerHTML = '';
+  $('acao').innerHTML = `<div class="caixa">${p.resposta === 'APROVADO'
+    ? '<h2 class="ok">✅ Você deu o de acordo. Obrigado!</h2>' : '<h2>Você respondeu que não concorda.</h2>'}
+    <p id="situacao">${situacao}</p></div>`;
+}
+
+async function enviar() {
+  const p = pendente();
+  if (!p) return;
+  telaRespondido(p, '<span class="girando"></span>Confirmando com o hospital, só um instante…');
+  for (;;) {
+    p.tent++;
+    guardar(p);
+    try {
+      await api('responderTermo', { t, resposta: p.resposta, observacao: p.observacao });
+      guardar(null);
+      telaRespondido(p, 'Confirmado pelo hospital ✓ Pode fechar esta página.');
+      return;
+    } catch (e) {
+      if (e.definitivo) { // recusado (link vencido, cancelado, já respondido): mostra a situação real
+        guardar(null);
+        respondeu = false;
+        $('acao').innerHTML = `<div class="caixa"><p class="erro">A resposta não foi aceita: ${esc(e.message)}</p></div>`;
+        setTimeout(carregar, 2500);
+        return;
+      }
+      $('situacao').innerHTML = '<span class="girando"></span>Internet fraca: sua resposta está guardada neste celular. Mantenha esta página aberta até confirmar.';
+      await new Promise(r => setTimeout(r, Math.min(20000, 1500 * p.tent)));
+    }
   }
 }
 
-if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else carregar();
+if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else { if (pendente()) enviar(); carregar(); }
 </script>
 </body>
 </html>
