@@ -287,7 +287,7 @@ function obterFotosForm() {
 
 // ── Documentos ───────────────────────────────────────────────────
 
-const _NOMES_TIPO_DOC = { nota_fiscal: 'Nota fiscal', termo_doacao: 'Termo de doação', termo_assinado: 'Termo assinado', outro: 'Documento' };
+const _NOMES_TIPO_DOC = { laudo: 'Laudo técnico', nota_fiscal: 'Nota fiscal', termo_doacao: 'Termo de doação', termo_assinado: 'Termo assinado', outro: 'Documento' };
 
 function adicionarDocumentoForm() {
   abrirScanner({
@@ -306,7 +306,7 @@ function _renderDocs() {
         <span class="texto-suave">${d.paginas} página(s) · PDF</span>
       </div>
       <button class="btn-icone" onclick="window.open('${d.url_local}','_blank')" title="Ver">👁️</button>
-      <button class="btn-icone" onclick="editarDocForm(${i})" title="Editar / mais páginas">✏️</button>
+      ${d.projeto ? `<button class="btn-icone" onclick="editarDocForm(${i})" title="Editar / mais páginas">✏️</button>` : ''}
       <button class="btn-icone" onclick="removerDocForm(${i})" title="Apagar">🗑️</button>
     </div>`).join('');
 }
@@ -458,7 +458,7 @@ async function editarFotoBem(fotoId) {
 async function editarDocBem(docId) {
   const d = ((await cacheLer('documentos')) || []).find(x => x.id === docId);
   if (!d) return;
-  if (!d.projeto_id) { mostrarToast('Documento antigo: não tem dados para edição', 'info'); return; }
+  if (!d.projeto_id) { mostrarToast('Este documento veio de um arquivo pronto: não dá para editar', 'info'); return; }
   mostrarToast('Baixando o documento...', 'info');
   try {
     const r = await _baixarDoDrive(d.projeto_id);

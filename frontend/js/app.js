@@ -700,7 +700,7 @@ function _htmlFormIncorporacao() {
   ${formCard('Documentos', 'documento', 'azul', `
   <div class="campo-grupo">
     <div id="inc-docs-lista" style="display:flex;flex-direction:column;gap:8px"></div>
-    <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar documento</button>
+    <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>
     <p class="form-dica">Nota fiscal, termo de doação...</p>
   </div>`, 'opcional')}
 

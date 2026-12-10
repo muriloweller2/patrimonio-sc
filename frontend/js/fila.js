@@ -5,7 +5,7 @@ let _enviando = false;
 // Adicionar operação à fila
 let _ultimoEnf = null; // toque duplo no botão: o mesmo registro em menos de 2 s não entra duas vezes
 async function enfileirar(action, dados, opcoesExtra = {}) {
-  const chave = JSON.stringify([action, { ...dados, id: '' }]);
+  const chave = JSON.stringify([action, { ...dados, id: '' }, (opcoesExtra.docs || []).map(d => d.id), (opcoesExtra.fotos || []).map(f => f.nome)]);
   if (_ultimoEnf && _ultimoEnf.chave === chave && Date.now() - _ultimoEnf.em < 2000) return;
   _ultimoEnf = { chave, em: Date.now() };
   const item = await filaAdicionar({
@@ -290,7 +290,7 @@ async function _enviarArquivosFila(item, resultado) {
         upload_id: doc._up,
         pasta_id: pastaId, nome_arquivo: doc.nome,
         tipo_mime: 'application/pdf', base64: doc.base64,
-        bem_id: resultado.registro_id || item.bem_id, tipo_doc: 'documento',
+        bem_id: resultado.registro_id || item.bem_id, tipo_doc: item.action === 'DESINCORPORACAO' ? 'documento_baixa' : 'documento',
         subtipo: doc.tipo, paginas: doc.paginas,
         projeto_base64: doc.projeto_json ? await textoParaBase64(doc.projeto_json) : '',
         substitui: doc.substitui || '',

@@ -26,15 +26,17 @@ const _saidaRemover = id => _saidaTx('readwrite', s => s.delete(id));
 async function saidaListar() { return (await _saidaTx('readonly', s => s.getAll())).sort((a, b) => a.seq - b.seq); }
 
 // O servidor novo aceita reenvio sem repetir; com o antigo, o app segue do jeito anterior
-function termoRapido() {
-  try { return (JSON.parse(localStorage.getItem('backend_meta') || '{}').versao_backend || '') >= '2026-12-10c'; } catch (e) { return false; }
+function _servidorTem(versao) {
+  try { return (JSON.parse(localStorage.getItem('backend_meta') || '{}').versao_backend || '') >= versao; } catch (e) { return false; }
 }
+const termoRapido = () => _servidorTem('2026-12-10c');
 
 // Só devolve depois de gravado no celular: a partir daí pode fechar o app sem perder
 let _saidaSeq = 0;
+// Arquivo vai por último: um PDF pesado não segura a assinatura
 async function saidaAdicionar(action, termo, dados) {
   _saidaSeq = Math.max(Date.now(), _saidaSeq + 1);
-  await _saidaGravar({ id: crypto.randomUUID(), seq: _saidaSeq, action, termo, dados, tent: 0, proxima: 0, erro: '' });
+  await _saidaGravar({ id: crypto.randomUUID(), seq: _saidaSeq + (action === 'uploadArquivo' ? 1e13 : 0), action, termo, dados, tent: 0, proxima: 0, erro: '' });
   saidaProcessar();
 }
 
@@ -71,7 +73,7 @@ async function _saidaRodar() {
     await _saidaGravar(op);
     try {
       const res = await chamarBackend(op.action, { ...op.dados },
-        { tempo: op.dados.fotos?.length ? 180000 : 60000 });
+        { tempo: op.dados.fotos?.length || op.dados.base64 ? 180000 : 60000 });
       _saidaAvisouLogin = false;
       try { await _saidaDeuCerto(op, res); } catch (e) { console.warn(e); }
       await _saidaRemover(op.id);
@@ -86,7 +88,7 @@ async function _saidaRodar() {
         _saidaAgendar(60000);
         return;
       }
-      if (e.definitivo && op.action === 'lembrarPessoas') { await _saidaRemover(op.id); continue; } // só a agenda de contatos: não é erro do termo
+      if (e.definitivo && _SAIDA_SILENCIOSA.includes(op.action)) { await _saidaRemover(op.id); continue; } // agenda de contatos: não é erro do termo
       if (e.definitivo) {
         op.erro = e.message;
         registrarNotificacao(`⚠️ ${_SAIDA_NOME[op.action] || 'Envio'} não foi aceito: ${e.message}`, 'erro', { termo: op.termo });
@@ -102,7 +104,8 @@ async function _saidaRodar() {
   }
 }
 
-const _SAIDA_NOME = { criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura' };
+const _SAIDA_SILENCIOSA = ['lembrarPessoas', 'novoLinkTermo'];
+const _SAIDA_NOME = { uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura' };
 
 async function _saidaDeuCerto(op, res) {
   if (op.action.startsWith('criarTermo')) {
@@ -113,7 +116,8 @@ async function _saidaDeuCerto(op, res) {
     if (t) { _termoMarcarAssinado(t, op.dados.assinatura_id); if (res.termo_status) t.termo_status = res.termo_status; await cacheSalvar('termo:' + op.termo, t); }
     if (res.termo_status === 'COMPLETO') mostrarToast('Termo completo ✓ O PDF vai para o Drive', 'ok');
   }
-  if (op.action !== 'lembrarPessoas') sincronizarDepois();
+  if (op.action === 'uploadArquivo') mostrarToast('Documento salvo na pasta da desincorporação ✓', 'ok');
+  if (!_SAIDA_SILENCIOSA.includes(op.action)) sincronizarDepois();
 }
 
 // Várias ações seguidas geram uma sincronização só
@@ -133,7 +137,7 @@ async function saidaTentar(termo) {
 async function saidaDescartar(termo) {
   const ops = (await saidaListar()).filter(o => o.termo === termo);
   const criar = ops.find(o => o.action.startsWith('criarTermo'));
-  if (!confirm(criar ? 'Descartar este termo? Ele não foi gravado na planilha e as assinaturas feitas nele serão perdidas.' : 'Descartar esta assinatura? Ela não foi gravada na planilha.')) return;
+  if (!confirm(criar ? 'Descartar este termo? Ele não foi gravado na planilha e as assinaturas feitas nele serão perdidas.' : 'Descartar o que não foi aceito? Não foi gravado na planilha.')) return;
   for (const o of ops) if (criar || o.erro) await _saidaRemover(o.id);
   sincronizarDepois(); // desfaz o que o app já tinha marcado na tela
   if (criar) { await cacheSalvar('termo:' + termo, null); voltarTela('inicio'); }

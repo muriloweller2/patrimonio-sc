@@ -7,7 +7,7 @@ const _sc = {
   paginas: [], auto: true, lanterna: false, loopT: null, historico: [],
   aguardandoMudanca: null, capturando: false, quadAtual: null, pagAberta: -1,
 };
-const _SC_TIPOS = [['nota_fiscal', 'Nota fiscal'], ['termo_doacao', 'Termo de doação'], ['termo_assinado', 'Termo assinado'], ['outro', 'Outro']];
+const _SC_TIPOS = [['nota_fiscal', 'Nota fiscal'], ['laudo', 'Laudo técnico'], ['termo_doacao', 'Termo de doação'], ['termo_assinado', 'Termo assinado'], ['outro', 'Outro']];
 const _SC_DET = 320;       // largura usada na detecção ao vivo
 const _SC_PAG = 2480;      // lado menor da página final (~300 dpi em A4)
 
@@ -99,6 +99,7 @@ async function _scTelaCamera() {
       <span id="sc-txt">Procurando a folha...</span>
       <button class="editor-btn" id="sc-btn-auto" onclick="_scToggleAuto()">AUTO</button>
     </div>
+    <button class="sc-arquivo" onclick="_scEscolherArquivo()">${ic('clipe')} Enviar arquivo do celular</button>
     <div class="camera-controles">
       <button class="camera-btn" id="sc-btn-luz" onclick="_scToggleLuz()" style="opacity:.6">🔦</button>
       <button class="camera-btn camera-btn-foto" id="sc-btn-foto" onclick="_scCapturar(false)">📷</button>
@@ -119,8 +120,7 @@ async function _scTelaCamera() {
     _sc.ativo = true; _sc.capturando = false; _sc.quadroAnt = null; _sc.movMedio = null; _sc.paradoDesde = 0;
     _scLoop();
   } catch {
-    mostrarToast('Câmera indisponível. Escolha uma imagem.', 'info');
-    _scEscolherArquivo();
+    mostrarToast('Câmera indisponível: use "Enviar arquivo do celular"', 'info');
   }
 }
 
@@ -161,7 +161,7 @@ function _scSetTxt(t) { const el = document.getElementById('sc-txt'); if (el) el
 function _scLoop() {
   if (!_sc.ativo) return;
   const vid = document.getElementById('sc-vid');
-  if (vid && vid.readyState >= 2 && !_sc.capturando) {
+  if (vid && vid.readyState >= 2 && !_sc.capturando && !_sc.escolhendo) {
     const det = _scDetectar(vid, vid.videoWidth, vid.videoHeight, _SC_DET);
     _sc.quadAtual = det;
     const mov = _scMovimento(vid);
@@ -379,20 +379,65 @@ async function _scCapturar(auto) {
   else mostrarToast(`Página ${_sc.paginas.length} capturada ✓`, 'ok');
 }
 
+// Arquivo que já está no celular: imagens viram páginas; PDF entra pronto, como documento
 function _scEscolherArquivo() {
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'image/*';
+  inp.type = 'file'; inp.accept = 'image/*,application/pdf'; inp.multiple = true;
+  _sc.escolhendo = true; // a captura automática espera
+  const voltou = () => { _sc.escolhendo = false; };
+  inp.addEventListener('cancel', voltou);
+  window.addEventListener('focus', () => setTimeout(voltou, 1500), { once: true });
   inp.onchange = async () => {
-    const f = inp.files?.[0]; if (!f) { if (!_sc.paginas.length) _scFechar(); return; }
-    const foto = await _scReduzir(await createImageBitmap(f), 4096);
+    const fs = [...(inp.files || [])];
+    if (!fs.length) return voltou();
+    try { await _scReceberArquivos(fs); }
+    catch (e) { mostrarToast('Não foi possível abrir o arquivo: ' + e.message, 'erro'); }
+    finally { voltou(); }
+  };
+  inp.click();
+}
+
+const _SC_PDF_MAX = 15 * 1024 * 1024;
+async function _scReceberArquivos(fs) {
+  const pdfs = [], imgs = [];
+  for (const f of fs) (await f.slice(0, 1024).text()).includes('%PDF-') ? pdfs.push(f) : imgs.push(f);
+  if (pdfs.length && _sc.opcoes.projeto) {
+    mostrarToast('O PDF não se junta a este documento: adicione como outro documento', 'erro');
+    pdfs.length = 0;
+  }
+
+  const antes = _sc.paginas.length;
+  if (imgs.length) _scSetTxt('Abrindo arquivo...');
+  for (const f of imgs) {
+    let bmp;
+    try { bmp = await createImageBitmap(f); }
+    catch (e) { mostrarToast(`"${f.name}" não é imagem nem PDF`, 'erro'); continue; }
+    const foto = _scReduzir(bmp, 4096);
     const det = _scDetectar(foto, foto.width, foto.height, 480);
     const n = det?.cantosNorm || [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
     const pag = { foto, cantos: n.map(p => ({ x: p.x * foto.width, y: p.y * foto.height })), rot: 0, modo: 'documento', editada: null };
     await _scProcessarPagina(pag);
     _sc.paginas.push(pag);
-    _scAjustarCantos(_sc.paginas.length - 1, true);
-  };
-  inp.click();
+  }
+
+  let prontos = 0;
+  for (const f of pdfs) {
+    if (f.size > _SC_PDF_MAX) { mostrarToast(`"${f.name}" passa de 15 MB`, 'erro'); continue; }
+    const base64 = await blobParaBase64(f);
+    const nome = f.name.replace(/\.pdf$/i, '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 60) || 'arquivo';
+    const paginas = ((await f.text()).match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length || 1;
+    await _sc.opcoes.onConcluir?.({
+      id: crypto.randomUUID(), nome: `${_sc.tipo}_${nome}.pdf`, base64, tipo: _sc.tipo, paginas,
+      url_local: URL.createObjectURL(new Blob([f], { type: 'application/pdf' })),
+    });
+    prontos++;
+  }
+  if (prontos) mostrarToast(prontos === 1 ? 'Arquivo adicionado ✓' : `${prontos} arquivos adicionados ✓`, 'ok');
+
+  const novas = _sc.paginas.length - antes;
+  if (novas === 1) { _scPararCamera(); _scAjustarCantos(_sc.paginas.length - 1, true); }
+  else if (novas > 1 || _sc.paginas.length) _scTelaPaginas();
+  else if (prontos) _scFechar();
 }
 
 function _scReduzir(img, max) {
@@ -603,6 +648,7 @@ function _scTelaPaginas() {
           <div style="font-size:calc(12px * var(--ft, 1));opacity:.8;margin-top:4px">Página ${i + 1}${p.editada ? ' ✏️' : ''} · toque p/ editar</div>
         </div>`).join('')}
       <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scTelaCamera()">＋<br>Mais páginas</button>
+      <button class="scanner-opcao" style="min-height:140px;font-size:calc(15px * var(--ft, 1))" onclick="_scEscolherArquivo()">${ic('clipe')}<br>Do arquivo</button>
     </div>`;
 }
 

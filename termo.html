@@ -66,6 +66,24 @@ async function ler(data) {
 const K = 'resp_' + t;
 const pendente = () => { try { return JSON.parse(localStorage.getItem(K)); } catch (e) { return memoria; } };
 let memoria = null;
+
+// Resumo que veio no próprio link: mostra os botões já, e o servidor confere em seguida
+const previa = (() => {
+  try {
+    const b = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
+    if (!o.n || !Array.isArray(o.b)) return null;
+    const bens = o.b.map(([patrimonio, descricao]) => ({ patrimonio, descricao }));
+    if (o.q > bens.length) bens.push({ patrimonio: `+ ${Number(o.q) - bens.length}`, descricao: 'outros bens no termo abaixo' });
+    return { codigo: String(o.c || ''), nome: String(o.n), termo_tipo: o.x ? 'BAIXA' : 'RETIRADA', pode_responder: true, resumo: { bens, motivo: o.m, destino: o.d },
+      titulo: o.x ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio' };
+  } catch (e) { return null; }
+})();
+const aindaNaoChegou = e => e.definitivo && previa && /inválido|não encontrado/i.test(e.message); // o termo pode estar a caminho da planilha
+function cabecalho(d) {
+  document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo;
+  $('sub').textContent = [d.codigo, d.nome, (d.rotulo || '').toLowerCase()].filter(Boolean).join(' · ');
+}
 function guardar(p) { memoria = p; try { p ? localStorage.setItem(K, JSON.stringify(p)) : localStorage.removeItem(K); } catch (e) {} }
 
 function _htmlAcao(d) {
@@ -87,16 +105,20 @@ function _htmlAcao(d) {
 }
 
 // Os dois pedidos saem juntos: o resumo com os botões chega primeiro, o documento aparece embaixo depois.
+let tentativas = 0;
 async function carregar() {
   const doc = ler({ t });
   doc.catch(() => {});
   try {
     const d = await ler({ t, so_resumo: true });
-    if (d.titulo) { document.querySelector('header').firstChild.textContent = d.titulo; document.title = d.titulo; }
-    $('sub').textContent = `${d.codigo} · ${d.nome} · ${d.rotulo.toLowerCase()}`;
-    if (!pendente()) $('acao').innerHTML = _htmlAcao(d);
+    cabecalho(d);
+    // com os botões já na tela, só troca se a situação for outra (não apaga o motivo sendo escrito)
+    if (!pendente() && !respondeu && !(previa && d.pode_responder)) $('acao').innerHTML = _htmlAcao(d);
     $('doc').innerHTML = '<div class="centro"><span class="girando"></span>Carregando o documento...</div>';
   } catch (e) {
+    if (aindaNaoChegou(e) && ++tentativas < 40) { setTimeout(carregar, 3000); return; }
+    if (previa && !e.definitivo) { $('doc').innerHTML = '<div class="centro">Não foi possível mostrar o documento agora. Você pode responder mesmo assim.</div>'; return; }
+    if (!respondeu) $('acao').innerHTML = '';
     $('sub').textContent = '';
     $('doc').innerHTML = `<div class="centro">${esc(e.message)}</div>`;
     return;
@@ -148,20 +170,28 @@ async function enviar() {
       telaRespondido(p, 'Confirmado pelo hospital ✓ Pode fechar esta página.');
       return;
     } catch (e) {
-      if (e.definitivo) { // recusado (link vencido, cancelado, já respondido): mostra a situação real
+      if (e.definitivo && !(aindaNaoChegou(e) && p.tent < 60)) { // recusado (link vencido, cancelado, já respondido): mostra a situação real
         guardar(null);
         respondeu = false;
         $('acao').innerHTML = `<div class="caixa"><p class="erro">A resposta não foi aceita: ${esc(e.message)}</p></div>`;
         setTimeout(carregar, 2500);
         return;
       }
-      $('situacao').innerHTML = '<span class="girando"></span>Internet fraca: sua resposta está guardada neste celular. Mantenha esta página aberta até confirmar.';
-      await new Promise(r => setTimeout(r, Math.min(20000, 1500 * p.tent)));
+      $('situacao').innerHTML = aindaNaoChegou(e) ? '<span class="girando"></span>Confirmando com o hospital. Mantenha esta página aberta…' : '<span class="girando"></span>Internet fraca: sua resposta está guardada neste celular. Mantenha esta página aberta até confirmar.';
+      await new Promise(r => setTimeout(r, Math.min(e.definitivo ? 4000 : 20000, 1500 * p.tent)));
     }
   }
 }
 
-if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else { if (pendente()) enviar(); carregar(); }
+if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else {
+  if (previa) {
+    cabecalho(previa);
+    $('acao').innerHTML = _htmlAcao(previa);
+    $('doc').innerHTML = '<div class="centro"><span class="girando"></span>Carregando o documento...</div>';
+  }
+  if (pendente()) enviar();
+  carregar();
+}
 </script>
 </body>
 </html>

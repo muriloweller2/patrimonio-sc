@@ -17,6 +17,7 @@ async function chamarBackend(action, dados = {}, { tempo = 90000 } = {}) {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body,
     signal: ctl.signal,
+    keepalive: body.length < 30000, // termina de enviar mesmo se a pessoa trocar para o WhatsApp
   });
 
   if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);

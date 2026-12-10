@@ -9,7 +9,7 @@ async function iniciarDesincorporacao(id) {
   _des.bens = []; _des.textos = null; _des.nCiencia = 0;
   navegar('desincorporacao');
   document.getElementById('tela-desincorporacao').innerHTML = _htmlFormDes();
-  fotosInit('des-fotos');
+  fotosInit('des-fotos'); docsInit('des-docs');
   if (id) {
     const bem = (await _desCandidatos()).find(b => b.id === id);
     if (bem) _desIncluir(bem);
@@ -60,6 +60,11 @@ function _htmlFormDes() {
     <p class="form-dica" style="margin:0 0 10px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
     <div id="des-fotos" style="margin-bottom:8px"></div>
     <button class="btn-secundario w100" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>`, 'opcional')}
+
+    ${formCard('Laudo e documentos', 'clipe', 'azul', `
+    <p class="form-dica" style="margin:0 0 10px">Vão direto para a pasta da desincorporação no Drive.</p>
+    <div id="des-docs" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
+    <button class="btn-secundario w100" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>`, 'opcional')}
 
     ${formCard('Termo', 'termo', 'verde', `
     <p class="form-dica" style="margin:0 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
@@ -278,8 +283,8 @@ async function _desFotosTermo() {
 async function _desSalvarSemTermo() {
   const dados = _desColetar();
   if (!dados || !_desConfirmar(dados.bens_ids.length)) return;
-  await enfileirar('DESINCORPORACAO', dados, { fotos: await _desFotosTermo() });
-  fotosInit('des-fotos');
+  await enfileirar('DESINCORPORACAO', dados, { fotos: await _desFotosTermo(), docs: obterDocsForm() });
+  fotosInit('des-fotos'); docsInit('des-docs');
   _des.bens = [];
   mostrarToast('Desincorporação salva ✓ · envie pelas Pendências', 'ok');
   navegar('inicio');
@@ -294,6 +299,8 @@ async function _desGerarTermo() {
   if (euAssino && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
   if (await bemComPendencia(_des.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
+  const docs = obterDocsForm();
+  if (docs.length && !_servidorTem('2026-12-10d')) { mostrarToast('Para enviar documentos, atualize o Codigo.gs e toque em Sincronizar', 'erro'); return; }
   if (!_desConfirmar(dados.bens_ids.length)) return;
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
 
@@ -317,8 +324,12 @@ async function _desGerarTermo() {
         },
         pessoas: [...ciencia.map(p => ({ ...p, cargo_padrao: 'Administração' })), ...(euAssino ? [{ nome: euNome, cargo_padrao: 'Patrimônio' }] : [])],
       });
+      for (const d of docs) await saidaAdicionar('uploadArquivo', dados.id, {
+        upload_id: d.id, tipo_doc: 'documento_baixa', bem_id: dados.id, nome_arquivo: d.nome, tipo_mime: 'application/pdf',
+        base64: d.base64, subtipo: d.tipo, paginas: d.paginas, projeto_base64: d.projeto_json ? await textoParaBase64(d.projeto_json) : '',
+      });
       _des.bens = [];
-      fotosInit('des-fotos');
+      fotosInit('des-fotos'); docsInit('des-docs');
       return;
     }
     const res = await chamarBackend('criarTermoDesincorporacao', {

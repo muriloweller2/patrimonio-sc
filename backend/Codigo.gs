@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10c
+// Versão: 2026-12-10d
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -381,7 +381,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10c',
+    versao_backend: '2026-12-10d',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -1331,6 +1331,11 @@ function _finalizarTermo(id, codigo, rapido) {
 
 function lembrarPessoas(dados, quem) {
   (dados.pessoas || []).slice(0, 30).forEach(p => { try { _lembrarPessoa(p, p.cargo_padrao || '', quem); } catch (e) {} });
+  // aproveita a chamada de segundo plano e deixa o documento do link já montado
+  if (dados.termo_id) try {
+    const a = _assinaturasDoTermo(dados.termo_id).find(x => PAPEIS_TERMO[x.papel].tipo === 'aprovacao');
+    if (a) verTermo({ t: a.id });
+  } catch (e) {}
   return { ok: true };
 }
 
@@ -1463,7 +1468,15 @@ function verTermo(dados) {
   });
 }
 function _limparVerTermo(lista) {
-  if (lista.length) CacheService.getScriptCache().removeAll(lista.map(a => 'vt_' + a.id));
+  if (lista.length) CacheService.getScriptCache().removeAll(lista.map(a => 'vt_' + a.id).concat('th_' + lista[0].termo_id + ':n'));
+}
+// Documento do link guardado por 1 h (apagado quando alguém responde ou assina)
+function _htmlTermoGuardado(ret) {
+  const k = 'th_' + ret.id, g = _cacheGet(k);
+  if (g) return g;
+  const h = _htmlTermo(ret);
+  _cachePut(k, h, 3600);
+  return h;
 }
 function _verTermo(dados) {
   const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
@@ -1481,7 +1494,7 @@ function _verTermo(dados) {
   } : null;
   return {
     cancelado, resumo,
-    ok: true, html: dados.so_resumo ? '' : _htmlTermo(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
+    ok: true, html: dados.so_resumo ? '' : _htmlTermoGuardado(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
     termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio',
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
@@ -1896,6 +1909,46 @@ function _salvarFotoBaixa(desId, b64, nome, uploadId) {
   return { ok: true, link: arq.getUrl() };
 }
 
+// Laudo e outros documentos: direto na pasta da desincorporação, e na ficha de cada bem dela
+function _salvarDocumentoBaixa(desId, dados, email) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    garantirColunas('Documentos', ['link_projeto', 'projeto_id', 'substituido_por', 'upload_id']);
+    const des = lerLinhaPorId('Desincorporacoes', desId);
+    if (!des) return { ok: false, erro: 'Desincorporação não encontrada' };
+    const ja = dados.upload_id && _lerObjs('Documentos').find(x => x.upload_id === dados.upload_id);
+    if (ja) return { ok: true, repetido: true, link: ja.link };
+    let pasta;
+    try { pasta = DriveApp.getFolderById(des.pasta_drive); }
+    catch (e) {
+      const novaId = _pastaDesincorporacao(des.codigo, des.motivo);
+      if (!novaId) return { ok: false, erro: 'Não foi possível abrir a pasta da desincorporação no Drive' };
+      pasta = DriveApp.getFolderById(novaId);
+      atualizarLinhaPorId('Desincorporacoes', desId, { pasta_drive: novaId });
+    }
+    const gravar = (b64, nome, mime) => {
+      const arq = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
+      arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      return arq;
+    };
+    const nome = `${des.codigo} - ${dados.nome_arquivo || 'documento.pdf'}`;
+    const link = gravar(dados.base64, nome, 'application/pdf').getUrl();
+    let linkProjeto = '', projetoId = '';
+    if (dados.projeto_base64) {
+      const prj = gravar(dados.projeto_base64, nome.replace(/\.[^.]+$/, '') + '.projeto.json', 'application/json');
+      linkProjeto = prj.getUrl(); projetoId = prj.getId();
+    }
+    const bemIds = _lerObjs('DesincorporacaoItens').filter(i => i.desincorporacao_id === desId).map(i => i.bem_id);
+    bemIds.forEach(id => salvarItem('Documentos', {
+      bem_id: id, tipo: dados.subtipo || 'outro', link, paginas: dados.paginas || 1,
+      link_projeto: linkProjeto, projeto_id: projetoId, upload_id: dados.upload_id || '',
+    }, email));
+    _atualizarVisaoSeguro(bemIds);
+    return { ok: true, link };
+  } finally { lock.releaseLock(); }
+}
+
 function _abasDesincorporacao() {
   const ss = _planilha();
   const criar = (nome, cols) => {
@@ -2048,6 +2101,8 @@ function uploadArquivo(dados, email) {
 
   // Foto do termo de desincorporação (enviada pela fila de Pendências)
   if (tipo_doc === 'foto_baixa') return _salvarFotoBaixa(bem_id, dados.base64_editada || base64, nome_arquivo, dados.upload_id || '');
+
+  if (tipo_doc === 'documento_baixa') return _salvarDocumentoBaixa(bem_id, dados, email);
 
   let pasta;
   try {

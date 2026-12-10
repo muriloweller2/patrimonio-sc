@@ -281,7 +281,7 @@ async function _termoCriarNaHora({ action, id, tipo, bens, motivo, destino, part
   await cacheSalvar('termo:' + id, { id, tipo, codigo: '', motivo, destino, termo_status: 'AGUARDANDO', link_termo: '', participantes,
     bens: bens.map(b => ({ patrimonio: b.patrimonio, descricao: b.descricao })) });
   await saidaAdicionar(action, id, { ...dados, rapido: true, base_url: new URL('termo.html', location.href).href });
-  await saidaAdicionar('lembrarPessoas', id, { pessoas });
+  await saidaAdicionar('lembrarPessoas', id, { pessoas, termo_id: id });
   // o bem já aparece fora/baixado nas listas (a sincronização confirma depois)
   const ids = new Set(bens.map(b => b.id));
   const todos = (await cacheLer('bens')) || [];
@@ -304,7 +304,7 @@ async function _termoComPendencias(t) {
   const erro = ops.find(o => o.erro);
   r._erro = erro ? erro.erro : '';
   r._criando = ops.some(o => o.action.startsWith('criarTermo'));
-  r._enviando = !erro && ops.some(o => o.action !== 'lembrarPessoas');
+  r._enviando = !erro && ops.some(o => !_SAIDA_SILENCIOSA.includes(o.action));
   ops.filter(o => o.action === 'assinarTermo' && !o.erro).forEach(o => _termoMarcarAssinado(r, o.dados.assinatura_id));
   return r;
 }
@@ -416,12 +416,12 @@ function _renderTermo() {
     ${!t._criando && !t._parcial && (!completo || !t.link_termo) ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
       <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink && !t._criando ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
-    ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando)).join(''))}
+    ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando && t._erro)).join(''))}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">${ic('sincronizar')} Atualizar</button>
     <div style="height:20px"></div>`;
 }
 
-function _htmlParticipante(p, cancelado, criando) {
+function _htmlParticipante(p, cancelado, recusado) {
   let estado, acoes = '';
   if (p.tipo === 'aprovacao') {
     if (p.resposta === 'APROVADO') estado = `<span class="tr-ok">${ic('check')} De acordo em ${escHTML(p.assinado_em)}</span>`;
@@ -429,10 +429,7 @@ function _htmlParticipante(p, cancelado, criando) {
     else if (p.expirado) estado = `<span class="tr-nao">${ic('relogio')} O link venceu</span>`;
     else estado = `<span class="tr-pend">${ic('ampulheta')} Aguardando o de acordo</span>`;
     if (p.resposta !== 'APROVADO') {
-      if (criando) {
-        // só libera o envio quando a planilha aceitou o termo (senão a pessoa abriria um link inválido)
-        acoes = `<button class="btn-secundario" style="flex:1" disabled>${ic('ampulheta')} Preparando o link…</button>`;
-      } else if (p.resposta === 'RECUSADO' || p.expirado) {
+      if (p.resposta === 'RECUSADO' || p.expirado) {
         acoes = `<button class="btn-secundario" style="flex:1" onclick="_trNovoLink('${p.id}')">${ic('sincronizar')} Gerar novo link</button>`;
       } else {
         acoes = `<button class="btn-primario btn-whats" style="flex:1" onclick="_trWhatsApp('${p.id}')">${ic('mensagem')} Enviar no WhatsApp</button>
@@ -446,7 +443,7 @@ function _htmlParticipante(p, cancelado, criando) {
       acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar agora</button>`;
     }
   }
-  if (cancelado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
+  if (cancelado || recusado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
   const tel = p.telefone ? ` · ${escHTML(_trTelVisivel(p.telefone))}` : '';
   return `<div class="tr-pessoa">
     <div class="tr-papel">${escHTML(p.rotulo)}</div>
@@ -456,6 +453,16 @@ function _htmlParticipante(p, cancelado, criando) {
   </div>`;
 }
 
+// Resumo do termo dentro do link (depois do #): a página abre com os botões sem esperar o servidor.
+// Só o que já vai escrito na mensagem. O servidor confere tudo quando a pessoa responde.
+function _trResumoLink(p) {
+  const t = _termo.atual, corta = (s, n) => String(s || '').slice(0, n);
+  const o = { c: t.codigo || '', n: corta(p.nome, 60), x: t.tipo === 'BAIXA' ? 1 : 0, m: corta(t.motivo, 100), d: corta(t.destino, 50),
+    b: t.bens.slice(0, 5).map(b => [b.patrimonio, corta(b.descricao, 45)]), q: t.bens.length };
+  const bytes = new TextEncoder().encode(JSON.stringify(o));
+  return '#' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 function _trMensagem(p) {
   const t = _termo.atual;
   const primeiro = String(p.nome || '').split(' ')[0];
@@ -463,8 +470,8 @@ function _trMensagem(p) {
   const bens = t.bens.map(b => `• ${b.patrimonio} – ${b.descricao || 'Bem'}`).join('\n');
   // Link logo no começo, em linha própria: o WhatsApp mostra azul e fácil de tocar
   return `Olá, ${primeiro}! 👋\n` +
-    `*${baixa ? 'Termo de desincorporação' : 'Termo de retirada'} ${t.codigo}* aguardando sua resposta.\n\n` +
-    `👉 *Toque no link para responder se está de acordo:*\n${p.link}\n\n` +
+    `*${baixa ? 'Termo de desincorporação' : 'Termo de retirada'}${t.codigo ? ' ' + t.codigo : ''}* aguardando sua resposta.\n\n` +
+    `👉 *Toque no link para responder se está de acordo:*\n${p.link}${_trResumoLink(p)}\n\n` +
     `${bens}\nMotivo: ${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}`;
 }
 
@@ -475,7 +482,8 @@ async function _trWhatsApp(id) {
     tel = _trTelCompleto(prompt(`WhatsApp de ${p.nome} (com DDD):`) || '');
     if (!tel) return;
     p.telefone = tel;
-    chamarBackend('novoLinkTermo', { assinatura_id: id, telefone: tel }).catch(() => {}); // abre o WhatsApp já
+    if (termoRapido()) saidaAdicionar('novoLinkTermo', _termo.atual.id, { assinatura_id: id, telefone: tel });
+    else chamarBackend('novoLinkTermo', { assinatura_id: id, telefone: tel }).catch(() => {});
   }
   window.open(`https://wa.me/${tel}?text=${encodeURIComponent(_trMensagem(p))}`, '_blank');
 }
