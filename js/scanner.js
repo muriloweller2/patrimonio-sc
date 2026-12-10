@@ -681,7 +681,7 @@ async function _scConcluir() {
     }
     const pdf = gerarPDFdeJPEGs(imgs);
     const blob = new Blob([pdf], { type: 'application/pdf' });
-    const data = new Date().toISOString().slice(0, 10);
+    const data = diaLocal();
     const doc = {
       id: crypto.randomUUID(),
       nome: `${_sc.tipo}_${data}_${Date.now() % 100000}.pdf`,

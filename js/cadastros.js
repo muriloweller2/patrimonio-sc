@@ -90,8 +90,8 @@ async function _renderCadTab() {
           <div class="cad-nome">${escHTML(item.nome)}</div>
           ${extra}
         </div>
-        <button onclick="_cadRenomear('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone" title="Editar">${ic('lapis')}</button>
-        <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"&#39;")}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
+        <button onclick="_cadRenomear('${item.id}','${escHTML(item.nome).replace(/'/g,"\\'")}')" class="btn-icone" title="Editar">${ic('lapis')}</button>
+        <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"\\'")}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
       </div>
     `;
   }).join('') + '</section>';
@@ -247,6 +247,8 @@ const _CAD_CHAVE = {
   empresa: 'empresas', transportadora: 'transportadoras', responsavelFinanceiro: 'responsaveisFinanceiro', pessoa: 'pessoas',
 };
 const _CAD_ROTULO = { grupo: 'grupo', subgrupo: 'subgrupo', setor: 'setor', local: 'local', empresa: 'empresa', transportadora: 'transportadora', responsavelFinanceiro: 'responsável', pessoa: 'pessoa' };
+const _CAD_FEM = new Set(['empresa', 'transportadora', 'pessoa']);
+const _cadNovoRot = (tipo, maiusc) => `${maiusc ? 'N' : 'n'}ov${_CAD_FEM.has(tipo) ? 'a' : 'o'} ${_CAD_ROTULO[tipo] || tipo}`;
 // cadastro "pai": subgrupo pertence a um grupo, local pertence a um setor
 const _CAD_PAI = { subgrupo: { tipo: 'grupo', campo: 'grupo_id' }, local: { tipo: 'setor', campo: 'setor_id' } };
 
@@ -258,6 +260,7 @@ async function cadastroDuplicado(tipo, nome, ignorarId) {
     normalizar(i.nome).replace(/\s+/g, ' ').trim() === n) || null;
 }
 
+let _cadUltimoErro = '';
 // Cria um cadastro (bloqueia nome repetido). Devolve o item criado, o existente ou null.
 async function salvarNovoCadastro(tipo, nome, paiId) {
   nome = String(nome || '').trim().replace(/\s+/g, ' ');
@@ -269,12 +272,19 @@ async function salvarNovoCadastro(tipo, nome, paiId) {
   try {
     await salvarCadastro(tipo, dados);
   } catch (e) {
+    // a planilha já tinha (salvo em outro aparelho, ou a resposta anterior se perdeu): usa o que está lá
+    if (/^Já existe/.test(e.message)) {
+      await carregarTudo().catch(() => {});
+      const la = await cadastroDuplicado(tipo, nome);
+      if (la) { mostrarToast(`"${la.nome}" já estava cadastrado ✓`, 'ok'); return la; }
+    }
     mostrarToast('Erro ao salvar: ' + e.message, 'erro');
+    _cadUltimoErro = e.message;
     return null;
   }
   const chave = _CAD_CHAVE[tipo];
   const itens = (await cacheLer(chave)) || [];
-  itens.push(dados);
+  if (!itens.some(i => i.id === dados.id)) itens.push(dados);
   await cacheSalvar(chave, itens);
   if (typeof carregarCacheBusca === 'function') carregarCacheBusca();
   mostrarToast(`${_CAD_ROTULO[tipo][0].toUpperCase() + _CAD_ROTULO[tipo].slice(1)} "${nome}" criado ✓`, 'ok');
@@ -297,7 +307,7 @@ async function abrirNovoCadastro(tipo, nomeInicial = '', onCriado) {
   window._novoCadCb = onCriado;
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-      <h3>Novo ${_CAD_ROTULO[tipo]}</h3>
+      <h3>${_cadNovoRot(tipo, true)}</h3>
       <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo">
@@ -341,7 +351,7 @@ const _buscaTipos = {};
 
 async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
   const lista = document.getElementById(listaId);
-  if (!lista) return;
+  if (!lista || lista.dataset.salvando) return; // cadastro novo sendo salvo: espera
   _buscaCallbacks[listaId] = onSelect;
   _buscaTipos[listaId] = tipo;
 
@@ -365,14 +375,14 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
   });
   const exato = texto.trim() && encontrados.some(i => normalizar(i.nome).trim() === norm);
   const rot = _CAD_ROTULO[tipo] || tipo;
-  const botaoNovo = `<div class="sugestao-item sugestao-novo" onclick="_buscaNovoInline('${listaId}')">＋ ${texto.trim() && !exato ? `Adicionar "${escHTML(texto.trim())}" como novo ${rot}` : `Novo ${rot}`}</div>`;
+  const botaoNovo = `<div class="sugestao-item sugestao-novo" onclick="_buscaNovoInline('${listaId}')">＋ ${texto.trim() && !exato ? `Adicionar "${escHTML(texto.trim())}" como ${_cadNovoRot(tipo)}` : _cadNovoRot(tipo, true)}</div>`;
 
   lista.innerHTML = botaoNovo + _buscaItens[listaId].map((item, idx) => {
     let extra = '';
     if (item._grupoNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._grupoNome)}</span>`;
     if (item._setorNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._setorNome)}</span>`;
     return `<div class="sugestao-item" onclick="_buscaCbIdx('${listaId}',${idx})">${escHTML(item.nome)}${extra}</div>`;
-  }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhum ${rot} encontrado</div>` : '');
+  }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">${_CAD_FEM.has(tipo) ? 'Nenhuma' : 'Nenhum'} ${rot} ${_CAD_FEM.has(tipo) ? 'encontrada' : 'encontrado'}</div>` : '');
 }
 
 function _buscaCbIdx(listaId, idx) {
@@ -400,7 +410,7 @@ async function _buscaNovoInline(listaId) {
       ${itens.map(i => `<option value="${i.id}">${escHTML(i.nome)}</option>`).join('')}</select>`;
   }
   lista.innerHTML = `<div class="sugestao-novo-form" onclick="event.stopPropagation()">
-    <div style="font-weight:600;margin-bottom:6px">Novo ${_CAD_ROTULO[tipo]}</div>
+    <div style="font-weight:600;margin-bottom:6px">${_cadNovoRot(tipo, true)}</div>
     <input id="${listaId}-novo-nome" type="text" class="campo-input" value="${escHTML(texto)}" placeholder="Nome"
       oninput="_buscaNovoAviso('${listaId}')" onkeydown="if(event.key==='Enter')_buscaNovoSalvar('${listaId}')">
     <div id="${listaId}-novo-aviso" style="font-size:calc(12px * var(--ft, 1));color:#d9483b;margin-top:4px"></div>
@@ -430,10 +440,26 @@ async function _buscaNovoSalvar(listaId) {
   const tipo = _buscaTipos[listaId];
   const nome = document.getElementById(`${listaId}-novo-nome`)?.value;
   const pai = document.getElementById(`${listaId}-novo-pai`)?.value || '';
-  const item = await salvarNovoCadastro(tipo, nome, pai);
-  if (!item || item._existente) { _buscaNovoAviso(listaId); return; }
   const lista = document.getElementById(listaId);
-  if (lista) lista.innerHTML = '';
+  if (!lista || lista.dataset.salvando) return;
+  const cb = _buscaCallbacks[listaId];
+  const btn = [...lista.querySelectorAll('button')].pop();
+  lista.dataset.salvando = '1'; // não fecha nem redesenha até a planilha responder
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+  _cadUltimoErro = '';
+  let item = null;
+  try { item = await salvarNovoCadastro(tipo, nome, pai); } finally { delete lista.dataset.salvando; }
+  if (!item || item._existente) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar'; }
+    await _buscaNovoAviso(listaId);
+    const av = document.getElementById(`${listaId}-novo-aviso`);
+    if (!item && av && _cadUltimoErro) av.textContent = `⚠️ Não foi salvo: ${_cadUltimoErro}`;
+    return;
+  }
+  if (!lista.isConnected) return; // saiu da tela: o cadastro já está na lista
+  lista.innerHTML = '';
+  cb?.(item.id, item.nome, item);
+  return;
   _buscaCallbacks[listaId]?.(item.id, item.nome, item);
 }
 
@@ -446,6 +472,27 @@ async function criarCadastroGenerico(tipo, nome, listaId) {
   _buscaCallbacks[listaId]?.(item.id, item.nome, item);
 }
 
+// Mudou o texto à mão: a escolha anterior deixa de valer (senão salvava o item antigo sem avisar)
+document.addEventListener('input', e => {
+  if (e.isTrusted && e.target.tagName === 'INPUT' && /buscaCadastro/.test(e.target.getAttribute('oninput') || '')) {
+    e.target.closest('.campo-grupo')?.querySelectorAll('input[type="hidden"]').forEach(h => { h.value = ''; });
+  }
+}, true);
+
+// Digitou o nome inteiro e saiu do campo sem tocar na lista: escolhe o item, se só houver um com esse nome
+document.addEventListener('focusout', e => {
+  const t = e.target;
+  if (t.tagName !== 'INPUT' || !/buscaCadastro/.test(t.getAttribute('oninput') || '')) return;
+  const grupo = t.closest('.campo-grupo'), lista = grupo?.querySelector('.lista-sugestoes'), hid = grupo?.querySelector('input[type="hidden"]');
+  if (!lista || !hid) return;
+  setTimeout(() => {
+    if (!t.isConnected || document.activeElement === t || hid.value || lista.dataset.salvando || lista.querySelector('.sugestao-novo-form')) return;
+    const n = normalizar(t.value.trim());
+    const iguais = n ? (_buscaItens[lista.id] || []).filter(i => normalizar(i.nome).trim() === n) : [];
+    if (iguais.length === 1) _buscaCbIdx(lista.id, _buscaItens[lista.id].indexOf(iguais[0]));
+  }, 400);
+});
+
 // Ao tocar num campo de busca de cadastro, já mostra a lista; tocar fora fecha.
 document.addEventListener('focusin', e => {
   const t = e.target;
@@ -455,7 +502,7 @@ document.addEventListener('focusin', e => {
 });
 document.addEventListener('pointerdown', e => {
   document.querySelectorAll('.lista-sugestoes').forEach(l => {
-    if (!l.innerHTML) return;
+    if (!l.innerHTML || l.dataset.salvando) return;
     const grupo = l.closest('.campo-grupo') || l.parentElement;
     if (grupo && !grupo.contains(e.target)) l.innerHTML = '';
   });

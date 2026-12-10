@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10a
+// Versão: 2026-12-10b
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -379,7 +379,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10a',
+    versao_backend: '2026-12-10b',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -624,7 +624,7 @@ function salvarIncorporacao(dados, email) {
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? bem[k] : '');
+  const linha = header.map(k => bem[k] !== undefined ? _celTxt(k, bem[k]) : '');
   abaBens.appendRow(linha);
 
   // Registrar movimentação
@@ -676,7 +676,7 @@ function salvarAlteracao(dados, email) {
     if (muda(campo)) {
       alteracoes[campo] = { antes: bem[campo], depois: dados[campo] };
       const col = header.indexOf(campo) + 1;
-      abaBens.getRange(rowIndex, col).setValue(dados[campo]);
+      abaBens.getRange(rowIndex, col).setValue(_celPat(campo, dados[campo]));
     }
   }
 
@@ -984,7 +984,7 @@ function salvarRascunho(dados, email) {
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? bem[k] : '');
+  const linha = header.map(k => bem[k] !== undefined ? _celTxt(k, bem[k]) : '');
   abaBens.appendRow(linha);
   return { ok: true, id, pasta_drive: pastaId };
 }
@@ -2140,7 +2140,10 @@ function _pat(v) {
 }
 const COLS_PAT = ['patrimonio', 'patrimonio_alternativo', 'patrimonio_lido'];
 // O apóstrofo faz o Sheets guardar como texto e não comer os zeros
-function _celPat(k, v) { return COLS_PAT.includes(k) && v !== '' && v !== null && v !== undefined ? "'" + _pat(v) : v; }
+function _celPat(k, v) { return COLS_PAT.includes(k) && v !== '' && v !== null && v !== undefined ? "'" + _pat(v) : _celTxt(k, v); }
+// Nº de série, modelo etc.: o Sheets transformava "00123" em 123, "10-12" em data e "=x" em fórmula
+const COLS_TXT = ['numero_serie', 'modelo', 'marca', 'descricao', 'observacoes'];
+function _celTxt(k, v) { return COLS_TXT.includes(k) && typeof v === 'string' && /^\s*[\d=+\-@.,']/.test(v) ? "'" + v : v; }
 
 // Corrige a coluna inteira (formato texto + 6 dígitos)
 function _normalizarNumerosBens(aba) {

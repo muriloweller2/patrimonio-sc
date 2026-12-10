@@ -3,7 +3,11 @@
 let _enviando = false;
 
 // Adicionar operação à fila
+let _ultimoEnf = null; // toque duplo no botão: o mesmo registro em menos de 2 s não entra duas vezes
 async function enfileirar(action, dados, opcoesExtra = {}) {
+  const chave = JSON.stringify([action, { ...dados, id: '' }]);
+  if (_ultimoEnf && _ultimoEnf.chave === chave && Date.now() - _ultimoEnf.em < 2000) return;
+  _ultimoEnf = { chave, em: Date.now() };
   const item = await filaAdicionar({
     action,
     bem_id: dados.id || dados.bem_id || '',
@@ -37,12 +41,12 @@ async function renderizarPendencias() {
   // Agrupar por dia
   const porDia = {};
   for (const item of itens.sort((a, b) => a.quando.localeCompare(b.quando))) {
-    const dia = item.quando.slice(0, 10);
+    const dia = diaLocal(item.quando);
     if (!porDia[dia]) porDia[dia] = [];
     porDia[dia].push(item);
   }
 
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
   let html = '';
   for (const [dia, grupo] of Object.entries(porDia).sort().reverse()) {
     const antigo = dia < hoje;
@@ -64,7 +68,7 @@ function itemPendenciaHTML(item) {
     INVENTARIO_ITEM: ['prancheta', 'azul', 'Inventário'], ANEXO: ['clipe', 'azul', 'Anexo'],
     INVENTARIO: ['prancheta', 'azul', 'Inventário'], COMPONENTE: ['etiqueta', 'azul', 'Componente'], ETIQUETA: ['etiqueta', 'azul', 'Etiqueta impressa'],
   }[item.action] || ['documento', 'azul', item.action];
-  const hora = item.quando.slice(11, 16);
+  const hora = new Date(item.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const d = item.data || {};
   const desc = [d.patrimonio, d.descricao].filter(Boolean).join(' · ') || item.id.slice(0, 8);
   const editavel = ['RASCUNHO', 'INCORPORACAO'].includes(item.action);
@@ -185,7 +189,7 @@ async function _processarEnvio(ids) {
         mostrarToast(`${erros} item(s) com erro — veja a lista`, 'erro');
         _atualizarStatusConexao('erro');
       }
-      if (typeof carregarTudo === 'function') carregarTudo().catch(() => {});
+      if (typeof carregarTudo === 'function') carregarTudo().then(() => _atualizarContadoresTela()).catch(() => {});
     } catch (err) {
       mostrarToast('Erro de conexão: ' + err.message, 'erro');
       _atualizarStatusConexao('erro');
@@ -289,11 +293,13 @@ async function cancelarItemFila(id) {
     i.quando > item.quando && i.estado === 'pendente'
   );
 
-  if (posteriores.length > 0) {
-    const ok = confirm(`Este item tem ${posteriores.length} operação(ões) posterior(es) do mesmo bem. Cancelar todas?`);
-    if (!ok) return;
-    for (const p of posteriores) await filaRemover(p.id);
-  }
+  const d = item.data || {}, nFotos = (item.fotos || []).length;
+  const nome = [d.patrimonio, d.descricao].filter(Boolean).join(' · ');
+  const ok = confirm(`Apagar este registro que ainda não foi enviado?${nome ? `\n\n${nome}` : ''}`
+    + (nFotos ? `\n${nFotos === 1 ? '1 foto será perdida.' : `${nFotos} fotos serão perdidas.`}` : '')
+    + (posteriores.length ? `\n\nTambém serão apagadas ${posteriores.length} operação(ões) posterior(es) do mesmo bem.` : ''));
+  if (!ok) return;
+  for (const p of posteriores) await filaRemover(p.id);
 
   await filaRemover(id);
   await renderizarPendencias();
@@ -311,8 +317,8 @@ async function _atualizarBadgePendencias() {
   });
 
   // Aviso de itens antigos na tela inicial
-  const hoje = new Date().toISOString().slice(0, 10);
-  const antigos = itens.filter(i => i.quando.slice(0, 10) < hoje);
+  const hoje = diaLocal();
+  const antigos = itens.filter(i => diaLocal(i.quando) < hoje);
   const alertas = document.getElementById('alertas-inicio');
   if (alertas) {
     const alerta = document.getElementById('alerta-fila-antiga');

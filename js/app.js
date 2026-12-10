@@ -223,7 +223,7 @@ async function _atualizarContadoresTela() {
 
   // Desincorporações do mês
   const des = (await cacheLer('desincorporacoes')) || [];
-  const mesAtual = new Date().toISOString().slice(0, 7);
+  const mesAtual = diaLocal().slice(0, 7);
   const doMes = des.filter(d => String(d.data || d.criado_em || '').slice(0, 7) === mesAtual).length;
   const aguardando = des.filter(d => d.termo_status && d.termo_status !== 'COMPLETO' && !String(d.termo_status).startsWith('RECUSADO')).length;
   _setText('total-desinc-mes', doMes);
@@ -558,7 +558,7 @@ async function completarRascunhoServidor(bemId) {
   if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
   const fila = (await filaListar()) || [];
   if (fila.some(i => i.bem_id === bemId)) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes', 'erro'); return; }
-  iniciarIncorporacao({ ...bem, data: String(bem.criado_em || '').slice(0, 10) }, null, bem);
+  iniciarIncorporacao({ ...bem, data: diaLocal(bem.criado_em || '') }, null, bem);
 }
 
 // Abre um item da fila (Enviar / Rascunhos) para completar ou corrigir com calma
@@ -579,7 +579,7 @@ async function _preencherFormInc(d) {
     const btn = [...document.querySelectorAll('#tela-incorporacao .btn-estado')].find(b => b.textContent.trim() === d.estado_conservacao);
     if (btn) selecionarEstado(d.estado_conservacao, btn);
   }
-  if (d.data && d.data !== new Date().toISOString().slice(0, 10)) {
+  if (d.data && d.data !== diaLocal()) {
     const el = document.getElementById('inc-data'); if (el) verificarDataRetroativa(el, 'btn-salvar-inc');
   }
   if (d.grupo_id) {
@@ -720,7 +720,7 @@ function _htmlFormIncorporacao() {
   </div>
   <div class="campo-grupo">
     <label>Data do registro</label>
-    <input type="date" id="inc-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
+    <input type="date" id="inc-data" class="campo-input" value="${diaLocal()}"
       onchange="verificarDataRetroativa(this, 'btn-salvar-inc')">
   </div>
   <div class="campo-grupo">
@@ -748,7 +748,7 @@ function _lerFormInc() {
     estado_conservacao: v('inc-estado'),
     marca: v('inc-marca'), modelo: v('inc-modelo'), numero_serie: v('inc-serie'),
     observacoes: v('inc-observacoes'),
-    data: v('inc-data') || new Date().toISOString().slice(0, 10),
+    data: v('inc-data') || diaLocal(),
   };
 }
 
@@ -834,15 +834,22 @@ function validarPatrimonioInput(input) {
 function buscaCadastro(tipo, texto, listaId) {
   return buscaCadastroGenerico(tipo, texto, listaId, (id, nome, item) => {
     selecionarCadastro(tipo, id, nome);
-    // escolheu subgrupo/local com pai → preenche grupo/setor se vazio
-    if (tipo === 'subgrupo' && item?.grupo_id && !document.getElementById('inc-grupo-id')?.value) {
+    // o grupo/setor acompanha o subgrupo/local escolhido (o servidor recusa se não combinarem)
+    if (tipo === 'subgrupo' && item?.grupo_id) {
       const g = (_gruposCached || []).find(x => x.id === item.grupo_id);
       if (g) selecionarCadastro('grupo', g.id, g.nome);
     }
-    if (tipo === 'local' && item?.setor_id && !document.getElementById('inc-setor-id')?.value) {
+    if (tipo === 'local' && item?.setor_id) {
       const st = (_setoresCached || []).find(x => x.id === item.setor_id);
       if (st) selecionarCadastro('setor', st.id, st.nome);
     }
+    // trocou o grupo/setor: limpa o subgrupo/local que era de outro
+    const limpar = (filho, lista, pai) => {
+      const atual = (lista || []).find(x => x.id === document.getElementById(`inc-${filho}-id`)?.value);
+      if (atual?.[pai] && atual[pai] !== id) selecionarCadastro(filho, '', '');
+    };
+    if (tipo === 'grupo') limpar('subgrupo', _subgruposCached, 'grupo_id');
+    if (tipo === 'setor') limpar('local', _locaisCached, 'setor_id');
   });
 }
 
@@ -1081,7 +1088,7 @@ async function _checarMudancasTermos() {
 // Retirada com previsão de retorno vencida: avisa uma vez por bem e por data
 async function _checarAtrasos() {
   try {
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = diaLocal();
     const bens = ((await cacheLer('bens')) || []).filter(b => b.status === 'FORA DO HOSPITAL');
     const rets = (await cacheLer('retiradas')) || [];
     const itens = (await cacheLer('retiradaItens')) || [];

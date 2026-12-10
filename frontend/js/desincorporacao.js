@@ -18,7 +18,7 @@ async function iniciarDesincorporacao(id) {
 }
 
 function _htmlFormDes() {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
   return `
     ${cabForm("voltarTela('inicio')", 'Desincorporar', 'Baixa definitiva')}
     <button class="btn-link form-link-topo" onclick="iniciarListaDesincorporacoes()">📄 Ver desincorporações e termos</button>
@@ -251,7 +251,7 @@ function _desColetar() {
     bens_ids: _des.bens.map(b => b.id),
     motivo: _desMotivoTexto(),
     destino: document.getElementById('des-destino')?.value.trim() || '',
-    data: document.getElementById('des-data')?.value || new Date().toISOString().slice(0, 10),
+    data: document.getElementById('des-data')?.value || diaLocal(),
     observacoes: document.getElementById('des-obs')?.value.trim() || '',
     // resumo para a lista de Pendências
     patrimonio: _des.bens.map(b => b.patrimonio).slice(0, 3).join(', ') + (n > 3 ? ` +${n - 3}` : ''),

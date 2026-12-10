@@ -22,18 +22,31 @@ async function chamarBackend(action, dados = {}) {
 
 // ── CARGA INICIAL ─────────────────────────────────────────────
 
+// Cadastros salvos enquanto uma sincronização estava a caminho: a resposta dela ainda não os tem,
+// então entram de novo na lista (senão sumiam da tela logo depois de salvos)
+let _cadRecentes = [];
+function _comCadRecentes(chave, lista, inicio) {
+  for (const r of _cadRecentes) {
+    if (r.chave !== chave || r.em < inicio) continue;
+    const i = lista.findIndex(x => x.id === r.dados.id);
+    if (i >= 0) lista[i] = { ...lista[i], ...r.dados }; else lista.push({ ...r.dados });
+  }
+  return lista;
+}
+
 async function carregarTudo() {
+  const inicio = Date.now();
   const res = await chamarBackend('carregarTudo');
   // Salvar em cache local
   await cacheSalvar('bens', res.bens || []);
-  await cacheSalvar('setores', res.setores || []);
-  await cacheSalvar('locais', res.locais || []);
-  await cacheSalvar('grupos', res.grupos || []);
-  await cacheSalvar('subgrupos', res.subgrupos || []);
-  await cacheSalvar('empresas', res.empresas || []);
-  await cacheSalvar('transportadoras', res.transportadoras || []);
-  await cacheSalvar('responsaveisFinanceiro', res.responsaveisFinanceiro || []);
-  await cacheSalvar('pessoas', res.pessoas || []);
+  await cacheSalvar('setores', _comCadRecentes('setores', res.setores || [], inicio));
+  await cacheSalvar('locais', _comCadRecentes('locais', res.locais || [], inicio));
+  await cacheSalvar('grupos', _comCadRecentes('grupos', res.grupos || [], inicio));
+  await cacheSalvar('subgrupos', _comCadRecentes('subgrupos', res.subgrupos || [], inicio));
+  await cacheSalvar('empresas', _comCadRecentes('empresas', res.empresas || [], inicio));
+  await cacheSalvar('transportadoras', _comCadRecentes('transportadoras', res.transportadoras || [], inicio));
+  await cacheSalvar('responsaveisFinanceiro', _comCadRecentes('responsaveisFinanceiro', res.responsaveisFinanceiro || [], inicio));
+  await cacheSalvar('pessoas', _comCadRecentes('pessoas', res.pessoas || [], inicio));
   await cacheSalvar('usuarios', res.usuarios || []);
   await cacheSalvar('config', res.config || []);
   await cacheSalvar('retiradas', res.retiradas || []);
@@ -64,7 +77,9 @@ async function salvarCadastro(tipo, dados) {
   };
   const action = acoes[tipo];
   if (!action) throw new Error(`Tipo desconhecido: ${tipo}`);
-  return chamarBackend(action, dados);
+  const res = await chamarBackend(action, dados);
+  _cadRecentes.push({ chave: _CAD_CHAVE[tipo], dados: { ...dados }, em: Date.now() });
+  return res;
 }
 
 // ── ENVIO DA FILA ─────────────────────────────────────────────

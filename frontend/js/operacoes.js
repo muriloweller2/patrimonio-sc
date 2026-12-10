@@ -38,7 +38,7 @@ async function _htmlFormAlteracao(bem) {
       <div class="campo-grupo">
         <label class="campo-label">Subgrupo *</label>
         <input type="text" id="alt-subgrupo" class="campo-input" value="${escHTML(sub?.nome || '')}" autocomplete="off"
-          oninput="buscaCadastroGenerico('subgrupo',this.value,'alt-subgrupo-lista',(id,nome,item)=>{document.getElementById('alt-subgrupo-id').value=id;document.getElementById('alt-subgrupo').value=nome;document.getElementById('alt-subgrupo-lista').innerHTML='';if(item?.grupo_id&&!document.getElementById('alt-grupo-id').value){document.getElementById('alt-grupo-id').value=item.grupo_id}})">
+          oninput="buscaCadastroGenerico('subgrupo',this.value,'alt-subgrupo-lista',(id,nome,item)=>{document.getElementById('alt-subgrupo-id').value=id;document.getElementById('alt-subgrupo').value=nome;document.getElementById('alt-subgrupo-lista').innerHTML='';if(item?.grupo_id){document.getElementById('alt-grupo-id').value=item.grupo_id;document.getElementById('alt-grupo').value=item._grupoNome||''}})">
         <input type="hidden" id="alt-subgrupo-id" value="${escHTML(bem.subgrupo_id || '')}">
         <div id="alt-subgrupo-lista" class="lista-sugestoes"></div>
       </div>
@@ -83,7 +83,7 @@ async function _htmlFormAlteracao(bem) {
 
     <div class="campo-grupo">
       <label class="campo-label">Data do registro</label>
-      <input type="date" id="alt-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
+      <input type="date" id="alt-data" class="campo-input" value="${diaLocal()}"
         onchange="verificarDataRetroativa(this,'btn-alt')">
     </div>
 
@@ -124,7 +124,7 @@ async function _salvarAlteracao(bemId) {
     numero_serie: document.getElementById('alt-serie')?.value.trim() || '',
     valor: document.getElementById('alt-valor')?.value.trim() || '',
     observacoes: document.getElementById('alt-obs')?.value.trim() || '',
-    data: document.getElementById('alt-data')?.value || new Date().toISOString().slice(0, 10),
+    data: document.getElementById('alt-data')?.value || diaLocal(),
   });
   navegar('inicio');
 }
@@ -179,7 +179,7 @@ async function _htmlFormTransferencia(bemInicial) {
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Data</label>
-      <input type="date" id="trf-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
+      <input type="date" id="trf-data" class="campo-input" value="${diaLocal()}"
         onchange="verificarDataRetroativa(this,'btn-trf')">
     </div>`)}
 
@@ -233,7 +233,7 @@ async function _salvarTransferencia() {
     setor_destino_id: document.getElementById('trf-setor-id')?.value || '',
     local_destino_id: localDestId,
     motivo: document.getElementById('trf-motivo')?.value.trim() || '',
-    data: document.getElementById('trf-data')?.value || new Date().toISOString().slice(0, 10),
+    data: document.getElementById('trf-data')?.value || diaLocal(),
   });
   navegar('inicio');
 }
@@ -246,7 +246,7 @@ function confirmarBaixa(id) { iniciarDesincorporacao(id); }
 // ── Helper: data retroativa ──────────────────────────────────────
 
 function verificarDataRetroativa(input, btnId) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
   const btn = document.getElementById(btnId);
   if (btn) {
     btn.classList.toggle('btn-retroativo', !!input.value && input.value !== hoje);

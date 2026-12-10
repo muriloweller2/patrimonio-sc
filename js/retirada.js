@@ -59,7 +59,7 @@ function _htmlFormRetirada() {
       </div>
       <input type="hidden" id="ret-previsao">
       <input id="ret-data-custom" type="date" class="campo-input" style="display:none;margin-top:8px"
-        min="${new Date().toISOString().slice(0,10)}"
+        min="${diaLocal()}"
         onchange="document.getElementById('ret-previsao').value=this.value">
       <div id="ret-previsao-info" class="form-dica"></div>
     </div>`)}
@@ -83,7 +83,7 @@ function _htmlFormRetirada() {
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Data da retirada</label>
-      <input type="date" id="ret-data" class="campo-input" value="${new Date().toISOString().slice(0,10)}"
+      <input type="date" id="ret-data" class="campo-input" value="${diaLocal()}"
         onchange="verificarDataRetroativa(this,'btn-ret-termo')">
     </div>`)}
 
@@ -248,7 +248,7 @@ function _retSelecionarPrazo(prazo, btn) {
   const dias = parseInt(prazo);
   const data = new Date();
   data.setDate(data.getDate() + dias);
-  const isoData = data.toISOString().slice(0, 10);
+  const isoData = diaLocal(data);
   document.getElementById('ret-previsao').value = isoData;
   if (info) info.textContent = `Previsto para: ${data.toLocaleDateString('pt-BR')}`;
 }
@@ -259,7 +259,12 @@ function _retColetar() {
   const motivo = document.getElementById('ret-motivo-tipo')?.value;
   const motivoDet = document.getElementById('ret-motivo-det')?.value.trim();
   const nomePessoa = document.getElementById('ret-retirou-nome')?.value.trim();
-  if (!empresaId) { mostrarToast('Informe a empresa destino', 'erro'); return null; }
+  if (!empresaId) {
+    const txt = document.getElementById('ret-empresa')?.value.trim();
+    mostrarToast(document.getElementById('ret-empresa-lista')?.dataset.salvando ? 'Aguarde: a empresa ainda está sendo salva'
+      : txt ? `Empresa "${txt}": escolha na lista ou toque em Adicionar` : 'Informe a empresa destino', 'erro');
+    return null;
+  }
   if (!motivo) { mostrarToast('Selecione o motivo', 'erro'); return null; }
   if (motivo === 'Outro' && !motivoDet) { mostrarToast('Informe o detalhe do motivo', 'erro'); return null; }
   if (!nomePessoa) { mostrarToast('Informe quem está retirando', 'erro'); return null; }
@@ -275,7 +280,7 @@ function _retColetar() {
     retirado_por_pessoa_id: document.getElementById('ret-retirou-pid')?.value || '',
     transportadora_id: document.getElementById('ret-transp-id')?.value || '',
     bens_ids: _ret.bens.map(b => b.id),
-    data: document.getElementById('ret-data')?.value || new Date().toISOString().slice(0, 10),
+    data: document.getElementById('ret-data')?.value || diaLocal(),
   };
 }
 
@@ -322,7 +327,7 @@ async function _htmlForaHospital() {
     `;
   }
 
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = diaLocal();
 
   return `
     <div class="pagina-cabecalho">
@@ -402,7 +407,7 @@ async function registrarRetorno(id) {
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Data do retorno</label>
-      <input type="date" id="ret-data-retorno" class="campo-input" value="${new Date().toISOString().slice(0,10)}">
+      <input type="date" id="ret-data-retorno" class="campo-input" value="${diaLocal()}">
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Observações (opcional)</label>
@@ -418,7 +423,7 @@ async function registrarRetorno(id) {
 async function _confirmarRetorno(bemId) {
   await enfileirar('RETORNO', {
     bem_id: bemId,
-    data: document.getElementById('ret-data-retorno')?.value || new Date().toISOString().slice(0, 10),
+    data: document.getElementById('ret-data-retorno')?.value || diaLocal(),
     observacoes: document.getElementById('ret-obs-retorno')?.value.trim() || '',
   });
   fecharModal();

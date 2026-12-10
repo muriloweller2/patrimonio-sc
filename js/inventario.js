@@ -496,7 +496,7 @@ async function _invTransferir(leituraId) {
   await enfileirar('TRANSFERENCIA', {
     bem_id: bem.id, setor_destino_id: dest.setor_id || '', local_destino_id: dest.id,
     motivo: `Inventário: ${inv.nome}`, inventario_id: inv.id,
-    data: new Date().toISOString().slice(0, 10),
+    data: diaLocal(),
   }, { silencioso: true });
   bem.setor_id = dest.setor_id || ''; bem.local_id = dest.id;
   await cacheSalvar('bens', bens);
@@ -514,7 +514,7 @@ async function _invCriarRascunho(leituraId) {
   await enfileirar('RASCUNHO', {
     id: crypto.randomUUID(), patrimonio: l.patrimonio_lido, descricao: '',
     grupo_id: '', subgrupo_id: '', setor_id: loc?.setor_id || '', local_id: l.local_encontrado_id,
-    status: 'RASCUNHO', data: new Date().toISOString().slice(0, 10),
+    status: 'RASCUNHO', data: diaLocal(),
   }, { silencioso: true });
   await _invGravarLeitura(inv, { ...l, observacao: 'rascunho criado' });
   mostrarToast('Rascunho criado: complete em Pendências', 'ok');

@@ -64,6 +64,10 @@ async function _levIniciarScan() {
   if (!localId) { mostrarToast('Selecione o local', 'erro'); return; }
   _lev.setorId = setorId; _lev.localId = localId;
   _lev.setorNome = document.getElementById('lev-setor')?.value || '';
+  // o setor é sempre o do local (o servidor recusa se não combinarem)
+  const _loc = ((await cacheLer('locais')) || []).find(l => l.id === localId);
+  const _set = _loc?.setor_id && ((await cacheLer('setores')) || []).find(s => s.id === _loc.setor_id);
+  if (_set) { _lev.setorId = _set.id; _lev.setorNome = _set.nome; }
   _lev.localNome = document.getElementById('lev-local')?.value || '';
   _lev.bens = [];
   _levLiberarFotos(); Object.assign(_levAtual, { patrimonio: null, foto: null, fotos: [], subgrupoId: null, subgrupoNome: '', grupoId: null, grupoNome: '' });
@@ -84,7 +88,7 @@ async function _htmlLevScan() {
   }
   const botoesSubgrupos = favSubs.map(s => {
     const g = grupos.find(g => g.id === s.grupo_id);
-    return `<button class="btn-subgrupo-rapido" data-sid="${s.id}" onclick="_levSelecionarSubgrupo('${s.id}','${escHTML(s.nome).replace(/'/g, '&#39;')}','${s.grupo_id || ''}','${escHTML(g?.nome || '').replace(/'/g, '&#39;')}',this)">
+    return `<button class="btn-subgrupo-rapido" data-sid="${s.id}" onclick="_levSelecionarSubgrupo('${s.id}','${escHTML(s.nome).replace(/'/g, "\\'")}','${s.grupo_id || ''}','${escHTML(g?.nome || '').replace(/'/g, "\\'")}',this)">
       <span>${escHTML(s.nome)}</span>
       ${g ? `<small>${escHTML(g.nome)}</small>` : ''}
     </button>`;
@@ -287,7 +291,7 @@ async function _levSalvar() {
     setor_id: _lev.setorId || '',
     local_id: _lev.localId || '',
     status: 'RASCUNHO',
-    data: new Date().toISOString().slice(0, 10),
+    data: diaLocal(),
   };
   const fotos = _levAtual.fotos.map(({ url_local, url_editada, estado, ...f }, i) => ({ ...f, ordem: i, marcacoes: estado ? JSON.stringify(estado) : '' }));
   await enfileirar('RASCUNHO', dados, { fotos });
