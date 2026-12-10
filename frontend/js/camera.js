@@ -744,6 +744,12 @@ function abrirCameraIncorporacao(campo) {
       const bens = (await cacheLer('bens')) || [];
       const existe = bens.find(b => mesmoPat(b, num));
       const inp = document.getElementById(campo === 'patrimonio' ? 'inc-patrimonio' : 'inc-patrimonio-alt');
+      if (_incCopia) { // cópia: avisa no próprio formulário, sem sair dele
+        if (inp) inp.value = num;
+        await verificarNumeroInc();
+        if (existe) mostrarToast(`Nº ${num} já existe${existe.status === 'BAIXADO' ? ' (bem DESINCORPORADO)' : ''}`, 'erro');
+        return;
+      }
       if (existe && existe.status === 'BAIXADO') {
         if (inp) inp.value = '';
         mostrarToast(`Nº ${num} é de um bem DESINCORPORADO e nunca pode ser reutilizado`, 'erro');
@@ -757,6 +763,7 @@ function abrirCameraIncorporacao(campo) {
       } else if (campo === 'alt' && existe) {
         mostrarToast(`Nº ${num} já usado em outro bem`, 'erro');
       }
+      verificarNumeroInc();
     },
   });
 }

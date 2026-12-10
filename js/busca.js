@@ -196,7 +196,7 @@ function cardBemHTML(bem, textoBusca) {
     ? `<span class="ponto-estado chip-${escHTML(bem.estado_conservacao)}" title="${escHTML(bem.estado_conservacao)}"></span>` : '';
 
   return `
-  <button class="item-bem${st === 'BAIXADO' ? ' item-bem-baixado' : ''}" onclick="abrirBem('${bem.id}')">
+  <button class="item-bem${st === 'BAIXADO' ? ' item-bem-baixado' : ''}" data-bem="${bem.id}" onclick="abrirBem('${bem.id}')">
     ${foto
       ? `<img class="item-bem-foto" src="${escHTML(foto)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=&quot;item-bem-foto item-bem-sem-foto&quot;>📦</span>'">`
       : `<span class="item-bem-foto item-bem-sem-foto">📦</span>`}
@@ -207,6 +207,58 @@ function cardBemHTML(bem, textoBusca) {
     <span class="pill ${pill[1]}">${escHTML(pill[0])}</span>
   </button>`;
 }
+
+// ── MENU DO BEM (segurar o dedo, ou botão direito no computador) ──
+
+async function abrirMenuBem(bemId) {
+  const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId);
+  if (!bem) return;
+  const st = bem.status || 'ATIVO';
+  const item = (icone, cor, rotulo, fn) => `
+    <button class="menu-bem-item" onclick="fecharModal();${fn}('${bem.id}')"><span class="ficha-linha-ic ${cor}">${ic(icone)}</span><span>${rotulo}</span></button>`;
+  const copia = item('documento', 'c-verde', 'Fazer cópia', 'copiarBem');
+  const acoes = st === 'RASCUNHO' ? item('check', 'c-verde', 'Completar cadastro', 'completarRascunhoServidor')
+    : st === 'BAIXADO' ? copia + item('termo', 'c-vermelho', 'Ver termo', 'termoDaBaixa')
+    : st === 'FORA DO HOSPITAL' ? copia + item('desfazer', 'c-laranja', 'Registrar retorno', 'registrarRetorno') + item('termo', 'c-azul', 'Ver termo', 'termoDoBem')
+    : copia + item('lapis', 'c-azul', 'Editar', 'editarBem') + item('transferir', 'c-roxo', 'Transferir', 'iniciarTransferencia')
+      + item('caminhao', 'c-laranja', 'Retirar para manutenção', 'iniciarRetirada') + item('camera', 'c-verde', 'Adicionar foto', 'anexarFotoBem')
+      + item('etiqueta', 'c-azul', 'Etiqueta', 'iniciarEtiquetas') + item('lixeira', 'c-vermelho', 'Desincorporar', 'iniciarDesincorporacao');
+  document.activeElement?.blur?.();
+  abrirModal(`
+    <div class="menu-bem-cab">
+      <div><span class="texto-suave">Patrimônio ${escHTML(bem.patrimonio || '—')}</span><h3>${escHTML(bem.descricao || 'Sem descrição')}</h3></div>
+      <button onclick="fecharModal()" class="btn-quadrado" title="Fechar">${ic('fechar')}</button>
+    </div>
+    <div class="menu-bem-lista">${acoes}</div>`);
+}
+
+(() => {
+  let timer = null, x = 0, y = 0, segurou = false, toque = false;
+  const cartao = e => e.target.closest?.('#resultados-busca .item-bem[data-bem]');
+  const cancelar = () => { clearTimeout(timer); timer = null; };
+  const abrir = c => {
+    cancelar();
+    if (toque) { if (segurou) return; segurou = true; try { navigator.vibrate?.(30); } catch (e) {} }
+    abrirMenuBem(c.dataset.bem);
+  };
+  document.addEventListener('pointerdown', e => {
+    cancelar(); segurou = false; toque = e.pointerType !== 'mouse';
+    const c = cartao(e);
+    if (!c || !toque || !e.isPrimary) return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => abrir(c), 500);
+  });
+  document.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) cancelar(); });
+  document.addEventListener('pointerup', cancelar);
+  document.addEventListener('pointercancel', cancelar); // rolou a lista
+  document.addEventListener('contextmenu', e => {
+    const c = cartao(e);
+    if (c) { e.preventDefault(); abrir(c); }
+    else if (segurou) e.preventDefault();
+  });
+  // Ao soltar o dedo depois de segurar, não abre a ficha nem fecha o menu
+  document.addEventListener('click', e => { if (segurou && e.detail) { segurou = false; e.preventDefault(); e.stopPropagation(); } }, true);
+})();
 
 function escolherStatusBusca(btn) {
   document.querySelectorAll('#chips-status .chip-st').forEach(b => b.classList.toggle('ativo', b === btn));

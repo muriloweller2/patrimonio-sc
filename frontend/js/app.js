@@ -490,10 +490,47 @@ function _textoMov(m, c) {
 // _incFila: item da fila sendo completado/corrigido (rascunho do levantamento ou incorporação ainda não enviada)
 let _incFila = null;
 let _incServ = null; // rascunho que já está na planilha (completar pela ficha)
+let _incCopia = null; // { patrimonio, serie, feitos }: cadastro aberto como cópia de outro bem
 
-function iniciarIncorporacao(dadosIniciais, filaItem, bemServidor) {
+// Cópia de um bem: abre o cadastro preenchido, sem número, placa antiga, série, data e fotos
+async function copiarBem(bemId) {
+  const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId);
+  if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
+  _abrirCopia(bem, { patrimonio: bem.patrimonio, serie: String(bem.numero_serie || ''), feitos: 0 });
+}
+
+function _abrirCopia(d, copia) {
+  const campos = ['descricao', 'grupo_id', 'subgrupo_id', 'setor_id', 'local_id', 'estado_conservacao', 'marca', 'modelo', 'observacoes'];
+  iniciarIncorporacao(Object.fromEntries(campos.map(c => [c, d[c]])), null, null, copia);
+  for (let el = document.getElementById('tela-incorporacao'); el; el = el.parentElement) el.scrollTop = 0;
+}
+
+function copiaUsarSerie() {
+  const el = document.getElementById('inc-serie');
+  if (el && _incCopia) el.value = _incCopia.serie;
+}
+
+// Aviso na hora: o número digitado ou lido já existe (inclusive em bem desincorporado)
+async function verificarNumeroInc() {
+  for (const alvo of ['inc-patrimonio', 'inc-patrimonio-alt']) {
+    const inp = document.getElementById(alvo), aviso = document.getElementById(alvo + '-erro');
+    if (!inp || !aviso) continue;
+    const num = inp.value;
+    let rep = null;
+    if (/^\d{6}$/.test(num)) {
+      rep = await procurarPatrimonioRepetido(num, _incFila?.id);
+      if (inp.value !== num) continue; // mudou enquanto procurava
+      if (rep?.onde === 'bem' && rep.bem?.id === (_incServ?.id || _incFila?.data?.id || _incFila?.bem_id)) rep = null;
+    }
+    aviso.textContent = rep ? `${num}: ${[rep.texto, rep.descricao].filter(Boolean).join(' · ')}` : '';
+    aviso.classList.toggle('oculto', !rep);
+  }
+}
+
+function iniciarIncorporacao(dadosIniciais, filaItem, bemServidor, copia) {
   _incFila = filaItem || null;
   _incServ = bemServidor || null;
+  _incCopia = copia || null;
   navegar('incorporacao');
   document.getElementById('tela-incorporacao').innerHTML = _htmlFormIncorporacao();
   fotosInit('inc-fotos-lista');
@@ -573,12 +610,13 @@ async function _preencherFormInc(d) {
 
 function _htmlFormIncorporacao() {
   const rasc = _incFila?.action === 'RASCUNHO' || !!_incServ;
-  const titulo = rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
-  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('pendencias')" : "voltarTela('inicio')";
+  const titulo = _incCopia ? 'Cópia de bem' : rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
+  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('pendencias')" : _incCopia ? "voltarTela('busca')" : "voltarTela('inicio')";
   const cam = (q) => `<button class="btn-quadrado form-btn-cam" onclick="abrirCameraIncorporacao('${q}')" title="Escanear">${ic('camera')}</button>`;
   return `
   ${cabForm(voltar, titulo, rasc ? 'Rascunho do levantamento' : 'Novo cadastro')}
   ${rasc ? `<p class="form-intro">Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
+  ${_incCopia ? `<p class="form-intro">${_incCopia.feitos ? `<b>${_incCopia.feitos} ${_incCopia.feitos === 1 ? 'cópia salva' : 'cópias salvas'}.</b> ` : ''}Copiado do bem <b>${escHTML(_incCopia.patrimonio || '')}</b>. Informe o novo número e tire a foto.</p>` : ''}
 
   ${formCard('Identificação', 'caixa', 'verde', `
   <div class="campo-grupo">
@@ -586,7 +624,7 @@ function _htmlFormIncorporacao() {
     <div class="form-campo-linha">
       <input type="text" id="inc-patrimonio" class="campo-input campo-numero"
         placeholder="000000" maxlength="6" inputmode="numeric"
-        oninput="validarPatrimonioInput(this)">
+        oninput="validarPatrimonioInput(this);verificarNumeroInc()">
       ${cam('patrimonio')}
     </div>
     <span id="inc-patrimonio-erro" class="campo-erro oculto"></span>
@@ -596,9 +634,11 @@ function _htmlFormIncorporacao() {
     <label>Patrimônio alternativo <span class="form-opc">placa antiga</span></label>
     <div class="form-campo-linha">
       <input type="text" id="inc-patrimonio-alt" class="campo-input campo-numero"
-        placeholder="Opcional" maxlength="6" inputmode="numeric">
+        placeholder="Opcional" maxlength="6" inputmode="numeric"
+        oninput="validarPatrimonioInput(this);verificarNumeroInc()">
       ${cam('alternativo')}
     </div>
+    <span id="inc-patrimonio-alt-erro" class="campo-erro oculto"></span>
   </div>
   <div class="campo-grupo">
     <label>Descrição *</label>
@@ -675,6 +715,7 @@ function _htmlFormIncorporacao() {
     <div class="campo-grupo">
       <label>Nº de série</label>
       <input type="text" id="inc-serie" class="campo-input" placeholder="Opcional">
+      ${_incCopia?.serie ? `<button class="btn-secundario" style="margin-top:6px" onclick="copiaUsarSerie()">Usar o mesmo do original</button>` : ''}
     </div>
   </div>
   <div class="campo-grupo">
@@ -691,6 +732,7 @@ function _htmlFormIncorporacao() {
   <button id="btn-salvar-inc" class="btn-primario btn-incorporar w100" style="margin-top:8px" onclick="salvarIncorporacao()">
     ${rasc ? '✓ Finalizar cadastro' : _incFila ? 'Salvar correção' : 'Salvar bem'}
   </button>
+  ${_incCopia ? `<button id="btn-salvar-outra" class="btn-secundario w100" style="margin-top:8px" onclick="salvarIncorporacao(true)">Salvar e fazer outra</button>` : ''}
   <div style="height:20px"></div>`;
 }
 
@@ -734,7 +776,14 @@ async function salvarRascunhoForm() {
   mostrarToast('Rascunho atualizado ✓', 'ok');
 }
 
-async function salvarIncorporacao() {
+let _salvandoInc = false;
+async function salvarIncorporacao(fazerOutra) {
+  if (_salvandoInc) return; // toque duplo
+  _salvandoInc = true;
+  try { await _salvarIncorporacao(fazerOutra); } finally { _salvandoInc = false; }
+}
+
+async function _salvarIncorporacao(fazerOutra) {
   const d = _lerFormInc();
   if (!/^\d{6}$/.test(d.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return; }
   if (d.patrimonio_alternativo && !/^\d{6}$/.test(d.patrimonio_alternativo)) { mostrarToast('Patrimônio alternativo deve ter 6 dígitos', 'erro'); return; }
@@ -770,6 +819,8 @@ async function salvarIncorporacao() {
   await enfileirar('INCORPORACAO', d, { fotos, docs: obterDocsForm() });
   fotosInit('inc-fotos-lista');
   docsInit('inc-docs-lista');
+  if (_incCopia && fazerOutra) { _abrirCopia(d, { ..._incCopia, feitos: _incCopia.feitos + 1 }); return; }
+  if (_incCopia) { _incCopia = null; navegar('busca'); return; }
   navegar('inicio');
 }
 
