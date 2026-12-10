@@ -15,6 +15,7 @@ async function iniciarDesincorporacao(id) {
     if (bem) _desIncluir(bem);
   }
   _desRenderizarBens();
+  cienciaAdd('des-ci', {}, false); // já abre o campo de quem deve ter ciência
 }
 
 function _htmlFormDes() {
@@ -284,7 +285,8 @@ async function _desFotosTermo() {
 
 async function _desSalvarSemTermo() {
   const dados = _desColetar();
-  if (!dados || !_desConfirmar(dados.bens_ids.length)) return;
+  if (!dados) return;
+  if (!confirm('Sem termo, ninguém será avisado nem dará o de acordo.\n\nContinuar sem termo?') || !_desConfirmar(dados.bens_ids.length)) return;
   await enfileirar('DESINCORPORACAO', dados, { fotos: await _desFotosTermo(), docs: obterDocsForm() });
   fotosInit('des-fotos'); docsInit('des-docs');
   _des.bens = [];
@@ -303,6 +305,10 @@ async function _desGerarTermo() {
   if (await bemComPendencia(_des.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
   const docs = obterDocsForm();
   if (docs.length && !_servidorTem('2026-12-10d')) { mostrarToast('Para enviar documentos, atualize o Codigo.gs e toque em Sincronizar', 'erro'); return; }
+  if (!ciencia.length && !confirm('Ninguém foi escolhido para dar ciência da desincorporação.\n\nGerar o termo mesmo assim?')) {
+    document.getElementById('des-ci')?.scrollIntoView({ block: 'center' });
+    return;
+  }
   if (!_desConfirmar(dados.bens_ids.length)) return;
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
 
@@ -380,7 +386,8 @@ async function iniciarListaDesincorporacoes() {
             <div style="font-size:calc(12px * var(--ft, 1));opacity:.7;margin-top:2px">${itens.filter(i => i.desincorporacao_id === d.id).map(i => { const b = porId[i.bem_id]; return b ? `${escHTML(b.patrimonio)} ${escHTML(b.descricao || '')}${i.estornado_em ? ' <b style="color:#d9822b">(estornado)</b>' : ''}` : ''; }).filter(Boolean).join(' · ')}</div>
             <div style="font-size:calc(12px * var(--ft, 1));margin-top:4px">${chip(d.termo_status)}</div>
           </div>
-          ${d.termo_status ? `<button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="abrirTermo('${d.id}')">📄 Termo</button>` : ''}
+          ${d.termo_status ? `<button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="abrirTermo('${d.id}')">📄 Termo</button>` : d.status === 'ESTORNADA' ? ''
+            : `<button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="cienciaPedirDepois('${d.id}', true)">📝 Gerar termo</button>`}
         </div>
       </div>`;
     }).join('')}`;
@@ -434,8 +441,9 @@ async function termoDaBaixa(bemId) {
   // a baixa vigente (não estornada) e mais recente; termos estornados ficam só no histórico
   const d = itens.filter(i => i.bem_id === bemId && !i.estornado_em)
     .map(i => des.find(x => x.id === i.desincorporacao_id))
-    .filter(x => x && x.termo_status)
+    .filter(Boolean)
     .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
   if (!d) { mostrarToast('Esta baixa não tem termo', 'info'); return; }
+  if (!d.termo_status) { cienciaPedirDepois(d.id, true); return; }
   abrirTermo(d.id);
 }

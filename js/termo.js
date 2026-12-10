@@ -43,7 +43,7 @@ function cienciaHTML(id) {
   </div>`;
 }
 
-function cienciaAdd(id, p = {}) {
+function cienciaAdd(id, p = {}, focar = true) {
   const pre = `${id}${_ciN[id] = (_ciN[id] || 0) + 1}`;
   const div = document.createElement('div');
   div.className = 'ciencia-item';
@@ -63,7 +63,7 @@ function cienciaAdd(id, p = {}) {
         value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">
     </div>`;
   document.getElementById(id).appendChild(div);
-  if (!p.nome) document.getElementById(`${pre}-nome`)?.focus();
+  if (!p.nome && focar) document.getElementById(`${pre}-nome`)?.focus();
 }
 
 function cienciaColetar(id) {
@@ -272,6 +272,55 @@ async function _retGerarTermo() {
   }
 }
 
+// ── PEDIR CIÊNCIA DEPOIS ────────────────────────────────────────
+// Termo que já existe: mais alguém precisa ficar ciente. Registro sem termo: cria o termo agora.
+// O registro de retirada/desincorporação não muda.
+const _ciDepois = { id: '', novo: false, ids: {} };
+function cienciaPedirDepois(id, novo) {
+  if (!_servidorTem('2026-12-10f')) { mostrarToast('Para pedir a ciência agora, atualize o Codigo.gs e toque em Sincronizar', 'erro'); return; }
+  _ciDepois.id = id; _ciDepois.novo = !!novo;
+  _ciDepois.ids = { retirante: crypto.randomUUID(), patrimonio: crypto.randomUUID() };
+  abrirModal(`
+    ${cabModal(novo ? 'Gerar termo' : 'Pedir ciência', 'termo', 'verde', novo ? 'Escolha quem deve ficar ciente' : 'Quem mais deve ficar ciente?')}
+    ${cienciaHTML('tm-ci')}
+    ${novo ? `<label class="aj-linha" style="margin-bottom:6px">
+      <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
+      <input type="checkbox" id="tm-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}>
+    </label>
+    <div class="campo-grupo"><input type="text" id="tm-eu-nome" class="campo-input" placeholder="Nome do responsável pelo patrimônio" autocomplete="off"
+      value="${escHTML(ajuste('nome') || '')}"></div>` : ''}
+    <div class="modal-botoes">
+      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
+      <button id="tm-ok" class="btn-primario" style="flex:1" onclick="_cienciaDepoisSalvar()">${novo ? 'Gerar termo' : 'Adicionar'}</button>
+    </div>`);
+  cienciaAdd('tm-ci', {}, false);
+}
+
+async function _cienciaDepoisSalvar() {
+  const ciencia = cienciaColetar('tm-ci');
+  if (!ciencia.length) { mostrarToast('Escolha quem deve ter ciência', 'erro'); return; }
+  const euNome = document.getElementById('tm-eu-assino')?.checked ? document.getElementById('tm-eu-nome').value.trim() : '';
+  if (document.getElementById('tm-eu-assino')?.checked && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
+  if (!navigator.onLine) { mostrarToast('Precisa de internet para pedir a ciência', 'erro'); return; }
+  const id = _ciDepois.id, btn = document.getElementById('tm-ok');
+  // o mesmo id se tocar de novo depois de uma queda: a pessoa não entra duas vezes
+  ciencia.forEach(p => { const k = 'c:' + normalizar(p.nome); p.assinatura_id = _ciDepois.ids[k] = _ciDepois.ids[k] || crypto.randomUUID(); });
+  btn.disabled = true; btn.textContent = 'Enviando...';
+  try {
+    const t = await chamarBackend('pedirCiencia', { termo_id: id, ciencia, retirante_assinatura_id: _ciDepois.ids.retirante,
+      patrimonio: euNome ? { nome: euNome, assinatura_id: _ciDepois.ids.patrimonio } : null, base_url: new URL('termo.html', location.href).href });
+    await cacheSalvar('termo:' + id, t);
+    _trGuardarStatusLocal(t).catch(() => {});
+    saidaAdicionar('lembrarPessoas', id, { termo_id: id, pessoas: [...ciencia.map(p => ({ ...p, cargo_padrao: 'Administração' })), ...(euNome ? [{ nome: euNome, cargo_padrao: 'Patrimônio' }] : [])] });
+    fecharModal();
+    mostrarToast('Agora toque em "Enviar no WhatsApp" ✓', 'ok');
+    abrirTermo(id);
+  } catch (e) {
+    mostrarToast('Erro: ' + e.message, 'erro');
+    btn.disabled = false; btn.textContent = 'Tentar de novo';
+  }
+}
+
 // ── TELA DO TERMO ───────────────────────────────────────────────
 
 const _TR_ROTULO = { ciencia: 'CIÊNCIA DA ADMINISTRAÇÃO', retirante: 'RESPONSÁVEL PELA RETIRADA', patrimonio: 'RESPONSÁVEL PELO PATRIMÔNIO' };
@@ -421,7 +470,8 @@ function _renderTermo() {
     ${!t._criando && !t._parcial && (!completo || !t.link_termo) ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
       <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink && !t._criando ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
-    ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando && t._erro)).join(''))}
+    ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando && t._erro)).join('') || '<p class="texto-suave texto-centro" style="padding:8px">Ninguém foi escolhido para dar ciência.</p>')}
+    ${!t._criando && !t._parcial && !t._erro && !st.startsWith('CANCELADO') ? `<button class="btn-secundario w100" onclick="cienciaPedirDepois('${escHTML(t.id)}', false)">＋ Adicionar pessoa para dar ciência</button>` : ''}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">${ic('sincronizar')} Atualizar</button>
     <div style="height:20px"></div>`;
 }

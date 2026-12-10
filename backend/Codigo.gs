@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10e
+// Versão: 2026-12-10f
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -240,6 +240,7 @@ function doPost(e) {
       case 'lembrarPessoas':     return resposta(lembrarPessoas(data, quem));
       case 'novidadesTermos':    return resposta(novidadesTermos(data || {}));
       case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
+      case 'pedirCiencia':       return resposta(pedirCiencia(data, quem));
       case 'assinarTermo':       return resposta(assinarTermo(data, quem));
       case 'gerarPdfTermo':      return resposta(gerarPdfTermoAgora(data));
 
@@ -381,7 +382,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10e',
+    versao_backend: '2026-12-10f',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -1410,6 +1411,28 @@ function novoLinkTermo(dados) {
   if (dados.telefone !== undefined) atualizarLinhaPorId('Assinaturas', a.id, { telefone: _telTxt(dados.telefone) });
   _atualizarStatusTermo(a.termo_id);
   return { ok: true };
+}
+
+// Pede a ciência de mais alguém num termo que já existe, ou cria o termo de um registro feito sem ele.
+// Os ids vêm do app: repetir o envio não repete a pessoa.
+function pedirCiencia(dados, quem) {
+  _garantirColunasTermo();
+  const info = _docTermo(dados.termo_id);
+  if (!info) return { ok: false, erro: 'Registro não encontrado na planilha' };
+  if (_termoCancelado(info)) return { ok: false, erro: 'Termo cancelado: a desincorporação foi estornada' };
+  const pessoas = (dados.ciencia || []).filter(p => p && String(p.nome || '').trim())
+    .map(p => ({ papel: 'ciencia', nome: String(p.nome).trim(), telefone: p.whatsapp, cargo: p.cargo || '', id: p.assinatura_id }));
+  if (!pessoas.length) return { ok: false, erro: 'Escolha quem vai dar ciência' };
+  const novo = !info.doc.termo_status;
+  if (novo && info.tipo === 'RETIRADA' && info.doc.retirado_por_nome) {
+    pessoas.push({ papel: 'retirante', nome: info.doc.retirado_por_nome, documento: info.doc.retirado_por_documento, id: dados.retirante_assinatura_id });
+  }
+  if (novo && dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome, id: dados.patrimonio.assinatura_id });
+  const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
+  _gravarAssinaturas(pessoas, info.tipo, info.doc.id, String(dados.base_url || obterUrlApp() || ''), expira, quem);
+  // o PDF pronto não tem as pessoas novas: será gerado de novo
+  atualizarLinhaPorId(info.aba, info.doc.id, { termo_pdf: '', termo_status: 'AGUARDANDO' });
+  return _finalizarTermo(info.doc.id, info.doc.codigo, true);
 }
 
 function assinarTermo(dados, quem) {
