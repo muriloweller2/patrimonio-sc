@@ -616,7 +616,7 @@ function _htmlFormIncorporacao() {
   return `
   ${cabForm(voltar, titulo, rasc ? 'Rascunho do levantamento' : 'Novo cadastro')}
   ${rasc ? `<p class="form-intro">Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
-  ${_incCopia ? `<p class="form-intro">${_incCopia.feitos ? `<b>${_incCopia.feitos} ${_incCopia.feitos === 1 ? 'cópia salva' : 'cópias salvas'}.</b> ` : ''}Copiado do bem <b>${escHTML(_incCopia.patrimonio || '')}</b>. Informe o novo número e tire a foto.</p>` : ''}
+  ${_incCopia ? `<p class="form-intro">${_incCopia.feitos ? `<b>${_incCopia.feitos} ${_incCopia.feitos === 1 ? 'cópia salva' : 'cópias salvas'}.</b> ` : ''}Copiado do bem <b>${escHTML(_incCopia.patrimonio || '')}</b>. Informe o novo número.</p>` : ''}
 
   ${formCard('Identificação', 'caixa', 'verde', `
   <div class="campo-grupo">
@@ -687,13 +687,13 @@ function _htmlFormIncorporacao() {
     <input type="hidden" id="inc-estado">
   </div>`)}
 
-  ${formCard('Fotos *', 'camera', 'laranja', `
+  ${formCard('Fotos', 'camera', 'laranja', `
   <div class="campo-grupo">
     <div id="inc-fotos-serv" class="inc-fotos-serv"></div>
     <div id="inc-fotos-lista"></div>
     <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
-    <p class="form-dica">Pelo menos 1. Toque numa foto para legenda, marcações, ordem ou apagar.</p>
-  </div>`, 'mín. 1')}
+    <p class="form-dica">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
+  </div>`, 'opcional')}
 
   ${formCard('Documentos', 'documento', 'azul', `
   <div class="campo-grupo">
@@ -795,8 +795,6 @@ async function _salvarIncorporacao(fazerOutra) {
   if (!d.local_id)           { mostrarToast('Selecione o local', 'erro'); return; }
   if (!d.estado_conservacao) { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
   const fotos = obterFotosForm();
-  const fotosServ = _incServ ? ((await cacheLer('fotos')) || []).filter(f => f.bem_id === _incServ.id).length : 0;
-  if (fotos.length === 0 && !fotosServ) { mostrarToast('Adicione pelo menos uma foto', 'erro'); return; }
 
   // Número repetido (ignora o próprio item da fila que está sendo completado)
   for (const num of [d.patrimonio, d.patrimonio_alternativo].filter(Boolean)) {

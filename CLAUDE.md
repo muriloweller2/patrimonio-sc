@@ -271,7 +271,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 | **Grupo** e **Subgrupo** | **Sim** | Com busca e "+" |
 | **Setor** e **Local** | **Sim** | Com busca e "+" |
 | **Estado de conservação** | **Sim** | `ÓTIMO` `BOM` `REGULAR` `RUIM` `PÉSSIMO` (botões) |
-| **Fotos** | **Sim, pelo menos 1** | Quantas precisar, com legenda |
+| **Fotos** | Não (decisão do usuário, 10/12/2026) | Quantas precisar, com legenda |
 | Marca, modelo, nº de série, valor, observações | Não | |
 | Documentos (nota fiscal, termo de doação) | Não | Scanner de documentos (5.12) |
 | Status | **Não aparece na tela** | Todo bem novo nasce `ATIVO` |
