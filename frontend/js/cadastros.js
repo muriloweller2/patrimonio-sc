@@ -1,20 +1,19 @@
 // patrimonio-sc — Tela de Cadastros (Etapa 3 / spec 5.2)
 
-let _cadTab = 'setores';
+let _cadTab = 'pessoas';
 const _cadChaves = {
   setores: 'setores', locais: 'locais', grupos: 'grupos', subgrupos: 'subgrupos',
   empresas: 'empresas', transportadoras: 'transportadoras', responsaveisFinanceiro: 'responsaveisFinanceiro',
-  pessoas: 'pessoas',
+  pessoas: 'pessoas', pessoasEmpresas: 'pessoas',
 };
 const _cadTipos = {
   setores: 'setor', locais: 'local', grupos: 'grupo', subgrupos: 'subgrupo',
   empresas: 'empresa', transportadoras: 'transportadora', responsaveisFinanceiro: 'responsavelFinanceiro',
-  pessoas: 'pessoa',
+  pessoas: 'pessoa', pessoasEmpresas: 'pessoa',
 };
 const _cadNomes = {
-  setores: 'Setores', locais: 'Locais', grupos: 'Grupos', subgrupos: 'Subgrupos',
-  pessoas: 'Pessoas',
-  empresas: 'Empresas', transportadoras: 'Transportadoras', responsaveisFinanceiro: 'Responsáveis',
+  pessoas: 'Pessoas do hospital', empresas: 'Empresas', pessoasEmpresas: 'Pessoas das empresas', transportadoras: 'Transportadoras',
+  setores: 'Setores', locais: 'Locais', grupos: 'Grupos', subgrupos: 'Subgrupos', responsaveisFinanceiro: 'Responsáveis',
 };
 
 async function iniciarCadastros() {
@@ -52,13 +51,19 @@ function _mudarCadTab(tab) {
 async function _renderCadTab() {
   const lista = document.getElementById('cad-lista');
   if (!lista) return;
-  const chave = _cadChaves[_cadTab];
+  const tab = _cadTab;
+  const pessoas = (await cacheLer('pessoas')) || [];
+  const onde = await cadVinculos();
+  const chave = _cadChaves[tab];
   const itens = (await cacheLer(chave)) || [];
+  if (tab !== _cadTab) return; // trocou de aba enquanto lia
   const busca = normalizar(document.getElementById('cad-busca')?.value || '');
   const filtrados = itens
     .filter(i => i.ativo !== false && String(i.ativo).toUpperCase() !== 'FALSE' &&
-      (!busca || normalizar(`${i.nome} ${i.cargo || ''}`).includes(busca)))
+      (!busca || normalizar(`${i.nome} ${i.cargo || ''} ${_cadTipos[tab] === 'pessoa' ? onde.nome(i.empresa_id) : ''} ${_cadGente(pessoas, i.id, tab).map(p => p.nome).join(' ')}`).includes(busca)))
     .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+
+  if (_cadTipos[tab] === 'pessoa') { lista.innerHTML = _cadPessoasHTML(filtrados, tab, onde); return; }
 
   if (filtrados.length === 0) {
     lista.innerHTML = `<div class="form-vazio">Nenhum item encontrado</div>`;
@@ -69,7 +74,7 @@ async function _renderCadTab() {
   const grupos = _cadTab === 'subgrupos' ? (await cacheLer('grupos')) || [] : [];
   const setores = _cadTab === 'locais' ? (await cacheLer('setores')) || [] : [];
 
-  const icTab = { setores: 'hospital', locais: 'local', grupos: 'pastas', subgrupos: 'pasta', empresas: 'caixa', transportadoras: 'caminhao', responsaveisFinanceiro: 'usuario', pessoas: 'usuario' }[_cadTab] || 'pasta';
+  const icTab = { setores: 'hospital', locais: 'local', grupos: 'pastas', subgrupos: 'pasta', empresas: 'caixa', transportadoras: 'caminhao', responsaveisFinanceiro: 'usuario' }[_cadTab] || 'pasta';
   lista.innerHTML = `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-azul">${ic(icTab)}</span><span>${_cadNomes[_cadTab] || ''}</span><span class="form-card-sub">${filtrados.length}</span></div>` + filtrados.map(item => {
     let extra = '';
     if (_cadTab === 'subgrupos' && item.grupo_id) {
@@ -80,9 +85,10 @@ async function _renderCadTab() {
       const s = setores.find(s => s.id === item.setor_id);
       if (s) extra = `<div class="cad-sub">${escHTML(s.nome)}</div>`;
     }
-    if (_cadTab === 'pessoas') {
-      const partes = [item.cargo, item.whatsapp ? _trTelVisivel(item.whatsapp) : '', item.documento ? 'Doc. ' + item.documento : ''].filter(Boolean);
-      if (partes.length) extra = `<div class="cad-sub">${escHTML(partes.join(' · '))}</div>`;
+    const comGente = tab === 'empresas' || tab === 'transportadoras';
+    if (comGente) {
+      const gente = _cadGente(pessoas, item.id, tab);
+      extra = `<div class="cad-sub">${gente.length ? `${gente.length} pessoa${gente.length > 1 ? 's' : ''}: ${escHTML(gente.map(p => p.nome).join(', '))}` : 'Nenhuma pessoa ligada'}</div>`;
     }
     return `
       <div class="cad-item">
@@ -90,6 +96,7 @@ async function _renderCadTab() {
           <div class="cad-nome">${escHTML(item.nome)}</div>
           ${extra}
         </div>
+        ${comGente ? `<button onclick="_pessoaForm('', '${item.id}')" class="btn-icone" title="Adicionar pessoa">${ic('usuario')}${ic('mais')}</button>` : ''}
         <button onclick="_cadRenomear('${item.id}','${escHTML(item.nome).replace(/'/g,"\\'")}')" class="btn-icone" title="Editar">${ic('lapis')}</button>
         <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"\\'")}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
       </div>
@@ -98,7 +105,7 @@ async function _renderCadTab() {
 }
 
 function _cadNovo() {
-  if (_cadTab === 'pessoas') { _pessoaForm(); return; }
+  if (_cadTipos[_cadTab] === 'pessoa') { _pessoaForm('', _cadTab === 'pessoas' ? VINC_HOSPITAL : ''); return; }
   const nomeTipo = _cadTipos[_cadTab] || 'item';
   const nomeLabel = _cadNomes[_cadTab] || 'Item';
   const extraHtml = _cadTab === 'locais' ? `
@@ -147,7 +154,6 @@ async function _cadSalvarNovo() {
 }
 
 function _cadRenomear(id, nomeAtual) {
-  if (_cadTab === 'pessoas') { _pessoaForm(id); return; }
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>Renomear</h3>
@@ -185,11 +191,12 @@ async function _cadSalvarRenome(id) {
 }
 
 async function _cadDesativar(id, nome) {
-  if (!confirm(`Desativar "${nome}"? O item não aparecerá mais nas buscas.`)) return;
   const chave = _cadChaves[_cadTab];
   const itens = (await cacheLer(chave)) || [];
   const item = itens.find(i => i.id === id);
   if (!item) return;
+  nome = item.nome;
+  if (!confirm(`Desativar "${nome}"? O item não aparecerá mais nas buscas.`)) return;
   try { await salvarCadastro(_cadTipos[_cadTab], { ...item, ativo: false }); }
   catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
   item.ativo = false;
@@ -200,8 +207,99 @@ async function _cadDesativar(id, nome) {
 
 // ── Pessoas: nome, cargo, WhatsApp e documento ──────────────────
 
-async function _pessoaForm(id) {
+// Onde a pessoa trabalha (empresa_id): 'HOSPITAL', o id da empresa/transportadora, ou vazio (ainda não informado)
+const VINC_HOSPITAL = 'HOSPITAL';
+const _cadAtivo = x => x.ativo !== false && String(x.ativo).toUpperCase() !== 'FALSE';
+
+async function cadVinculos() {
+  const emp = (await cacheLer('empresas')) || [], tra = (await cacheLer('transportadoras')) || [];
+  const mapa = {};
+  [...emp, ...tra].forEach(e => { mapa[e.id] = e.nome; });
+  const ordem = l => l.filter(_cadAtivo).sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+  return {
+    empresas: ordem(emp), transportadoras: ordem(tra),
+    nome: id => !id ? '' : id === VINC_HOSPITAL ? 'Hospital' : mapa[id] || 'Empresa excluída',
+  };
+}
+
+// Pessoas ligadas a uma empresa ou transportadora
+function _cadGente(pessoas, id, tab) {
+  if (tab !== 'empresas' && tab !== 'transportadoras') return [];
+  return pessoas.filter(p => p.empresa_id === id && _cadAtivo(p)).sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
+}
+
+function _cadPessoasHTML(pessoas, tab, onde) {
+  const linha = p => {
+    const partes = [p.cargo, p.whatsapp ? _trTelVisivel(p.whatsapp) : '', p.documento ? 'Doc. ' + p.documento : ''].filter(Boolean);
+    const semVinc = !p.empresa_id;
+    return `<div class="cad-item" ${semVinc ? 'style="flex-wrap:wrap"' : ''}>
+      <div class="cad-item-txt"><div class="cad-nome">${escHTML(p.nome)}</div>${partes.length ? `<div class="cad-sub">${escHTML(partes.join(' · '))}</div>` : ''}</div>
+      <button onclick="_pessoaForm('${p.id}')" class="btn-icone" title="Editar">${ic('lapis')}</button>
+      <button onclick="_cadDesativar('${p.id}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
+      ${semVinc ? `<div style="display:flex;gap:8px;width:100%">
+        <button class="btn-secundario" style="flex:1" onclick="_pessoaVincular('${p.id}', this)">${ic('hospital')} Do hospital</button>
+        <button class="btn-secundario" style="flex:1" onclick="_pessoaForm('${p.id}', '', true)">${ic('caixa')} De empresa</button></div>` : ''}
+    </div>`;
+  };
+  const cartao = (titulo, icone, cor, ps) => `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-${cor}">${ic(icone)}</span><span>${escHTML(titulo)}</span><span class="form-card-sub">${ps.length}</span></div>${ps.map(linha).join('')}</section>`;
+
+  let html = '';
+  if (tab === 'pessoas') {
+    const doHosp = pessoas.filter(p => p.empresa_id === VINC_HOSPITAL);
+    if (doHosp.length) html += cartao('Pessoas do hospital', 'hospital', 'azul', doHosp);
+  } else {
+    const ids = [...new Set(pessoas.map(p => p.empresa_id).filter(id => id && id !== VINC_HOSPITAL))]
+      .sort((a, b) => normalizar(onde.nome(a)).localeCompare(normalizar(onde.nome(b))));
+    ids.forEach(id => {
+      const transp = onde.transportadoras.some(t => t.id === id);
+      html += cartao(onde.nome(id), transp ? 'caminhao' : 'caixa', transp ? 'laranja' : 'azul', pessoas.filter(p => p.empresa_id === id));
+    });
+  }
+  const sem = pessoas.filter(p => !p.empresa_id);
+  if (sem.length) html = cartao('Diga onde trabalham', 'alerta', 'laranja', sem) + html;
+  return html || '<div class="form-vazio">Nenhuma pessoa encontrada</div>';
+}
+
+// O vínculo só existe no Codigo.gs novo; com o antigo ele se perderia sem avisar
+function _vinculoPronto() {
+  if (_servidorTem('2026-12-10e')) return true;
+  mostrarToast('Para separar as pessoas, atualize o Codigo.gs e toque em Sincronizar', 'erro');
+  return false;
+}
+
+async function _pessoaGuardar(dados) {
+  await salvarCadastro('pessoa', dados);
+  const itens = (await cacheLer('pessoas')) || [];
+  const i = itens.findIndex(x => x.id === dados.id);
+  if (i >= 0) itens[i] = { ...itens[i], ...dados }; else itens.push(dados);
+  await cacheSalvar('pessoas', itens);
+}
+
+async function _pessoaVincular(id, btn) {
+  if (!_vinculoPronto()) return;
+  const p = ((await cacheLer('pessoas')) || []).find(x => x.id === id);
+  if (!p) return;
+  btn.disabled = true;
+  try { await _pessoaGuardar({ id: p.id, nome: p.nome, ativo: true, empresa_id: VINC_HOSPITAL }); }
+  catch (e) { btn.disabled = false; mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
+  mostrarToast(`${p.nome}: hospital ✓`, 'ok');
+  _renderCadTab();
+}
+
+function _pessoaOndeMudou() {
+  const nova = document.getElementById('pes-onde')?.value === 'NOVA';
+  const g = document.getElementById('pes-nova-grupo');
+  if (g) g.style.display = nova ? 'block' : 'none';
+  if (nova) document.getElementById('pes-nova-emp')?.focus();
+}
+
+// vinculo: o que já vem escolhido ao cadastrar; soEmpresa: foco na escolha da empresa
+async function _pessoaForm(id, vinculo = '', soEmpresa = false) {
   const p = id ? ((await cacheLer('pessoas')) || []).find(x => x.id === id) || {} : {};
+  const onde = await cadVinculos();
+  const atual = p.empresa_id || vinculo;
+  const op = (v, n) => `<option value="${escHTML(v)}" ${v === atual ? 'selected' : ''}>${escHTML(n)}</option>`;
+  const conhecido = !atual || atual === VINC_HOSPITAL || [...onde.empresas, ...onde.transportadoras].some(e => e.id === atual);
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3>${id ? 'Editar pessoa' : 'Nova pessoa'}</h3>
@@ -209,6 +307,16 @@ async function _pessoaForm(id) {
     </div>
     <div class="campo-grupo"><label class="campo-label">Nome *</label>
       <input id="pes-nome" type="text" class="campo-input" value="${escHTML(p.nome || '')}"></div>
+    <div class="campo-grupo"><label class="campo-label">Onde trabalha *</label>
+      <select id="pes-onde" class="campo-input" onchange="_pessoaOndeMudou()">
+        <option value="">Escolha...</option>
+        ${soEmpresa ? '' : op(VINC_HOSPITAL, 'Hospital')}
+        ${conhecido ? '' : op(atual, onde.nome(atual) + ' (desativada)')}
+        ${onde.empresas.length ? `<optgroup label="Empresas">${onde.empresas.map(e => op(e.id, e.nome)).join('')}</optgroup>` : ''}
+        ${onde.transportadoras.length ? `<optgroup label="Transportadoras">${onde.transportadoras.map(e => op(e.id, e.nome)).join('')}</optgroup>` : ''}
+        <option value="NOVA">＋ Nova empresa...</option>
+      </select>
+      <div id="pes-nova-grupo" style="display:none;margin-top:8px"><input id="pes-nova-emp" type="text" class="campo-input" placeholder="Nome da nova empresa"></div></div>
     <div class="campo-grupo"><label class="campo-label">Cargo / função</label>
       <input id="pes-cargo" type="text" class="campo-input" placeholder="Ex.: Enfermeira chefe, Financeiro, Técnico" value="${escHTML(p.cargo || '')}"></div>
     <div class="campo-grupo"><label class="campo-label">WhatsApp</label>
@@ -217,26 +325,37 @@ async function _pessoaForm(id) {
       <input id="pes-doc" type="text" class="campo-input" placeholder="RG, CPF ou crachá" value="${escHTML(p.documento || '')}"></div>
     <div style="display:flex;gap:8px">
       <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_pessoaSalvar('${id || ''}')">Salvar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" id="pes-salvar" onclick="_pessoaSalvar('${id || ''}')">Salvar</button>
     </div>`);
-  setTimeout(() => document.getElementById('pes-nome')?.focus(), 80);
+  if (!id) setTimeout(() => document.getElementById('pes-nome')?.focus(), 80);
 }
 
 async function _pessoaSalvar(id) {
   const v = k => document.getElementById(k)?.value.trim() || '';
   const nome = v('pes-nome').replace(/\s+/g, ' ');
   if (!nome) { mostrarToast('Informe o nome', 'erro'); return; }
-  const dup = await cadastroDuplicado('pessoa', nome, id || undefined);
+  let onde = v('pes-onde');
+  if (!onde) { mostrarToast('Escolha onde a pessoa trabalha', 'erro'); return; }
+  if (!_vinculoPronto()) return;
+  const btn = document.getElementById('pes-salvar');
+  if (btn) btn.disabled = true;
+  try { await _pessoaSalvarCom(id, nome, onde, v); } finally { if (btn) btn.disabled = false; }
+}
+
+async function _pessoaSalvarCom(id, nome, onde, v) {
+  if (onde === 'NOVA') {
+    if (!v('pes-nova-emp')) { mostrarToast('Informe o nome da empresa', 'erro'); return; }
+    const emp = await cadastroDuplicado('empresa', v('pes-nova-emp')) || await salvarNovoCadastro('empresa', v('pes-nova-emp'));
+    if (!emp) return;
+    onde = emp.id;
+  }
+  const dup = await cadastroDuplicado('pessoa', nome, id || undefined, onde);
   if (dup) { mostrarToast(`Já existe "${dup.nome}"`, 'erro'); return; }
-  const dados = { id: id || crypto.randomUUID(), nome, cargo: v('pes-cargo'), whatsapp: _trTelCompleto(v('pes-tel')), documento: v('pes-doc'), ativo: true };
-  try { await salvarCadastro('pessoa', dados); }
+  const dados = { id: id || crypto.randomUUID(), nome, cargo: v('pes-cargo'), whatsapp: _trTelCompleto(v('pes-tel')), documento: v('pes-doc'), empresa_id: onde, ativo: true };
+  try { await _pessoaGuardar(dados); }
   catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
-  const itens = (await cacheLer('pessoas')) || [];
-  const i = itens.findIndex(x => x.id === dados.id);
-  if (i >= 0) itens[i] = { ...itens[i], ...dados }; else itens.push(dados);
-  await cacheSalvar('pessoas', itens);
   fecharModal();
-  mostrarToast(`${nome} salvo ✓`, 'ok');
+  mostrarToast(`${nome}: salvo ✓`, 'ok');
   _renderCadTab();
 }
 
@@ -253,10 +372,12 @@ const _cadNovoRot = (tipo, maiusc) => `${maiusc ? 'N' : 'n'}ov${_CAD_FEM.has(tip
 const _CAD_PAI = { subgrupo: { tipo: 'grupo', campo: 'grupo_id' }, local: { tipo: 'setor', campo: 'setor_id' } };
 
 // Já existe item ativo com o mesmo nome (ignora maiúsculas e acentos)?
-async function cadastroDuplicado(tipo, nome, ignorarId) {
+// Pessoas: o mesmo nome pode existir em empresas diferentes (João da Vivamed, João da ClinicalMed)
+async function cadastroDuplicado(tipo, nome, ignorarId, empresaId) {
   const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
   const n = normalizar(nome).replace(/\s+/g, ' ').trim();
   return itens.find(i => i.ativo !== false && i.ativo !== 'FALSE' && i.id !== ignorarId &&
+    !(tipo === 'pessoa' && empresaId && i.empresa_id && i.empresa_id !== empresaId) &&
     normalizar(i.nome).replace(/\s+/g, ' ').trim() === n) || null;
 }
 

@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10d
+// Versão: 2026-12-10e
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -70,7 +70,7 @@ function criarPlanilha() {
     },
     {
       nome: 'Pessoas',
-      colunas: ['id','nome','cargo','whatsapp','documento','ativo','criado_em','criado_por']
+      colunas: ['id','nome','cargo','whatsapp','documento','ativo','criado_em','criado_por','empresa_id']
     },
     {
       nome: 'Retiradas',
@@ -381,7 +381,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10d',
+    versao_backend: '2026-12-10e',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -441,10 +441,13 @@ function salvarCadastroItem(nomeAba, dados, email) {
     const nome = String(dados.nome || '').trim().replace(/\s+/g, ' ');
     if (!nome) return { ok: false, erro: 'Nome obrigatório' };
     const desativando = dados.ativo === false;
+    // Pessoas: o mesmo nome pode existir em empresas diferentes
+    const iEmp = nomeAba === 'Pessoas' ? header.indexOf('empresa_id') : -1;
+    const outraEmpresa = r => iEmp >= 0 && dados.empresa_id && valores[r][iEmp] && valores[r][iEmp] !== dados.empresa_id;
 
     if (!desativando) {
       for (let r = 1; r < valores.length; r++) {
-        if (valores[r][iId] !== dados.id && ativo(valores[r][iAtivo]) && _normNome(valores[r][iNome]) === _normNome(nome)) {
+        if (valores[r][iId] !== dados.id && !outraEmpresa(r) && ativo(valores[r][iAtivo]) && _normNome(valores[r][iNome]) === _normNome(nome)) {
           return { ok: false, erro: `Já existe "${valores[r][iNome]}" com esse nome` };
         }
       }
@@ -1170,6 +1173,7 @@ function _abaPessoas() {
 
 function salvarPessoa(dados, quem) {
   _abaPessoas();
+  if (dados.empresa_id !== undefined) garantirColunas('Pessoas', ['empresa_id']);
   const r = salvarCadastroItem('Pessoas', dados, quem);
   if (!r || r.ok === false) return r;
   const id = r.id || dados.id;
@@ -1177,6 +1181,7 @@ function salvarPessoa(dados, quem) {
   if (dados.cargo !== undefined) campos.cargo = String(dados.cargo || '').slice(0, 60);
   if (dados.whatsapp !== undefined) campos.whatsapp = _telTxt(dados.whatsapp);
   if (dados.documento !== undefined) campos.documento = String(dados.documento || '').slice(0, 40);
+  if (dados.empresa_id !== undefined) campos.empresa_id = String(dados.empresa_id || '').slice(0, 60);
   if (Object.keys(campos).length) atualizarLinhaPorId('Pessoas', id, campos);
   return { ok: true, id };
 }
@@ -1186,8 +1191,13 @@ function _lembrarPessoa(p, cargoPadrao, quem) {
   const nome = String(p && p.nome || '').trim().replace(/\s+/g, ' ');
   if (!nome) return;
   _abaPessoas();
-  const existe = _lerObjs('Pessoas').find(x => (p.pessoa_id && x.id === p.pessoa_id) ||
-    (!(x.ativo === false || String(x.ativo).toUpperCase() === 'FALSE') && _normNome(x.nome) === _normNome(nome)));
+  const todas = _lerObjs('Pessoas');
+  let existe = p.pessoa_id ? todas.find(x => x.id === p.pessoa_id) : null;
+  if (!existe) {
+    const iguais = todas.filter(x => !(x.ativo === false || String(x.ativo).toUpperCase() === 'FALSE') && _normNome(x.nome) === _normNome(nome));
+    if (iguais.length > 1) return; // mesmo nome em empresas diferentes: não dá para saber qual é
+    existe = iguais[0];
+  }
   if (!existe) {
     salvarPessoa({ id: Utilities.getUuid(), nome, ativo: true, cargo: p.cargo || cargoPadrao || '',
       whatsapp: p.whatsapp || p.telefone || '', documento: p.documento || '' }, quem);
@@ -2801,8 +2811,8 @@ const USOS_CADASTRO = {
   Locais: [['Bens', 'local_id']],
   Grupos: [['Bens', 'grupo_id'], ['Subgrupos', 'grupo_id']],
   Subgrupos: [['Bens', 'subgrupo_id']],
-  Empresas: [['Retiradas', 'destino_empresa_id']],
-  Transportadoras: [['Retiradas', 'transportadora_id']],
+  Empresas: [['Retiradas', 'destino_empresa_id'], ['Pessoas', 'empresa_id']],
+  Transportadoras: [['Retiradas', 'transportadora_id'], ['Pessoas', 'empresa_id']],
   ResponsaveisFinanceiro: [],
   Pessoas: [],
 };

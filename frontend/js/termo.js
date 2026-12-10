@@ -84,7 +84,8 @@ const _pesLista = {};
 const _ativoCad = x => !(x.ativo === false || String(x.ativo).toUpperCase() === 'FALSE');
 
 async function pessoasTodas() {
-  const ps = ((await cacheLer('pessoas')) || []).filter(_ativoCad).map(p => ({ ...p }));
+  const onde = await cadVinculos();
+  const ps = ((await cacheLer('pessoas')) || []).filter(_ativoCad).map(p => ({ ...p, _onde: onde.nome(p.empresa_id) }));
   const fins = ((await cacheLer('responsaveisFinanceiro')) || []).filter(_ativoCad);
   for (const r of fins) {
     const p = ps.find(x => normalizar(x.nome) === normalizar(r.nome));
@@ -106,15 +107,19 @@ async function pessoaBuscar(prefixo) {
   if (!box || !inp) return;
   const t = normalizar(inp.value.trim());
   const palavras = t.split(/\s+/).filter(Boolean);
+  // Quem retira: primeiro as pessoas da transportadora ou empresa escolhida. Nos outros campos: as do hospital.
+  const val = id => document.getElementById(id)?.value || '';
+  const pref = prefixo === 'ret-retirou' ? [val('ret-transp-id'), val('ret-empresa-id')].filter(Boolean) : [VINC_HOSPITAL];
+  const peso = p => { const k = pref.indexOf(p.empresa_id); return k < 0 ? 9 : k; };
   const res = (await pessoasTodas())
-    .filter(p => palavras.every(w => normalizar(`${p.nome} ${p.cargo || ''}`).includes(w)))
-    .sort((a, b) => (normalizar(a.nome).startsWith(t) ? 0 : 1) - (normalizar(b.nome).startsWith(t) ? 0 : 1) ||
+    .filter(p => palavras.every(w => normalizar(`${p.nome} ${p.cargo || ''} ${p._onde || ''}`).includes(w)))
+    .sort((a, b) => peso(a) - peso(b) || (normalizar(a.nome).startsWith(t) ? 0 : 1) - (normalizar(b.nome).startsWith(t) ? 0 : 1) ||
       normalizar(a.nome).localeCompare(normalizar(b.nome)))
     .slice(0, 20);
   _pesLista[prefixo] = res;
   const exato = res.some(p => normalizar(p.nome) === t);
   let html = res.map((p, i) => `<div class="sugestao-item" onpointerdown="event.preventDefault()" onclick="_pessoaEscolher('${prefixo}',${i})">
-      <b>${escHTML(p.nome)}</b>${p.cargo ? ` <span style="opacity:.6">· ${escHTML(p.cargo)}</span>` : ''}
+      <b>${escHTML(p.nome)}</b>${p.cargo ? ` <span style="opacity:.6">· ${escHTML(p.cargo)}</span>` : ''}${p._onde ? ` <span style="opacity:.6">· ${escHTML(p._onde)}</span>` : ''}
       ${p.whatsapp ? `<div style="font-size:calc(12px * var(--ft, 1));opacity:.6">📱 ${escHTML(_trTelVisivel(p.whatsapp))}</div>` : ''}</div>`).join('');
   if (t && !exato) html += `<div class="sugestao-item" style="opacity:.7;cursor:default">＋ "${escHTML(inp.value.trim())}" é nova: fica cadastrada ao gerar o termo</div>`;
   if (!html) html = `<div class="sugestao-item" style="opacity:.6;cursor:default">Nenhuma pessoa cadastrada ainda. Digite o nome.</div>`;
