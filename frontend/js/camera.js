@@ -238,7 +238,7 @@ async function _camLoop() {
       const res = await detector.detect(vid);
       for (const r of res) {
         const n = _camNum6(r.rawValue);
-        if (n) { _cam.ultimoFormato = r.format; _camRegistrar(n, 'barcode'); }
+        if (n) { _cam.ultimoFormato = r.format; etqLembrarFormato(r.format); _camRegistrar(n, 'barcode'); }
       }
     } catch {}
   }
@@ -648,7 +648,7 @@ async function _camAnalisarFoto(foto, prop) {
           const res = await det.detect(c);
           for (const b of res) {
             const n = _camNum6(b.rawValue);
-            if (n) { _cam.ultimoFormato = b.format; return { num: n, barcode: true }; }
+            if (n) { _cam.ultimoFormato = b.format; etqLembrarFormato(b.format); return { num: n, barcode: true }; }
           }
         } catch {}
       }

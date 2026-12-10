@@ -79,8 +79,9 @@
         <a href="#" onclick="iniciarForaHospital()" class="menu-item" data-tela="fora-hospital">🚚 Retiradas</a>
         <hr>
         <span class="menu-secao">Gestão</span>
-        <a href="#" onclick="iniciarInventario()" class="menu-item" data-tela="inventario">📊 Inventário</a>
+        <a href="#" onclick="iniciarInventario()" class="menu-item" data-tela="inventario">📋 Inventário</a>
         <a href="#" onclick="navegar('wareline')" class="menu-item" data-tela="wareline">🧾 Lançamentos</a>
+        <a href="#" onclick="navegar('relatorios')" class="menu-item" data-tela="relatorios">📊 Relatórios</a>
         <a href="#" onclick="iniciarCadastros()" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
         <hr>
         <a href="#" onclick="navegar('pendencias')" class="menu-item" data-tela="pendencias">
@@ -248,7 +249,8 @@
         </div>
         <p class="menu-grupo-titulo">Gestão</p>
         <div class="menu-grupo">
-          <button class="menu-linha" onclick="iniciarInventario()"><span class="menu-linha-ic c-roxo">📊</span><span class="menu-linha-txt">Inventário</span></button>
+          <button class="menu-linha" onclick="iniciarInventario()"><span class="menu-linha-ic c-roxo">📋</span><span class="menu-linha-txt">Inventário</span></button>
+          <button class="menu-linha" onclick="navegar('relatorios')"><span class="menu-linha-ic c-azul">📊</span><span class="menu-linha-txt">Relatórios</span></button>
           <button class="menu-linha" onclick="iniciarCadastros()"><span class="menu-linha-ic c-verde">🗂️</span><span class="menu-linha-txt">Cadastros</span></button>
         </div>
         <p class="menu-grupo-titulo">Conta</p>
@@ -267,10 +269,9 @@
       <section id="tela-desincorporacao" class="tela-app"></section>
       <section id="tela-fora-hospital" class="tela-app"></section>
       <section id="tela-inventario" class="tela-app"></section>
-      <section id="tela-wareline" class="tela-app">
-        <div class="pagina-cabecalho"><button onclick="voltarTela('mais')" class="btn-icone">←</button><h2>Lançamentos</h2></div>
-        <p class="texto-suave texto-centro" style="padding:40px 16px">Em breve: aqui vai aparecer o que foi feito em cada dia para lançar no Wareline.</p>
-      </section>
+      <section id="tela-wareline" class="tela-app"></section>
+      <section id="tela-relatorios" class="tela-app"></section>
+      <section id="tela-etiquetas" class="tela-app"></section>
       <section id="tela-cadastros" class="tela-app"></section>
       <section id="tela-rascunhos" class="tela-app"></section>
       <section id="tela-ajustes" class="tela-app"></section>
@@ -318,6 +319,10 @@
   <script src="js/termo.js"></script>
   <script src="js/desincorporacao.js"></script>
   <script src="js/cadastros.js"></script>
+  <script src="js/exportar.js"></script>
+  <script src="js/lancamentos.js"></script>
+  <script src="js/relatorios.js"></script>
+  <script src="js/etiquetas.js"></script>
   <script src="js/app.js"></script>
   <!-- Tesseract.js: OCR fallback para leitura de plaquetas (lazy load) -->
   <script>

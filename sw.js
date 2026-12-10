@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v58';
+const CACHE = 'patrimonio-sc-v59';
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',
@@ -25,7 +25,12 @@ const ARQUIVOS = [
   BASE + '/js/retirada.js',
   BASE + '/js/desincorporacao.js',
   BASE + '/js/cadastros.js',
+  BASE + '/js/exportar.js',
+  BASE + '/js/lancamentos.js',
+  BASE + '/js/relatorios.js',
+  BASE + '/js/etiquetas.js',
   BASE + '/js/app.js',
+  BASE + '/icons/logo-etiqueta.png',
   BASE + '/manifest.json',
 ];
 

@@ -8,6 +8,7 @@ let _setoresCached = [];
 let _gruposCached = [];
 let _subgruposCached = [];
 let _timeoutBusca = null;
+let _lancPendBens = new Set(); // bens com algum lançamento pendente no Wareline
 
 async function carregarCacheBusca() {
   _bensCached      = (await cacheLer('bens'))      || [];
@@ -16,6 +17,7 @@ async function carregarCacheBusca() {
   _setoresCached   = (await cacheLer('setores'))   || [];
   _gruposCached    = (await cacheLer('grupos'))    || [];
   _subgruposCached = (await cacheLer('subgrupos')) || [];
+  _lancPendBens = new Set((await lancPendentes()).map(x => x.bem.id));
   _popularFiltros();
   const campo = document.getElementById('campo-busca');
   if (campo) _executarBusca(campo.value);
@@ -95,7 +97,7 @@ function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstad
     if (filtroSetor  && b.setor_id !== filtroSetor) return false;
     if (filtroGrupo  && b.grupo_id !== filtroGrupo) return false;
     if (filtroEstado && b.estado_conservacao !== filtroEstado) return false;
-    if (filtroWare   && b.lancado_wareline)  return false;
+    if (filtroWare   && !_lancPendBens.has(b.id)) return false;
     return true;
   });
 }

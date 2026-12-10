@@ -118,6 +118,7 @@ function _ajOpcoes(chave, titulo, opcoes, depois = '') {
 }
 
 async function _renderAjustes() {
+  const backup = await cacheLer('backup');
   const tela = document.getElementById('tela-ajustes');
   if (!tela) return;
   const fila = await filaListar();
@@ -200,6 +201,11 @@ async function _renderAjustes() {
     </div>
 
     <div class="aj-secao">
+      <div class="form-card-tit aj-tit"><span class="form-card-ic c-verde">${ic('salvar')}</span><span>Cópia de segurança da planilha</span></div>
+      ${_ajBackupHtml(backup)}
+    </div>
+
+    <div class="aj-secao">
       <div class="form-card-tit aj-tit"><span class="form-card-ic c-laranja">${ic('salvar')}</span><span>Dados do aparelho</span></div>
       <div class="aj-linha"><span class="aj-texto"><span>Espaço usado pelo app</span></span><b id="aj-espaco">calculando…</b></div>
       <button class="btn-secundario w100" onclick="_ajExportarBackup()">${ic('baixar')} Exportar backup da fila (${fila.length})</button>
@@ -225,6 +231,31 @@ async function _renderAjustes() {
   `;
   _ajMostrarEspaco();
   _ajMostrarVersaoCache();
+}
+
+function _ajBackupHtml(b) {
+  if (!b) return '<small class="aj-nota">Aparece depois de atualizar o servidor (nova versão da implantação) e sincronizar.</small>';
+  const ult = b.ultimo ? new Date(b.ultimo).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Nunca';
+  return `
+    <div class="aj-linha"><span class="aj-texto"><span>Todo dia, de madrugada</span><small>Guarda os últimos 30 dias e uma cópia de cada mês</small></span>
+      <input type="checkbox" class="aj-switch" ${b.ativo ? 'checked' : ''} onchange="_ajBackup('configurarBackup',{ativo:this.checked},this)"></div>
+    <div class="aj-linha"><span class="aj-texto"><span>Última cópia</span></span><b>${ult}</b></div>
+    ${b.erro ? `<small class="aj-nota aj-erro">${escHTML(b.erro)}</small>` : ''}
+    <button class="btn-secundario w100" onclick="_ajBackup('fazerBackup',{},this)">${ic('salvar')} Fazer uma cópia agora</button>
+    ${b.pasta_url ? `<a class="btn-secundario w100" style="display:block;text-align:center;text-decoration:none" href="${escHTML(b.pasta_url)}" target="_blank" rel="noopener">${ic('pasta')} Abrir a pasta das cópias</a>` : ''}
+    <small class="aj-nota">Copia a planilha inteira. As fotos e documentos ficam no Drive e não são copiados.</small>`;
+}
+
+async function _ajBackup(acao, dados, el) {
+  if (!navigator.onLine) { mostrarToast('Precisa de internet', 'erro'); _renderAjustes(); return; }
+  el.disabled = true;
+  mostrarToast(acao === 'fazerBackup' ? 'Fazendo a cópia…' : 'Salvando…', 'info');
+  try {
+    const r = await chamarBackend(acao, dados);
+    await cacheSalvar('backup', r.backup);
+    mostrarToast(acao === 'fazerBackup' ? 'Cópia feita ✓' : dados.ativo ? 'Cópia diária ligada ✓' : 'Cópia diária desligada', 'ok');
+  } catch (e) { mostrarToast('Erro: ' + e.message, 'erro'); }
+  _renderAjustes();
 }
 
 function _ajSetor(id, nome) {

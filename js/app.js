@@ -168,6 +168,8 @@ function navegar(nomeTela) {
   // Ações específicas por tela
   if (nomeTela === 'busca') carregarCacheBusca();
   if (nomeTela === 'pendencias') renderizarPendencias();
+  if (nomeTela === 'wareline') renderLancamentos();
+  if (nomeTela === 'relatorios') renderRelatorios();
   if (nomeTela === 'ajustes' && !_renderandoAjustes) { _renderandoAjustes = true; _renderAjustes().finally(() => _renderandoAjustes = false); }
 }
 let _renderandoAjustes = false;
@@ -183,6 +185,7 @@ async function sincronizar(silencioso = false) {
   btnSinc?.classList.add('girando');
   try {
     if (!silencioso) _atualizarStatusConexao('enviando');
+    await lancEnviar(); // marcas de "lançado" feitas sem internet
     await carregarTudo();
     await carregarCacheBusca();
     _atualizarContadoresTela();
@@ -208,7 +211,7 @@ async function _atualizarContadoresTela() {
   const ativos    = bens.filter(b => b.status === 'ATIVO').length;
   const fora      = bens.filter(b => b.status === 'FORA DO HOSPITAL').length;
   const rascunhos = bens.filter(b => b.status === 'RASCUNHO').length;
-  const wareline  = bens.filter(b => b.status === 'ATIVO' && !b.lancado_wareline).length;
+  const wareline  = (await lancPendentes()).length;
 
   _setText('total-bens',      ativos);
   _setText('total-fora',      fora);
@@ -321,14 +324,15 @@ async function _htmlFichaBem(bem) {
   if (st === 'ATIVO') acoes.push(acao('transferir', 'c-roxo', 'Transferir', `iniciarTransferencia('${bem.id}')`));
   if (st === 'ATIVO') acoes.push(acao('caminhao', 'c-laranja', 'Retirar', `iniciarRetirada('${bem.id}')`));
   if (st === 'FORA DO HOSPITAL') acoes.push(acao('desfazer', 'c-laranja', 'Retorno', `registrarRetorno('${bem.id}')`));
+  if (st !== 'BAIXADO' && st !== 'RASCUNHO') acoes.push(acao('etiqueta', 'c-azul', 'Etiqueta', `iniciarEtiquetas('${bem.id}')`));
   if (st !== 'BAIXADO' && st !== 'RASCUNHO') acoes.push(acao('lixeira', 'c-vermelho', 'Baixa', `iniciarDesincorporacao('${bem.id}')`));
   if (st === 'BAIXADO') acoes.push(acao('documento', 'c-vermelho', 'Termo', `termoDaBaixa('${bem.id}')`));
   if (st === 'BAIXADO') acoes.push(acao('desfazer', 'c-azul', 'Estornar', `estornarDesincorporacao('${bem.id}')`));
   acoes.push(acao('camera', 'c-verde', 'Foto', `anexarFotoBem('${bem.id}')`));
   acoes.push(acao('documento', 'c-amarelo', 'Documento', `anexarDocumentoBem('${bem.id}')`));
 
-  const corMov = { INCORPORACAO: 'c-verde', ALTERACAO: 'c-azul', TRANSFERENCIA: 'c-roxo', RETIRADA: 'c-laranja', RETORNO: 'c-laranja', BAIXA: 'c-vermelho', ESTORNO_BAIXA: 'c-azul', INVENTARIO: 'c-amarelo' };
-  const icMov  = { INCORPORACAO: 'mais', ALTERACAO: 'lapis', TRANSFERENCIA: 'transferir', RETIRADA: 'caminhao', RETORNO: 'desfazer', BAIXA: 'lixeira', ESTORNO_BAIXA: 'desfazer', INVENTARIO: 'prancheta' };
+  const corMov = { INCORPORACAO: 'c-verde', ALTERACAO: 'c-azul', TRANSFERENCIA: 'c-roxo', RETIRADA: 'c-laranja', RETORNO: 'c-laranja', BAIXA: 'c-vermelho', ESTORNO_BAIXA: 'c-azul', INVENTARIO: 'c-amarelo', ETIQUETA: 'c-azul', REIMPRESSAO: 'c-azul' };
+  const icMov  = { INCORPORACAO: 'mais', ALTERACAO: 'lapis', TRANSFERENCIA: 'transferir', RETIRADA: 'caminhao', RETORNO: 'desfazer', BAIXA: 'lixeira', ESTORNO_BAIXA: 'desfazer', INVENTARIO: 'prancheta', ETIQUETA: 'etiqueta', REIMPRESSAO: 'etiqueta' };
 
   return `
   <div class="pagina-cabecalho ficha-cabecalho">
@@ -402,7 +406,7 @@ async function _htmlFichaBem(bem) {
 const _TIPO_MOV = {
   INCORPORACAO: 'Incorporação', ALTERACAO: 'Alteração', TRANSFERENCIA: 'Transferência',
   RETIRADA: 'Retirada', RETORNO: 'Retorno', BAIXA: 'Desincorporação', INVENTARIO: 'Inventário',
-  ESTORNO_BAIXA: 'Estorno da desincorporação',
+  ESTORNO_BAIXA: 'Estorno da desincorporação', ETIQUETA: 'Etiqueta impressa', REIMPRESSAO: 'Etiqueta reimpressa',
 };
 const _CAMPO_MOV = {
   descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado',
@@ -470,6 +474,9 @@ function _textoMov(m, c) {
         };
         partes.push(`${_CAMPO_MOV[campo] || campo}: ${fmt(v.antes)} → ${fmt(v.depois)}`);
       }
+      break;
+    case 'ETIQUETA': case 'REIMPRESSAO':
+      (d.itens || []).forEach(i => partes.push(`${i.componente || 'Etiqueta do bem'}: ${i.copias} cópia${i.copias > 1 ? 's' : ''}`));
       break;
     default:
       if (d.motivo) partes.push('Motivo: ' + d.motivo);

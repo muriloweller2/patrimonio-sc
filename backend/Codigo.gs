@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-08d
+// Versão: 2026-12-10a
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -246,6 +246,11 @@ function doPost(e) {
       case 'criarTermoDesincorporacao': return resposta(criarTermoDesincorporacao(data, quem));
       case 'estornarDesincorporacao': return resposta(estornarDesincorporacao(data, quem));
 
+      // ── Lançamentos no Wareline e cópia de segurança ──
+      case 'marcarLancamentos':  return resposta(marcarLancamentos(data, quem));
+      case 'fazerBackup':        return resposta({ ok: true, backup: fazerBackup() });
+      case 'configurarBackup':   return resposta({ ok: true, backup: configurarBackup(data.ativo === true) });
+
       // ── Upload de arquivo para Drive ──
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
       case 'baixarArquivo':      return resposta(baixarArquivo(data));
@@ -374,7 +379,10 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-09t',
+    versao_backend: '2026-12-10a',
+    componentes: lerAba('Componentes'),
+    etiquetas: lerAba('Etiquetas'),
+    backup: _backupInfo(),
     planilha_url: ss.getUrl(),
   };
 }
@@ -497,6 +505,8 @@ function processarFila(itens, email) {
           case 'RASCUNHO':       res = salvarRascunho(item.data, email); break;
           case 'INVENTARIO':     res = salvarInventario(item.data, email); break;
           case 'INVENTARIO_ITEM': res = salvarInventarioItem(item.data, email); break;
+          case 'COMPONENTE':     res = salvarComponente(item.data, email); break;
+          case 'ETIQUETA':       res = salvarEtiqueta(item.data, email); break;
           case 'ANEXO':          res = prepararAnexo(item.data, email); break;
           default:
             res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
@@ -2497,6 +2507,124 @@ function menuAtivarAtualizacaoAutomatica() {
   SpreadsheetApp.getUi().alert('Pronto: a planilha se atualiza sozinha a cada hora.');
 }
 
+// ─── LANÇAMENTOS NO WARELINE ──────────────────────────────────────────────────
+
+// marcas = { id da movimentação: true (lançado) | false }
+function marcarLancamentos(dados, quem) {
+  const marcas = (dados && dados.marcas) || {};
+  if (!Object.keys(marcas).length) return { ok: true, feitos: 0 };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    garantirColunas('Movimentacoes', ['lancado_em', 'lancado_por']);
+    const aba = _abaSS('Movimentacoes'), n = aba.getLastRow() - 1;
+    if (n < 1) return { ok: true, feitos: 0 };
+    const v = aba.getRange(1, 1, n + 1, aba.getLastColumn()).getValues(), h = v[0];
+    const cId = h.indexOf('id'), cBem = h.indexOf('bem_id'), cTipo = h.indexOf('tipo'), cEm = h.indexOf('lancado_em'), cPor = h.indexOf('lancado_por');
+    const agora = new Date().toISOString(), colEm = [], colPor = [], bens = {};
+    let feitos = 0;
+    for (let r = 1; r <= n; r++) {
+      const id = v[r][cId];
+      if (Object.prototype.hasOwnProperty.call(marcas, id)) {
+        const sim = marcas[id] === true;
+        colEm.push([sim ? (v[r][cEm] || agora) : '']); colPor.push([sim ? (v[r][cPor] || quem) : '']);
+        if (v[r][cTipo] === 'INCORPORACAO') bens[v[r][cBem]] = sim;
+        feitos++;
+      } else { colEm.push([v[r][cEm]]); colPor.push([v[r][cPor]]); }
+    }
+    aba.getRange(2, cEm + 1, n, 1).setValues(colEm);
+    aba.getRange(2, cPor + 1, n, 1).setValues(colPor);
+    // Coluna "lancado_wareline" da aba Bens acompanha a incorporação
+    if (Object.keys(bens).length) {
+      const ab = _abaSS('Bens'), hb = ab.getRange(1, 1, 1, ab.getLastColumn()).getValues()[0];
+      const cL = hb.indexOf('lancado_wareline') + 1, nb = ab.getLastRow() - 1;
+      const ids = ab.getRange(2, hb.indexOf('id') + 1, nb, 1).getValues().flat();
+      const col = ab.getRange(2, cL, nb, 1).getValues();
+      ids.forEach((id, i) => { if (Object.prototype.hasOwnProperty.call(bens, id)) col[i][0] = bens[id]; });
+      ab.getRange(2, cL, nb, 1).setValues(col);
+    }
+    return { ok: true, feitos };
+  } finally { lock.releaseLock(); }
+}
+
+// ─── COMPONENTES E ETIQUETAS ──────────────────────────────────────────────────
+
+function salvarComponente(dados, email) {
+  if (!encontrarBem(dados.bem_id).bem) return { ok: false, erro: 'Bem não encontrado' };
+  if (!String(dados.nome || '').trim()) return { ok: false, erro: 'Informe o nome do componente' };
+  garantirColunas('Componentes', ['ativo']);
+  return _upsertLinha('Componentes', { id: dados.id, bem_id: dados.bem_id, nome: String(dados.nome).trim().slice(0, 60), ativo: dados.ativo !== false }, email);
+}
+
+// Impressão de etiquetas: uma linha por componente na aba Etiquetas + histórico do bem
+function salvarEtiqueta(dados, email) {
+  if (!encontrarBem(dados.bem_id).bem) return { ok: false, erro: 'Bem não encontrado' };
+  if (lerLinhaPorId('Etiquetas', dados.id + '-0')) return { ok: true, duplicado: true, id: dados.id }; // reenvio
+  const ja = _lerObjs('Etiquetas').filter(e => e.bem_id === dados.bem_id).map(e => String(e.componente_id || ''));
+  const quando = dados.data || new Date().toISOString();
+  const grupos = { ETIQUETA: [], REIMPRESSAO: [] };
+  (dados.itens || []).forEach(i => grupos[ja.includes(String(i.componente_id || '')) ? 'REIMPRESSAO' : 'ETIQUETA'].push(i));
+  (dados.itens || []).forEach((i, k) => salvarItem('Etiquetas', {
+    id: dados.id + '-' + k, bem_id: dados.bem_id, componente_id: i.componente_id || '', copias: Number(i.copias) || 1,
+    impresso_em: quando, impresso_por: email, tamanho: dados.tamanho || '45x20', impressora: '',
+  }, email));
+  Object.keys(grupos).forEach(tipo => {
+    if (grupos[tipo].length) registrarMovimentacao({ bem_id: dados.bem_id, tipo,
+      detalhes: JSON.stringify({ itens: grupos[tipo].map(i => ({ componente: i.componente || '', copias: Number(i.copias) || 1 })) }), data_hora: quando }, email);
+  });
+  return { ok: true, id: dados.id };
+}
+
+// ─── CÓPIA DE SEGURANÇA DA PLANILHA ───────────────────────────────────────────
+// Todo dia às 3h: copia a planilha para Patrimônio SC/Backups. Ficam as 30 últimas diárias
+// (as mais velhas vão para a lixeira do Drive) e a primeira cópia de cada mês, que não é apagada.
+
+const BACKUP_DIARIO = 'Backup diário ', BACKUP_MENSAL = 'Backup mensal ', BACKUP_GUARDAR = 30;
+
+function _backupInfo() {
+  const p = PropertiesService.getScriptProperties().getProperties();
+  return { ativo: p.backup_ativo === '1', ultimo: p.backup_ultimo || '', erro: p.backup_erro || '',
+    pasta_url: p.backup_pasta ? 'https://drive.google.com/drive/folders/' + p.backup_pasta : '' };
+}
+
+function fazerBackup() {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const pasta = obterOuCriarPasta('Backups', obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER));
+    const arq = DriveApp.getFileById(CONFIG.SPREADSHEET_ID), agora = new Date(), tz = 'America/Sao_Paulo';
+    arq.makeCopy(BACKUP_DIARIO + Utilities.formatDate(agora, tz, 'yyyy-MM-dd HH-mm'), pasta);
+    const mes = BACKUP_MENSAL + Utilities.formatDate(agora, tz, 'yyyy-MM');
+    if (!pasta.getFilesByName(mes).hasNext()) arq.makeCopy(mes, pasta);
+    props.setProperties({ backup_ultimo: agora.toISOString(), backup_pasta: pasta.getId(), backup_erro: '' });
+    // só mexe em cópias diárias feitas por aqui
+    const diarias = [], it = pasta.getFiles();
+    while (it.hasNext()) { const f = it.next(); if (f.getName().indexOf(BACKUP_DIARIO) === 0) diarias.push(f); }
+    diarias.sort((a, b) => b.getName().localeCompare(a.getName())).slice(BACKUP_GUARDAR).forEach(f => f.setTrashed(true));
+  } catch (e) {
+    props.setProperty('backup_erro', 'A última cópia falhou: ' + e.message);
+    throw e;
+  }
+  return _backupInfo();
+}
+
+function backupDiario() { fazerBackup(); }
+
+function configurarBackup(ativo) {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'backupDiario').forEach(t => ScriptApp.deleteTrigger(t));
+  if (ativo) ScriptApp.newTrigger('backupDiario').timeBased().everyDays(1).atHour(3).create();
+  PropertiesService.getScriptProperties().setProperty('backup_ativo', ativo ? '1' : '');
+  return _backupInfo();
+}
+
+function menuBackupAgora() {
+  fazerBackup();
+  SpreadsheetApp.getUi().alert('Cópia feita na pasta "' + CONFIG.DRIVE_ROOT_FOLDER + '/Backups" do Drive.');
+}
+function menuBackupDiario() {
+  configurarBackup(true);
+  SpreadsheetApp.getUi().alert('Pronto: todo dia, por volta das 3h, a planilha é copiada para a pasta Backups.');
+}
+
 // ─── EXCLUSÃO (só pela planilha) ──────────────────────────────────────────────
 
 // O que cada cadastro bloqueia: [aba, coluna] que apontam para ele
@@ -2761,6 +2889,9 @@ function onOpen() {
     .addSeparator()
     .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
+    .addSeparator()
+    .addItem('💾 Fazer cópia de segurança agora', 'menuBackupAgora')
+    .addItem('💾 Ligar cópia de segurança diária', 'menuBackupDiario')
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')

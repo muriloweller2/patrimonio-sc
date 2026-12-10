@@ -216,16 +216,13 @@ function _desTextosPadrao() {
 function _desEditarTextos() {
   const t = _des.textos || _desTextosPadrao();
   abrirModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h3>Texto do termo</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
-    </div>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:10px">A tabela dos bens, o motivo, a data e as assinaturas entram sozinhos.</p>
+    ${cabModal('Texto do termo', 'lapis', 'vermelho', 'Desincorporação')}
+    <p class="form-intro" style="margin-top:0">A tabela dos bens, o motivo, a data e as assinaturas entram sozinhos.</p>
     <div class="campo-grupo"><label class="campo-label">Abertura</label>
       <textarea id="des-txt-abertura" class="campo-input" rows="6">${escHTML(t.abertura)}</textarea></div>
     <div class="campo-grupo"><label class="campo-label">Encerramento</label>
       <textarea id="des-txt-encerramento" class="campo-input" rows="4">${escHTML(t.encerramento)}</textarea></div>
-    <div style="display:flex;gap:8px">
+    <div class="modal-botoes">
       <button class="btn-secundario" style="flex:1" onclick="_des.textos=null;fecharModal();mostrarToast('Texto padrão','info')">Voltar ao padrão</button>
       <button class="btn-primario btn-baixa" style="flex:1" onclick="_desSalvarTextos()">Usar este texto</button>
     </div>`);

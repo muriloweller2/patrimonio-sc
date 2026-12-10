@@ -180,11 +180,8 @@ function _trTextosPadrao() {
 function _trEditarTextos() {
   const t = _termo.textos || _trTextosPadrao();
   abrirModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h3>Texto do termo</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
-    </div>
-    <p class="texto-suave" style="font-size:calc(13px * var(--ft, 1));margin-bottom:10px">A tabela dos bens, os dados da retirada e as assinaturas entram sozinhos.</p>
+    ${cabModal('Texto do termo', 'lapis', 'laranja', 'Retirada')}
+    <p class="form-intro" style="margin-top:0">A tabela dos bens, os dados da retirada e as assinaturas entram sozinhos.</p>
     <div class="campo-grupo">
       <label class="campo-label">Abertura</label>
       <textarea id="tr-txt-abertura" class="campo-input" rows="6">${escHTML(t.abertura)}</textarea>
@@ -193,9 +190,9 @@ function _trEditarTextos() {
       <label class="campo-label">Encerramento</label>
       <textarea id="tr-txt-encerramento" class="campo-input" rows="4">${escHTML(t.encerramento)}</textarea>
     </div>
-    <div style="display:flex;gap:8px">
+    <div class="modal-botoes">
       <button class="btn-secundario" style="flex:1" onclick="_termo.textos=null;fecharModal();mostrarToast('Texto padrão','info')">Voltar ao padrão</button>
-      <button class="btn-primario" style="flex:1" onclick="_trSalvarTextos()">Usar este texto</button>
+      <button class="btn-primario btn-retirar" style="flex:1" onclick="_trSalvarTextos()">Usar este texto</button>
     </div>`);
 }
 
@@ -375,16 +372,16 @@ function _trAssinar(id) {
   div.id = 'tr-assinatura';
   div.innerHTML = `
     <div class="tr-ass-topo">
-      <b>${escHTML(p.rotulo)}</b>
+      <div class="tr-ass-cab"><span class="form-card-ic c-azul">${ic('assinar')}</span><div><span class="tr-ass-sub">Assinatura · ${escHTML(_termo.atual.codigo || '')}</span><b>${escHTML(p.rotulo)}</b></div></div>
       ${p.papel === 'retirante' ? `<input id="tr-ass-doc" class="campo-input" placeholder="Documento (RG, CPF, crachá)" value="${escHTML(p.documento || '')}">` : ''}
     </div>
     <div class="tr-ass-area"><canvas id="tr-ass-canvas"></canvas>
       <div class="tr-ass-linha"></div><div class="tr-ass-nome">${escHTML(p.nome)}</div>
       <div class="tr-ass-dica">Assine com o dedo acima da linha</div></div>
     <div class="tr-ass-botoes">
-      <button class="btn-secundario" onclick="document.getElementById('tr-assinatura').remove()">Cancelar</button>
-      <button class="btn-secundario" onclick="_trLimparAss()">Limpar</button>
-      <button class="btn-primario" id="tr-ass-ok" onclick="_trUsarAss('${p.id}')">Usar assinatura</button>
+      <button class="btn-secundario" onclick="document.getElementById('tr-assinatura').remove()">${ic('fechar')} Cancelar</button>
+      <button class="btn-secundario" onclick="_trLimparAss()">${ic('borracha')} Limpar</button>
+      <button class="btn-primario" id="tr-ass-ok" onclick="_trUsarAss('${p.id}')">${ic('check')} Usar</button>
     </div>`;
   document.body.appendChild(div);
 
@@ -446,7 +443,7 @@ async function _trUsarAss(id) {
     abrirTermo(_termo.atual.id);
   } catch (e) {
     mostrarToast('Erro: ' + e.message, 'erro');
-    btn.disabled = false; btn.textContent = 'Usar assinatura';
+    btn.disabled = false; btn.innerHTML = `${ic('check')} Usar`;
   }
 }
 

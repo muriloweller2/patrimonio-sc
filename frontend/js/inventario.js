@@ -309,7 +309,8 @@ async function _invRender() {
     </div>
     <div id="inv-lista">${_invHtmlAba(c, nomes)}</div>
 
-    <button class="btn-secundario w100 inv-btn" style="margin-top:18px" onclick="_invEncerrar()">${ic('bandeira')} Encerrar inventário</button>
+    <button class="btn-secundario w100 inv-btn" style="margin-top:18px" onclick="_invComp.id='';_invExportar('${inv.id}','pdf')">${ic('documento')} PDF do que já foi conferido</button>
+    <button class="btn-secundario w100 inv-btn" style="margin-top:8px" onclick="_invEncerrar()">${ic('bandeira')} Encerrar inventário</button>
     <div style="height:20px"></div>
   `;
 }
@@ -615,6 +616,7 @@ async function _invRenderConcluido(inv) {
   document.getElementById('tela-inventario').innerHTML = `
     ${cabForm('iniciarInventario()', escHTML(inv.nome), 'Concluído em ' + _invData(inv.fim))}
     ${_invHtmlResumo(_invTotais(inv))}
+    ${await invBlocoRelatorio(inv)}
     ${grupo('Não encontrados', 'alerta', 'vermelho', leituras.filter(l => l.resultado === 'NAO_ENCONTRADO'),
       linha(l => `${escHTML(nomes.local(l.local_esperado_id))} · <b>${escHTML(l.observacao || 'pendente de investigação')}</b>`))}
     ${grupo('Fora do lugar', 'mover', 'laranja', leituras.filter(l => l.resultado === 'FORA_DO_LUGAR'),
@@ -626,6 +628,7 @@ async function _invRenderConcluido(inv) {
     <button class="btn-secundario w100 inv-btn" style="margin-top:4px" onclick="_invReabrir()">${ic('desfazer')} Reabrir inventário</button>
     <div style="height:20px"></div>
   `;
+  _invMostrarComparacao(inv.id);
 }
 
 async function _invReabrir() {

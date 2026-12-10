@@ -45,6 +45,9 @@ async function carregarTudo() {
   await cacheSalvar('fotos', res.fotos || []);
   await cacheSalvar('documentos', res.documentos || []);
   await cacheSalvar('movimentacoes', res.movimentacoes || []);
+  await cacheSalvar('componentes', res.componentes || []);
+  await cacheSalvar('etiquetas', res.etiquetas || []);
+  await cacheSalvar('backup', res.backup || null);
   await cacheSalvar('ultimaSincronizacao', res.carregadoEm);
   localStorage.setItem('backend_meta', JSON.stringify({ versao_backend: res.versao_backend || '', planilha_url: res.planilha_url || '' }));
   return res;

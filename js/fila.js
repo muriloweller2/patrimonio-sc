@@ -62,6 +62,7 @@ function itemPendenciaHTML(item) {
     RETORNO: ['desfazer', 'verde', 'Retorno'], BAIXA: ['lixeira', 'vermelho', 'Baixa'],
     DESINCORPORACAO: ['lixeira', 'vermelho', 'Desincorporação'], RASCUNHO: ['documento', 'amarelo', 'Rascunho'],
     INVENTARIO_ITEM: ['prancheta', 'azul', 'Inventário'], ANEXO: ['clipe', 'azul', 'Anexo'],
+    INVENTARIO: ['prancheta', 'azul', 'Inventário'], COMPONENTE: ['etiqueta', 'azul', 'Componente'], ETIQUETA: ['etiqueta', 'azul', 'Etiqueta impressa'],
   }[item.action] || ['documento', 'azul', item.action];
   const hora = item.quando.slice(11, 16);
   const d = item.data || {};
@@ -339,4 +340,4 @@ function formatarData(iso) {
 // Nomes curtos das ações para as notificações
 const _NOME_ACAO_NOT = { INCORPORACAO: 'incorporação', ALTERACAO: 'alteração', TRANSFERENCIA: 'transferência', RETIRADA: 'retirada',
   RETORNO: 'retorno', DESINCORPORACAO: 'desincorporação', BAIXA: 'baixa', RASCUNHO: 'rascunho', INVENTARIO: 'inventário',
-  INVENTARIO_ITEM: 'leitura de inventário', ANEXO: 'anexo' };
+  INVENTARIO_ITEM: 'leitura de inventário', ANEXO: 'anexo', COMPONENTE: 'componente', ETIQUETA: 'etiqueta' };
