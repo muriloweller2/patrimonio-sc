@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-11c
+// Versão: 2026-12-11d
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-11c',
+    versao_backend: '2026-12-11d',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -3195,6 +3195,7 @@ function onOpen() {
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
     .addItem('🧪 Criar bens de exemplo', 'criarDadosExemplo')
     .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
+    .addItem('⚠️ Zerar dados (começar do zero)', 'zerarDados')
     .addItem('🔤 Corrigir acentos quebrados (├┤ ├º)', 'corrigirTextosQuebrados')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
@@ -3205,6 +3206,58 @@ function onOpen() {
   // Ao abrir: garante a caixa de seleção e a ordem nas abas de cadastro
   const ss = SpreadsheetApp.getActive();
   Object.keys(USOS_CADASTRO).forEach(n => { try { _organizarInativos(ss.getSheetByName(n)); } catch (e) {} });
+}
+
+// ─── ZERAR DADOS (só pela planilha) ───────────────────────────────────────────
+
+const ABAS_ZERAR = ['Bens', 'Fotos', 'Documentos', 'Movimentacoes', 'Retiradas', 'RetiradaItens', 'Desincorporacoes',
+  'DesincorporacaoItens', 'Assinaturas', 'Inventarios', 'InventarioItens', 'Componentes', 'Etiquetas'];
+
+// Copia a planilha para Backups e só então apaga bens e movimentações. Usuarios e Config nunca são apagados.
+// FilaEnviados fica: impede que um envio antigo, repetido por um celular, volte a ser gravado.
+function zerarDados() {
+  const ui = SpreadsheetApp.getUi();
+  const p = ui.prompt('⚠️ Zerar dados',
+    'Apaga TODOS os bens, fotos, documentos, retiradas, desincorporações, termos, inventários, etiquetas e o histórico.\n' +
+    'Antes, uma cópia da planilha é guardada na pasta Backups.\n\n' +
+    'Digite ZERAR para apagar e MANTER os cadastros (setores, locais, grupos, empresas, pessoas).\n' +
+    'Digite ZERAR TUDO para apagar também os cadastros.', ui.ButtonSet.OK_CANCEL);
+  if (p.getSelectedButton() !== ui.Button.OK) return;
+  const txt = p.getResponseText().trim().toUpperCase();
+  if (txt !== 'ZERAR' && txt !== 'ZERAR TUDO') return ui.alert('Nada foi apagado: a palavra digitada não confere.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const quando = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd HH-mm');
+    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
+    SpreadsheetApp.flush();
+    // Se a cópia falhar, o erro interrompe aqui e nada é apagado
+    const copia = DriveApp.getFileById(CONFIG.SPREADSHEET_ID)
+      .makeCopy('Antes de zerar ' + quando, obterOuCriarPasta('Backups', raiz)).getName();
+
+    const ss = _planilha();
+    ABAS_ZERAR.concat(txt === 'ZERAR TUDO' ? Object.keys(USOS_CADASTRO) : []).forEach(n => {
+      const aba = ss.getSheetByName(n);
+      const ult = aba ? aba.getLastRow() : 0;
+      if (ult < 2) return;
+      if (aba.getMaxRows() === ult) aba.insertRowAfter(ult); // a planilha não deixa apagar todas as linhas
+      aba.deleteRows(2, ult - 1);
+    });
+
+    // Anotações de segundo plano que apontam para o que foi apagado
+    const props = PropertiesService.getScriptProperties();
+    Object.keys(props.getProperties()).filter(k => /^(resp_|pend_)/.test(k)).forEach(k => props.deleteProperty(k));
+
+    // Fotos antigas ficam guardadas em outra pasta (a cópia continua abrindo); os bens novos começam em uma limpa
+    const bens = raiz.getFoldersByName('Bens');
+    if (bens.hasNext()) bens.next().setName('Bens (antes de ' + quando + ')');
+
+    SpreadsheetApp.flush();
+    ui.alert('Dados zerados ✓', 'Cópia guardada em Backups: "' + copia + '".\n\nAgora, no app, toque em Sincronizar.', ui.ButtonSet.OK);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ─── DADOS DE EXEMPLO (teste) ─────────────────────────────────────────────────
