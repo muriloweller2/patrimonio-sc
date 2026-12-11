@@ -409,7 +409,8 @@ async function _htmlForaHospital() {
 
 // ── RETORNO ──────────────────────────────────────────────────────
 
-async function registrarRetorno(id) {
+// paraBaixa: retorno pedido pela desincorporação: segue para as Pendências
+async function registrarRetorno(id, paraBaixa = false) {
   const bens = (await cacheLer('bens')) || [];
   const bem = bens.find(b => b.id === id);
   if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
@@ -429,16 +430,16 @@ async function registrarRetorno(id) {
     </div>
     <div class="campo-grupo">
       <label class="campo-label">Observações (opcional)</label>
-      <textarea id="ret-obs-retorno" class="campo-input" rows="2" placeholder="Estado ao retornar, etc."></textarea>
+      <textarea id="ret-obs-retorno" class="campo-input" rows="2" placeholder="${paraBaixa === true ? 'Ex.: sem conserto, não voltou: ficou na empresa' : 'Estado ao retornar, etc.'}"></textarea>
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_confirmarRetorno('${id}')">Registrar</button>
+      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_confirmarRetorno('${id}', ${paraBaixa === true})">Registrar</button>
     </div>
   `);
 }
 
-async function _confirmarRetorno(bemId) {
+async function _confirmarRetorno(bemId, paraBaixa) {
   const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId) || {};
   await enfileirar('RETORNO', {
     bem_id: bemId,
@@ -448,5 +449,7 @@ async function _confirmarRetorno(bemId) {
   });
   fecharModal();
   mostrarToast('Retorno registrado ✓', 'ok');
+  // o termo da baixa só sai com o retorno já na planilha
+  if (paraBaixa) { navegar('pendencias'); mostrarToast('Retorno salvo ✓ · envie as Pendências e depois desincorpore', 'ok'); return; }
   navegar('inicio');
 }

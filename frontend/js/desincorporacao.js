@@ -6,6 +6,14 @@ const _des = { bens: [], textos: null, nCiencia: 0 };
 const MOTIVOS_BAIXA = ['Descarte', 'Doação', 'Sucata / irreparável', 'Perda / extravio', 'Furto / roubo', 'Obsolescência', 'Outro'];
 
 async function iniciarDesincorporacao(id) {
+  // Bem fora do hospital: primeiro o retorno (mesmo que não volte de fato), depois a baixa
+  if (id) {
+    const fora = (await _desCandidatos()).find(b => b.id === id && b.status === 'FORA DO HOSPITAL');
+    if (fora) {
+      if (confirm('Este bem está fora do hospital.\n\nPara desincorporar, registre antes o retorno. Se ele não vai voltar, explique nas observações.\n\nRegistrar o retorno agora?')) registrarRetorno(id, true);
+      return;
+    }
+  }
   _des.bens = []; _des.textos = null; _des.nCiencia = 0;
   navegar('desincorporacao');
   document.getElementById('tela-desincorporacao').innerHTML = _htmlFormDes();
@@ -89,6 +97,7 @@ async function _desCandidatos() {
 
 function _desBloqueio(bem) {
   if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Este bem já está baixado (ou com baixa aguardando envio)';
+  if (bem.status === 'FORA DO HOSPITAL') return 'Este bem está fora do hospital: registre o retorno antes de desincorporar';
   if (!bem._naPlanilha) return 'Este bem ainda não está na planilha: envie as pendências antes de desincorporar';
   return '';
 }
@@ -98,7 +107,6 @@ function _desIncluir(bem) {
   if (bloq) { mostrarToast(bloq, 'erro'); return false; }
   if (_des.bens.find(b => b.id === bem.id)) { mostrarToast('Bem já adicionado', 'info'); return false; }
   _des.bens.push(bem);
-  if (bem.status === 'FORA DO HOSPITAL') mostrarToast('Atenção: este bem está fora do hospital', 'info');
   _desRenderizarBens();
   return true;
 }
@@ -110,7 +118,7 @@ function _desRenderizarBens() {
     lista.innerHTML = `<div class="form-vazio">Nenhum bem adicionado</div>`;
     return;
   }
-  lista.innerHTML = _des.bens.map((b, i) => _bemMini(b, b.status === 'FORA DO HOSPITAL' ? '<b>fora do hospital</b>' : '',
+  lista.innerHTML = _des.bens.map((b, i) => _bemMini(b, '',
     `_des.bens.splice(${i},1);_desRenderizarBens()`)).join('');
 }
 
@@ -160,7 +168,7 @@ async function _desBuscar(txt) {
     const bloq = _desBloqueio(b);
     const ja = _des.bens.find(x => x.id === b.id);
     const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
-    const obs = bloq ? (b.status === 'BAIXADO' || b._baixaPendente ? ' · já baixado' : ' · ainda não enviado') : ja ? ' · já adicionado' : '';
+    const obs = bloq ? (b.status === 'BAIXADO' || b._baixaPendente ? ' · já baixado' : b.status === 'FORA DO HOSPITAL' ? ' · fora do hospital: registre o retorno' : ' · ainda não enviado') : ja ? ' · já adicionado' : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_desEscolher(${i})">
       <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
       <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${obs}</div>

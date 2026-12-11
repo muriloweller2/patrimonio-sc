@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-11b
+// Versão: 2026-12-11c
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-11b',
+    versao_backend: '2026-12-11c',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2123,6 +2123,7 @@ function salvarDesincorporacao(dados, email) {
       const b = bens.find(x => x.id === id);
       if (!b) return { ok: false, erro: 'Bem não encontrado na planilha: só é possível desincorporar bem já cadastrado' };
       if (b.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está baixado` };
+      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} está fora do hospital: registre o retorno antes de desincorporar` };
       if (b.status === 'RASCUNHO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio) || '(sem número)'} ainda é rascunho: complete o cadastro antes` };
     }
     if (!String(dados.motivo || '').trim()) return { ok: false, erro: 'Informe o motivo' };
