@@ -318,13 +318,29 @@ async function _htmlForaHospital() {
   const retItens = (await cacheLer('retiradaItens')) || [];
   const retDoBem = id => retiradaAtualDoBem(id, retItens, rets);
 
+  // Bem que já voltou, mas o termo ainda tem assinatura ou acordo pendente
+  const atuais = new Set(fora.map(b => retDoBem(b.id)?.id).filter(Boolean));
+  const voltaram = rets.filter(r => !atuais.has(r.id) && termoPendente(r));
+  const htmlVoltaram = !voltaram.length ? '' : `<h3 class="secao-titulo" style="margin-top:6px">Já devolvidos, com termo pendente <span class="badge-contador">${voltaram.length}</span></h3>` +
+    voltaram.map(r => {
+      const nomes = retItens.filter(i => i.retirada_id === r.id).map(i => bens.find(b => b.id === i.bem_id)).filter(Boolean)
+        .map(b => `${b.patrimonio} ${b.descricao || ''}`).join(' · ');
+      return `<div style="padding:14px;border-radius:12px;border:1px solid var(--cor-borda);margin-bottom:10px;display:flex;gap:10px;align-items:flex-start">
+        <div style="flex:1;min-width:0"><b>${escHTML(r.codigo || '')}</b>
+          <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(nomes)}</div>
+          <div style="font-size:calc(12px * var(--ft, 1));margin-top:4px">${termoPendente(r) === 'nao' ? '❌ ' : '⏳ '}${escHTML(String(r.termo_status).replace('AGUARDANDO', 'Aguardando').replace('RECUSADO', 'Não concordou'))}</div></div>
+        <button class="btn-secundario" style="font-size:calc(13px * var(--ft, 1));padding:6px 12px" onclick="abrirTermo('${escHTML(r.id)}')">📄 Termo</button>
+      </div>`;
+    }).join('');
+
   if (fora.length === 0) {
     return `
       <div class="pagina-cabecalho">
         <button onclick="voltarTela('mais')" class="btn-icone">←</button>
         <h2>Retiradas</h2>
       </div>
-      <p class="texto-suave texto-centro" style="padding:40px">Nenhuma retirada em aberto no momento</p>
+      <p class="texto-suave texto-centro" style="padding:${htmlVoltaram ? 16 : 40}px">Nenhum bem fora do hospital no momento</p>
+      ${htmlVoltaram}
     `;
   }
 
@@ -346,6 +362,7 @@ async function _htmlForaHospital() {
         return `<h3 class="secao-titulo" style="margin-top:6px">${titulos[g]} <span class="badge-contador">${lista.length}</span></h3>` + lista.map(b => _cardFora(b, g)).join('');
       }).join('');
     })()}
+    ${htmlVoltaram}
   `;
 
   function _cardFora(b, g) {

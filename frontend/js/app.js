@@ -208,6 +208,12 @@ function _pillMais(id, n) {
   el.classList.toggle('oculto', !n);
 }
 
+// Situação do termo: 'aguarda' (falta assinar ou dar ciência), 'nao' (alguém não concordou) ou ''
+function termoPendente(d) {
+  const st = String(d?.termo_status || '');
+  return d?.status === 'ESTORNADA' ? '' : st.startsWith('AGUARDANDO') ? 'aguarda' : st.startsWith('RECUSADO') ? 'nao' : '';
+}
+
 async function _atualizarContadoresTela() {
   const bens = (await cacheLer('bens')) || [];
   const ativos    = bens.filter(b => b.status === 'ATIVO').length;
@@ -223,13 +229,22 @@ async function _atualizarContadoresTela() {
 
   document.getElementById('card-fora')?.classList.toggle('card-destaque', fora > 0);
 
-  // Desincorporações do mês
+  // Desincorporações e retiradas do mês, com o que falta assinar ou dar ciência
   const des = (await cacheLer('desincorporacoes')) || [];
   const mesAtual = diaLocal().slice(0, 7);
-  const doMes = des.filter(d => String(d.data || d.criado_em || '').slice(0, 7) === mesAtual).length;
-  const aguardando = des.filter(d => d.termo_status && d.termo_status !== 'COMPLETO' && !String(d.termo_status).startsWith('RECUSADO')).length;
-  _setText('total-desinc-mes', doMes);
-  _setText('desinc-sub', `${doMes} este mês` + (aguardando ? ` · ${aguardando} aguardando termo` : ''));
+  const cartao = (lista, idTotal, idSub) => {
+    const doMes = lista.filter(d => String(d.data || d.criado_em || '').slice(0, 7) === mesAtual).length;
+    const espera = lista.filter(d => termoPendente(d) === 'aguarda').length;
+    const recusa = lista.filter(d => termoPendente(d) === 'nao').length;
+    _setText(idTotal, doMes);
+    const el = document.getElementById(idSub);
+    if (el) el.innerHTML = `${doMes} este mês · ` + ([
+      espera ? `<b style="color:#d4a017">${espera} com assinatura ou acordo pendente</b>` : '',
+      recusa ? `<b style="color:#ef4444">${recusa} não ${recusa > 1 ? 'concordaram' : 'concordou'}</b>` : '',
+    ].filter(Boolean).join(' · ') || 'sem pendências');
+  };
+  cartao(des, 'total-desinc-mes', 'desinc-sub');
+  cartao((await cacheLer('retiradas')) || [], 'total-ret-mes', 'ret-sub');
 
   // Verificar retiradas atrasadas
   const retiradas  = (await cacheLer('retiradas'))    || [];
@@ -978,7 +993,7 @@ async function checarNovidadesTermos() {
       registrarNotificacao(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro', { termo: n.termo_id });
       if (_termoNaTela(n.termo_id)) _termoAtualizar(n.termo_id).catch(() => {});
     }
-    carregarTudo().then(() => carregarCacheBusca()).then(_checarMudancasTermos).catch(() => {});
+    carregarTudo().then(() => carregarCacheBusca()).then(_atualizarContadoresTela).then(_checarMudancasTermos).catch(() => {});
   } catch (e) { /* sem aviso: tenta de novo depois */ }
   finally { window._novOcupado = false; }
 }

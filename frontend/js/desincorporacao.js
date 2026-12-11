@@ -352,7 +352,7 @@ async function iniciarListaDesincorporacoes() {
   const bens = (await cacheLer('bens')) || [];
   const porId = {}; bens.forEach(b => porId[b.id] = b);
   const chip = st => !st ? '<span style="opacity:.6">sem termo</span>' : st === 'COMPLETO' ? '✅ termo completo'
-    : String(st).startsWith('RECUSADO') ? '❌ alguém não concordou' : '⏳ termo aguardando';
+    : String(st).startsWith('CANCELADO') ? '🚫 estornada' : String(st).startsWith('RECUSADO') ? '❌ alguém não concordou' : '⏳ termo aguardando';
   document.getElementById('tela-desincorporacao').innerHTML = `
     <div class="pagina-cabecalho">
       <button onclick="iniciarDesincorporacao()" class="btn-icone">←</button>
