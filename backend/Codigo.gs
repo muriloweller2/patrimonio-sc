@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-10f
+// Versão: 2026-12-11a
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -197,6 +197,7 @@ function doPost(e) {
     // Termo pelo link do WhatsApp: público, só com o código único do link
     if (action === 'verTermo')       return resposta(verTermo(data || {}));
     if (action === 'responderTermo') return resposta(responderTermo(data || {}));
+    if (action === 'fecharTermo')    return resposta(fecharTermo(data || {}));
 
     // Autenticação por token de identidade Google
     const email = verificarToken(token);
@@ -382,7 +383,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-10f',
+    versao_backend: '2026-12-11a',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -1343,10 +1344,7 @@ function _finalizarTermo(id, codigo, rapido) {
 function lembrarPessoas(dados, quem) {
   (dados.pessoas || []).slice(0, 30).forEach(p => { try { _lembrarPessoa(p, p.cargo_padrao || '', quem); } catch (e) {} });
   // aproveita a chamada de segundo plano e deixa o documento do link já montado
-  if (dados.termo_id) try {
-    const a = _assinaturasDoTermo(dados.termo_id).find(x => PAPEIS_TERMO[x.papel].tipo === 'aprovacao');
-    if (a) verTermo({ t: a.id });
-  } catch (e) {}
+  if (dados.termo_id) _aquecerLinks(dados.termo_id);
   return { ok: true };
 }
 
@@ -1358,7 +1356,15 @@ function _assinaturasDoTermo(retId) {
 
 function _usado(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
-function statusTermo(dados) { return _soLeitura(() => _statusTermo(dados)); }
+function statusTermo(dados) {
+  const st = _soLeitura(() => _statusTermo(dados));
+  // resposta gravada cuja segunda parte (fecharTermo) se perdeu: acerta agora
+  if (st.ok && st.participantes.length && !String(st.termo_status || '').startsWith('CANCELADO')
+    && _situacaoTermo(st.participantes.map(p => ({ ...p, usado: p.feito }))) !== st.termo_status) {
+    try { st.termo_status = _atualizarStatusTermo(st.id); } catch (e) { Logger.log('Status do termo: ' + e); }
+  }
+  return st;
+}
 function _statusTermo(dados) {
   const info = _docTermo(dados.termo_id || dados.retirada_id);
   if (!info) return { ok: false, erro: 'Termo não encontrado' };
@@ -1387,11 +1393,18 @@ function novidadesTermos(dados) {
   const desde = String(dados.desde || '');
   const agora = new Date().toISOString();
   if (!desde) return { ok: true, agora, itens: [] };
-  const novas = _lerObjs('Assinaturas').filter(a => (a.resposta === 'APROVADO' || a.resposta === 'RECUSADO')
+  const todas = _lerObjs('Assinaturas').filter(a => PAPEIS_TERMO[a.papel]);
+  const novas = todas.filter(a => (a.resposta === 'APROVADO' || a.resposta === 'RECUSADO')
     && a.assinado_em && new Date(a.assinado_em).toISOString() > desde);
   if (!novas.length) return { ok: true, agora, itens: [] };
-  const cod = {};
-  ['Retiradas', 'Desincorporacoes'].forEach(n => { try { _lerObjs(n).forEach(r => cod[r.id] = r.codigo); } catch (e) {} });
+  const cod = {}, sit = {};
+  ['Retiradas', 'Desincorporacoes'].forEach(n => { try { _lerObjs(n).forEach(r => { cod[r.id] = r.codigo; sit[r.id] = String(r.termo_status || ''); }); } catch (e) {} });
+  // resposta gravada cuja segunda parte (fecharTermo) se perdeu: acerta agora
+  [...new Set(novas.map(a => a.termo_id))].slice(0, 5).forEach(id => {
+    if (!cod[id] || sit[id].startsWith('CANCELADO')) return;
+    const lista = todas.filter(a => a.termo_id === id).sort((a, b) => PAPEIS_TERMO[a.papel].ordem - PAPEIS_TERMO[b.papel].ordem);
+    if (_situacaoTermo(lista) !== sit[id]) try { _atualizarStatusTermo(id); } catch (e) { Logger.log('Status do termo: ' + e); }
+  });
   return { ok: true, agora, itens: novas.slice(-20).map(a => ({
     termo_id: a.termo_id, codigo: cod[a.termo_id] || '', nome: a.nome, resposta: a.resposta,
     observacao: a.observacao || '', quando: _fmtDataHora(a.assinado_em),
@@ -1450,7 +1463,9 @@ function assinarTermo(dados, quem) {
       SpreadsheetApp.flush();
     }
   } finally { lock.releaseLock(); }
-  return { ok: true, termo_status: _atualizarStatusTermo(termoId) };
+  const termo_status = _atualizarStatusTermo(termoId);
+  _aquecerLinks(termoId); // a assinatura muda o documento: deixa o novo pronto para quem abrir o link
+  return { ok: true, termo_status };
 }
 function _assinarTermo(dados, quem) {
   const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
@@ -1503,12 +1518,12 @@ function verTermo(dados) {
 function _limparVerTermo(lista) {
   if (lista.length) CacheService.getScriptCache().removeAll(lista.map(a => 'vt_' + a.id).concat('th_' + lista[0].termo_id + ':n'));
 }
-// Documento do link guardado por 1 h (apagado quando alguém responde ou assina)
+// Documento do link guardado por 6 h (apagado quando alguém responde ou assina)
 function _htmlTermoGuardado(ret) {
   const k = 'th_' + ret.id, g = _cacheGet(k);
   if (g) return g;
   const h = _htmlTermo(ret);
-  _cachePut(k, h, 3600);
+  _cachePut(k, h, 21600);
   return h;
 }
 function _verTermo(dados) {
@@ -1536,36 +1551,73 @@ function _verTermo(dados) {
   };
 }
 
+// Só grava a resposta e devolve: a pessoa não espera o resto.
+// A situação do termo e o PDF vêm em seguida (ação fecharTermo, chamada pela página por trás).
 function responderTermo(dados) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
-  let termoId;
   try {
-    const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
-    if (!a || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
+    const aba = _abaSS('Assinaturas');
+    const [header, ...rows] = aba.getDataRange().getValues();
+    const col = k => header.indexOf(k);
+    const t = _tokenLink(dados.t);
+    const i = rows.findIndex(r => r[col('id')] === t);
+    const a = {};
+    if (i >= 0) header.forEach((k, j) => a[k] = rows[i][j]);
+    if (i < 0 || PAPEIS_TERMO[a.papel]?.tipo !== 'aprovacao') return { ok: false, erro: 'Link inválido' };
+    const aprovado = dados.resposta === 'APROVADO';
     if (_usado(a.usado)) {
       // Reenvio da mesma resposta (a confirmação se perdeu no caminho): tudo certo
-      if (a.resposta !== (dados.resposta === 'APROVADO' ? 'APROVADO' : 'RECUSADO')) return { ok: false, erro: 'Este link já foi respondido' };
-      _atualizarStatusTermo(a.termo_id);
+      if (a.resposta !== (aprovado ? 'APROVADO' : 'RECUSADO')) return { ok: false, erro: 'Este link já foi respondido' };
       return { ok: true, repetido: true };
     }
-    const infoT = _docTermo(a.termo_id);
-    if (infoT && _termoCancelado(infoT)) return { ok: false, erro: 'Este termo foi cancelado (a desincorporação foi estornada)' };
+    // Só a desincorporação pode ser estornada: na retirada não precisa ler outra aba
+    if (a.termo_tipo !== 'RETIRADA') {
+      const infoT = _docTermo(a.termo_id);
+      if (infoT && _termoCancelado(infoT)) return { ok: false, erro: 'Este termo foi cancelado (a desincorporação foi estornada)' };
+    }
     if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
-    const aprovado = dados.resposta === 'APROVADO';
     const obs = String(dados.observacao || '').slice(0, 500);
     if (!aprovado && !obs.trim()) return { ok: false, erro: 'Escreva o motivo' };
-    atualizarLinhaPorId('Assinaturas', a.id, {
-      assinado_em: new Date().toISOString(), usado: true,
-      resposta: aprovado ? 'APROVADO' : 'RECUSADO', observacao: obs,
-    });
-    termoId = a.termo_id;
+    const campos = {
+      assinado_em: new Date().toISOString(), usado: true, resposta: aprovado ? 'APROVADO' : 'RECUSADO',
+      observacao: /^[=+]/.test(obs) ? "'" + obs : obs, // texto digitado nunca vira fórmula
+    };
+    Object.keys(campos).forEach(k => { if (col(k) >= 0) aba.getRange(i + 2, col(k) + 1).setValue(campos[k]); });
     SpreadsheetApp.flush();
+    _limparVerTermo([a]);
   } finally {
     lock.releaseLock();
   }
-  _atualizarStatusTermo(termoId);
   return { ok: true };
+}
+
+// Segunda parte da resposta: situação do termo, PDF e documento do link pronto para o próximo.
+// Se esta chamada se perder, o app corrige sozinho (statusTermo e novidadesTermos).
+function fecharTermo(dados) {
+  const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
+  if (!a || !PAPEIS_TERMO[a.papel] || !_usado(a.usado)) return { ok: false, erro: 'Link inválido' };
+  _atualizarStatusTermo(a.termo_id);
+  _aquecerLinks(a.termo_id);
+  return { ok: true };
+}
+
+// Deixa resumo e documento prontos para quem ainda vai abrir o link
+function _aquecerLinks(termoId) {
+  try {
+    _soLeitura(() => {
+      const faltam = _assinaturasDoTermo(termoId).filter(p => PAPEIS_TERMO[p.papel].tipo === 'aprovacao' && !_usado(p.usado));
+      faltam.forEach(p => verTermo({ t: p.id, so_resumo: true }));
+      if (faltam.length) verTermo({ t: faltam[0].id });
+    });
+  } catch (e) { Logger.log('Link do termo: ' + e); }
+}
+
+function _situacaoTermo(lista) {
+  const recusou = lista.filter(a => a.resposta === 'RECUSADO');
+  const faltam = lista.filter(a => !_usado(a.usado));
+  if (recusou.length) return 'RECUSADO: ' + recusou.map(a => a.nome).join(', ');
+  return faltam.length ? 'AGUARDANDO: ' + faltam.map(a => a.nome).join(', ') : 'COMPLETO';
 }
 
 // ── Situação do termo e PDF final ──
@@ -1573,12 +1625,8 @@ function responderTermo(dados) {
 function _atualizarStatusTermo(retId) {
   const lista = _assinaturasDoTermo(retId);
   _limparVerTermo(lista);
-  let status;
-  const recusou = lista.filter(a => a.resposta === 'RECUSADO');
+  const status = _situacaoTermo(lista);
   const faltam = lista.filter(a => !_usado(a.usado));
-  if (recusou.length) status = 'RECUSADO: ' + recusou.map(a => a.nome).join(', ');
-  else if (faltam.length) status = 'AGUARDANDO: ' + faltam.map(a => a.nome).join(', ');
-  else status = 'COMPLETO';
   const info = _docTermo(retId);
   if (!info) return status;
   if (_termoCancelado(info)) return info.doc.termo_status;
@@ -1688,6 +1736,8 @@ function _imagemCabecalho() {
     // id do arquivo guardado (procurar no Drive toda vez é lento)
     const props = PropertiesService.getScriptProperties();
     let id = props.getProperty('cabecalho_id');
+    const pronta = id && _cacheGet('img_' + id);
+    if (pronta) return pronta; // sem consultar o Drive
     if (id) { try { if (DriveApp.getFileById(id).isTrashed()) id = ''; } catch (e) { id = ''; } }
     if (!id) {
       const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
