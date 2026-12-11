@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://script.googleusercontent.com">
 <link rel="preconnect" href="https://drive.google.com">
-<title>Termo de retirada de patrimônio</title>
+<title>Termo de patrimônio</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #eef1f0; color: #111827; }
@@ -29,10 +29,18 @@
   .girando { display: inline-block; width: 18px; height: 18px; border: 3px solid #cfe3dc; border-top-color: #0F6E56; border-radius: 50%; animation: g .8s linear infinite; vertical-align: middle; margin-right: 8px; }
   @keyframes g { to { transform: rotate(360deg); } }
   a.pdf { display: block; text-align: center; background: #0F6E56; color: #fff; padding: 14px; border-radius: 12px; text-decoration: none; font-weight: 600; }
+  #voltarApp { display: block; background: #0b5844; color: #fff; padding: 13px 16px; font-weight: 600; text-decoration: none; }
+  #voltarApp[hidden] { display: none; }
+  .previa { padding: 6px; font-size: 14px; line-height: 1.45; }
+  .previa .cab { text-align: center; min-height: 60px; font-weight: 700; font-size: 13px; } .previa .cab img { max-width: 100%; max-height: 120px; }
+  .previa h3 { text-align: center; font-size: 18px; margin: 8px 0 2px; } .previa .n { text-align: center; color: #777; margin-bottom: 12px; }
+  .previa table { width: 100%; border-collapse: collapse; font-size: 12px; } .previa th, .previa td { border: 1px solid #999; padding: 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .previa th { background: #e9e9e9; } .previa .mais { text-align: center; color: #6b7280; margin-top: 14px; font-size: 13px; }
 </style>
 </head>
 <body>
-<header>Termo de retirada de patrimônio<small id="sub">Carregando...</small></header>
+<a id="voltarApp" href="./" hidden>‹ Voltar ao app Patrimônio</a>
+<header>Termo de patrimônio<small id="sub">Carregando...</small></header>
 <main>
   <div id="acao"></div>
   <div id="doc" class="papel"><div class="centro">Carregando o termo...</div></div>
@@ -74,7 +82,7 @@ const previa = (() => {
     const b = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
     const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
     if (!o.n || !Array.isArray(o.b)) return null;
-    const bens = o.b.map(([patrimonio, descricao]) => ({ patrimonio, descricao }));
+    const bens = o.b.map(([patrimonio, descricao, modelo, serie, setor, estado]) => ({ patrimonio, descricao, modelo, serie, setor, estado }));
     if (o.q > bens.length) bens.push({ patrimonio: `+ ${Number(o.q) - bens.length}`, descricao: 'outros bens no termo abaixo' });
     return { codigo: String(o.c || ''), nome: String(o.n), termo_tipo: o.x ? 'BAIXA' : 'RETIRADA', pode_responder: true, resumo: { bens, motivo: o.m, destino: o.d },
       titulo: o.x ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio' };
@@ -105,19 +113,44 @@ function _htmlAcao(d) {
   return '';
 }
 
+// Enquanto o documento oficial não chega, mostra os dados que vieram no próprio link: já dá para ler
+function docEspera(podeResponder) {
+  if (!previa) return podeResponder ? CARREGANDO : CARREGANDO.replace(' Você já pode responder acima.', '');
+  let img = '';
+  try { img = localStorage.getItem('cab_termo') || ''; } catch (e) {}
+  const r = previa.resumo;
+  return `<div class="previa"><div class="cab">${/^data:image\//.test(img) ? `<img src="${esc(img)}" alt="">` : 'IRMANDADE DA SANTA CASA DE<br>PRESIDENTE VENCESLAU'}</div>
+    <h3>${esc(previa.titulo.toUpperCase())}</h3>${previa.codigo ? `<div class="n">Nº ${esc(previa.codigo)}</div>` : '<div class="n">&nbsp;</div>'}
+    <table><tr><th>PATRIMÔNIO</th><th>DESCRIÇÃO</th><th>SETOR</th></tr>${r.bens.map(b => `<tr><td><b>${esc(b.patrimonio)}</b></td>
+      <td>${esc(b.descricao)}${b.modelo ? `<br>Marca/modelo: ${esc(b.modelo)}` : ''}${b.serie ? `<br>Nº série: ${esc(b.serie)}` : ''}${b.estado ? `<br>Estado: ${esc(b.estado)}` : ''}</td><td>${esc(b.setor || '')}</td></tr>`).join('')}</table>
+    <p><b>Motivo:</b> ${esc(r.motivo)}</p>${r.destino ? `<p><b>Destino:</b> ${esc(r.destino)}</p>` : ''}
+    <div class="mais"><span class="girando"></span>Trazendo o documento oficial…</div></div>`;
+}
+
 // Os dois pedidos saem juntos: o resumo com os botões chega primeiro, o documento aparece embaixo depois.
 let tentativas = 0;
 async function carregar() {
-  const doc = ler({ t });
+  let completo = false; // o documento pode chegar antes do resumo: mostra na hora
+  const doc = ler({ t }).then(full => {
+    completo = true;
+    cabecalho(full);
+    if (!pendente() && !respondeu && !(previa && full.pode_responder)) $('acao').innerHTML = _htmlAcao(full);
+    $('doc').innerHTML = full.html;
+    $('acao2').innerHTML = full.pode_responder && !pendente() && !respondeu ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
+    // guarda o cabeçalho do hospital: da próxima vez aparece na hora
+    try { const im = document.querySelector('#doc .t-cab img'); if (im && im.src.length < 1500000) localStorage.setItem('cab_termo', im.src); } catch (e) {}
+  });
   doc.catch(() => {});
   try {
     const d = await ler({ t, so_resumo: true });
+    if (completo) return;
     cabecalho(d);
     // com os botões já na tela, só troca se a situação for outra (não apaga o motivo sendo escrito)
     if (!pendente() && !respondeu && !(previa && d.pode_responder)) $('acao').innerHTML = _htmlAcao(d);
-    $('doc').innerHTML = d.pode_responder && !pendente() && !respondeu ? CARREGANDO : CARREGANDO.replace(' Você já pode responder acima.', '');
+    $('doc').innerHTML = docEspera(d.pode_responder && !pendente() && !respondeu);
   } catch (e) {
-    if (aindaNaoChegou(e) && ++tentativas < 40) { setTimeout(carregar, 3000); return; }
+    if (completo) return;
+    if (aindaNaoChegou(e) && ++tentativas < 40) { setTimeout(carregar, 2000); return; }
     if (previa && !e.definitivo) { $('doc').innerHTML = '<div class="centro">Não foi possível mostrar o documento agora. Você pode responder mesmo assim.</div>'; return; }
     if (!respondeu) $('acao').innerHTML = '';
     $('sub').textContent = '';
@@ -125,9 +158,7 @@ async function carregar() {
     return;
   }
   try {
-    const full = await doc;
-    $('doc').innerHTML = full.html;
-    $('acao2').innerHTML = full.pode_responder && !pendente() && !respondeu ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
+    await doc;
   } catch (e) {
     $('doc').innerHTML = `<div class="centro">Não foi possível mostrar o documento (${esc(e.message)}).</div>`;
   }
@@ -161,7 +192,7 @@ function telaRespondido(p, situacao) {
 async function enviar() {
   const p = pendente();
   if (!p) return;
-  telaRespondido(p, '<span class="girando"></span>Confirmando com o hospital, só um instante…');
+  telaRespondido(p, 'Resposta enviada. Aguardando a confirmação do hospital…');
   for (;;) {
     p.tent++;
     guardar(p);
@@ -169,7 +200,7 @@ async function enviar() {
       await api('responderTermo', { t, resposta: p.resposta, observacao: p.observacao });
       guardar(null);
       api('fecharTermo', { t }).catch(() => {}); // situação e PDF, sem fazer a pessoa esperar
-      telaRespondido(p, 'Confirmado pelo hospital ✓ Pode fechar esta página.');
+      telaRespondido(p, 'Confirmado pelo hospital ✓ ' + (noApp ? 'Pode voltar ao app.' : 'Pode fechar esta página.'));
       return;
     } catch (e) {
       if (e.definitivo && !(aindaNaoChegou(e) && p.tent < 60)) { // recusado (link vencido, cancelado, já respondido): mostra a situação real
@@ -185,11 +216,24 @@ async function enviar() {
   }
 }
 
+// Link aberto dentro do app instalado: o voltar do celular leva ao app, e não para fora dele
+const noApp = matchMedia('(display-mode: standalone)').matches;
+if (noApp) {
+  $('voltarApp').hidden = false;
+  const irApp = () => location.replace('./');
+  $('voltarApp').onclick = e => { e.preventDefault(); irApp(); };
+  const marcar = () => history.pushState({ termo: 1 }, '');
+  marcar();
+  // o Chrome ignora marcas feitas sem toque na tela: põe outra no primeiro toque
+  addEventListener('click', marcar, { once: true });
+  addEventListener('popstate', irApp);
+}
+
 if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else {
   if (previa) {
     cabecalho(previa);
     $('acao').innerHTML = _htmlAcao(previa);
-    $('doc').innerHTML = pendente() ? CARREGANDO.replace(' Você já pode responder acima.', '') : CARREGANDO;
+    $('doc').innerHTML = docEspera(!pendente());
   }
   if (pendente()) enviar();
   carregar();

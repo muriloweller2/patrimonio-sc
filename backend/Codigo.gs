@@ -1,6 +1,6 @@
 // patrimonio-sc — Backend Google Apps Script
 // Etapa 1: criação da planilha + importação dos bens atuais
-// Versão: 2026-12-11a
+// Versão: 2026-12-11b
 
 // ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
 
@@ -347,6 +347,7 @@ function _usuarioAutorizadoPlanilha(email) {
 // ─── CARGA INICIAL ────────────────────────────────────────────────────────────
 
 function carregarTudo(email) {
+  _gravarPendentes();
   const ss = _planilha();
 
   const lerAba = (nome) => {
@@ -383,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-11a',
+    versao_backend: '2026-12-11b',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -1335,8 +1336,8 @@ function _finalizarTermo(id, codigo, rapido) {
   if (!rapido) return { ok: true, id, codigo };
   return _soLeitura(() => {
     const st = _statusTermo({ termo_id: id });
-    // deixa o link do WhatsApp já pronto para abrir
-    (st.participantes || []).filter(p => p.tipo === 'aprovacao').forEach(p => { try { verTermo({ t: p.id, so_resumo: true }); } catch (e) {} });
+    // deixa o link do WhatsApp (botões e documento) já pronto para abrir
+    _aquecerLinks(id);
     return st;
   });
 }
@@ -1357,6 +1358,7 @@ function _assinaturasDoTermo(retId) {
 function _usado(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
 function statusTermo(dados) {
+  _gravarPendentes();
   const st = _soLeitura(() => _statusTermo(dados));
   // resposta gravada cuja segunda parte (fecharTermo) se perdeu: acerta agora
   if (st.ok && st.participantes.length && !String(st.termo_status || '').startsWith('CANCELADO')
@@ -1390,6 +1392,7 @@ function _statusTermo(dados) {
 
 // Respostas pelo link (de acordo / não concorda) desde a última olhada do app
 function novidadesTermos(dados) {
+  _gravarPendentes();
   const desde = String(dados.desde || '');
   const agora = new Date().toISOString();
   if (!desde) return { ok: true, agora, itens: [] };
@@ -1412,6 +1415,7 @@ function novidadesTermos(dados) {
 }
 
 function novoLinkTermo(dados) {
+  _gravarPendentes();
   const a = lerLinhaPorId('Assinaturas', dados.assinatura_id);
   if (!a) return { ok: false, erro: 'Participante não encontrado' };
   if (a.resposta === 'APROVADO' || a.resposta === 'ASSINADO') return { ok: false, erro: 'Já respondeu' };
@@ -1429,6 +1433,7 @@ function novoLinkTermo(dados) {
 // Pede a ciência de mais alguém num termo que já existe, ou cria o termo de um registro feito sem ele.
 // Os ids vêm do app: repetir o envio não repete a pessoa.
 function pedirCiencia(dados, quem) {
+  _gravarPendentes();
   _garantirColunasTermo();
   const info = _docTermo(dados.termo_id);
   if (!info) return { ok: false, erro: 'Registro não encontrado na planilha' };
@@ -1505,6 +1510,8 @@ function verTermo(dados) {
     const g = cache.get(k);
     if (g) { const o = JSON.parse(g); if (!o.expira || Date.parse(o.expira) > Date.now()) return o.r; }
   }
+  // resposta dada há instantes: põe na planilha antes de mostrar (não aparece botão de novo)
+  if (!_MEMO && PropertiesService.getScriptProperties().getProperty('resp_' + _tokenLink(dados.t))) _gravarPendentes();
   return _soLeitura(() => {
     const r = _verTermo(dados);
     if (dados.so_resumo && r.ok && r.pode_responder) {
@@ -1551,9 +1558,45 @@ function _verTermo(dados) {
   };
 }
 
-// Só grava a resposta e devolve: a pessoa não espera o resto.
-// A situação do termo e o PDF vêm em seguida (ação fecharTermo, chamada pela página por trás).
+// A pessoa não espera a planilha: com o link já conferido (resumo guardado ao abrir), a resposta fica
+// numa anotação permanente do servidor e vai para a planilha em seguida (_gravarPendentes).
 function responderTermo(dados) {
+  const t = _tokenLink(dados.t);
+  const aprovado = dados.resposta === 'APROVADO', obs = String(dados.observacao || '').slice(0, 500);
+  try {
+    const cache = CacheService.getScriptCache(), g = JSON.parse(cache.get('vt_' + t) || 'null');
+    if (g && g.r && g.r.pode_responder && (!g.expira || Date.parse(g.expira) > Date.now())) {
+      if (!aprovado && !obs.trim()) return { ok: false, erro: 'Escreva o motivo' };
+      const props = PropertiesService.getScriptProperties();
+      if (!props.getProperty('resp_' + t)) {
+        props.setProperty('resp_' + t, JSON.stringify({ t, resposta: aprovado ? 'APROVADO' : 'RECUSADO', observacao: obs, quando: new Date().toISOString() }));
+        cache.remove('vt_' + t); // quem abrir o link agora já vê a resposta
+        return { ok: true };
+      }
+    }
+  } catch (e) { Logger.log('Resposta rápida: ' + e); }
+  _gravarPendentes(); // a primeira resposta anotada vale
+  return _gravarResposta(dados);
+}
+
+// Passa para a planilha as respostas anotadas. A anotação só sai depois de gravada.
+function _gravarPendentes() {
+  try {
+    const props = PropertiesService.getScriptProperties(), tudo = props.getProperties();
+    const termos = new Set();
+    Object.keys(tudo).filter(k => k.startsWith('resp_')).forEach(k => {
+      try {
+        const r = _gravarResposta(JSON.parse(tudo[k]));
+        if (!r.ok) Logger.log('Resposta não aceita: ' + r.erro + ' ' + tudo[k]);
+        props.deleteProperty(k);
+        if (r.termo_id) termos.add(r.termo_id);
+      } catch (e) { Logger.log('Resposta pendente: ' + e); } // trava ocupada: fica para a próxima
+    });
+    termos.forEach(id => { try { _atualizarStatusTermo(id); } catch (e) { Logger.log('Status do termo: ' + e); } });
+  } catch (e) { Logger.log('Respostas pendentes: ' + e); }
+}
+
+function _gravarResposta(dados) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -1569,7 +1612,7 @@ function responderTermo(dados) {
     if (_usado(a.usado)) {
       // Reenvio da mesma resposta (a confirmação se perdeu no caminho): tudo certo
       if (a.resposta !== (aprovado ? 'APROVADO' : 'RECUSADO')) return { ok: false, erro: 'Este link já foi respondido' };
-      return { ok: true, repetido: true };
+      return { ok: true, repetido: true, termo_id: a.termo_id };
     }
     // Só a desincorporação pode ser estornada: na retirada não precisa ler outra aba
     if (a.termo_tipo !== 'RETIRADA') {
@@ -1580,21 +1623,22 @@ function responderTermo(dados) {
     const obs = String(dados.observacao || '').slice(0, 500);
     if (!aprovado && !obs.trim()) return { ok: false, erro: 'Escreva o motivo' };
     const campos = {
-      assinado_em: new Date().toISOString(), usado: true, resposta: aprovado ? 'APROVADO' : 'RECUSADO',
+      assinado_em: dados.quando || new Date().toISOString(), usado: true, resposta: aprovado ? 'APROVADO' : 'RECUSADO',
       observacao: /^[=+]/.test(obs) ? "'" + obs : obs, // texto digitado nunca vira fórmula
     };
     Object.keys(campos).forEach(k => { if (col(k) >= 0) aba.getRange(i + 2, col(k) + 1).setValue(campos[k]); });
     SpreadsheetApp.flush();
     _limparVerTermo([a]);
+    return { ok: true, termo_id: a.termo_id };
   } finally {
     lock.releaseLock();
   }
-  return { ok: true };
 }
 
 // Segunda parte da resposta: situação do termo, PDF e documento do link pronto para o próximo.
 // Se esta chamada se perder, o app corrige sozinho (statusTermo e novidadesTermos).
 function fecharTermo(dados) {
+  _gravarPendentes();
   const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
   if (!a || !PAPEIS_TERMO[a.papel] || !_usado(a.usado)) return { ok: false, erro: 'Link inválido' };
   _atualizarStatusTermo(a.termo_id);
@@ -2110,6 +2154,7 @@ function salvarDesincorporacao(dados, email) {
 // Estorno: desfaz uma desincorporação feita por engano. O bem volta a ATIVO com o MESMO número;
 // a baixa continua no histórico, seguida do estorno com a justificativa (nada é apagado).
 function estornarDesincorporacao(dados, quem) {
+  _gravarPendentes();
   const just = String(dados.justificativa || '').trim();
   if (just.length < 10) return { ok: false, erro: 'Escreva a justificativa do estorno (pelo menos 10 letras)' };
   _abasDesincorporacao();
@@ -2721,6 +2766,7 @@ function _adiarPdf(termoId, fase) {
 }
 
 function processarPendentes() {
+  _gravarPendentes();
   // tira o próprio gatilho antes (pendências novas criam outro)
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'processarPendentes').forEach(t => ScriptApp.deleteTrigger(t));
   const props = PropertiesService.getScriptProperties();

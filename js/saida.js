@@ -105,7 +105,7 @@ async function _saidaRodar() {
 }
 
 const _SAIDA_SILENCIOSA = ['lembrarPessoas', 'novoLinkTermo'];
-const _SAIDA_NOME = { uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura' };
+const _SAIDA_NOME = { uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura', pedirCiencia: 'A pessoa adicionada' };
 
 async function _saidaDeuCerto(op, res) {
   if (op.action.startsWith('criarTermo')) {
@@ -116,6 +116,7 @@ async function _saidaDeuCerto(op, res) {
     if (t) { _termoMarcarAssinado(t, op.dados.assinatura_id); if (res.termo_status) t.termo_status = res.termo_status; await cacheSalvar('termo:' + op.termo, t); }
     if (res.termo_status === 'COMPLETO') mostrarToast('Termo completo ✓ O PDF vai para o Drive', 'ok');
   }
+  if (op.action === 'pedirCiencia') { await cacheSalvar('termo:' + op.termo, res); await _trGuardarStatusLocal(res); }
   if (op.action === 'uploadArquivo') mostrarToast('Documento salvo na pasta da desincorporação ✓', 'ok');
   if (!_SAIDA_SILENCIOSA.includes(op.action)) sincronizarDepois();
 }

@@ -955,7 +955,7 @@ function iniciarAvisosTermos() {
   if (_novTimer) return;
   _atualizarSino();
   setTimeout(() => { _checarMudancasTermos(); _checarAtrasos(); }, 6000);
-  _novTimer = setInterval(checarNovidadesTermos, 45000);
+  _novTimer = setInterval(() => { if (document.visibilityState === 'visible') checarNovidadesTermos(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checarNovidadesTermos(); });
   setTimeout(checarNovidadesTermos, 4000);
 }
@@ -976,6 +976,7 @@ async function checarNovidadesTermos() {
       mostrarToast(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro');
       _notificarCelular(txt, n.termo_id);
       registrarNotificacao(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro', { termo: n.termo_id });
+      if (_termoNaTela(n.termo_id)) _termoAtualizar(n.termo_id).catch(() => {});
     }
     carregarTudo().then(() => carregarCacheBusca()).then(_checarMudancasTermos).catch(() => {});
   } catch (e) { /* sem aviso: tenta de novo depois */ }

@@ -8,38 +8,41 @@ const _termo = { textos: null, finId: '', atual: null };
 
 function _htmlTermoForm() {
   _termo.textos = null; _termo.finId = '';
-  return `
-    <p class="form-dica" style="margin:0 0 12px">
-      <b>Assina</b> aqui no celular: quem retira (e o responsável pelo patrimônio, se ligado).</p>
+  return htmlTermoPadrao('tr', '_trEditarTextos()', '<b>Assina</b> aqui no celular: quem retira (e o responsável pelo patrimônio, se ligado).');
+}
 
-    ${cienciaHTML('tr-ci')}
+// Cartão "Termo" igual na retirada e na desincorporação (pre = prefixo dos campos: tr ou des)
+function htmlTermoPadrao(pre, editarTextos, dica) {
+  return `
+    ${dica ? `<p class="form-dica" style="margin:0 0 12px">${dica}</p>` : ''}
+    ${cienciaHTML(pre + '-ci')}
 
     <label class="aj-linha" style="margin-bottom:6px">
       <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
-      <input type="checkbox" id="tr-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}
-        onchange="salvarAjuste('termo_patrimonio', this.checked);document.getElementById('tr-eu-nome-grupo').style.display=this.checked?'block':'none'">
+      <input type="checkbox" id="${pre}-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}
+        onchange="salvarAjuste('termo_patrimonio', this.checked);document.getElementById('${pre}-eu-grupo').style.display=this.checked?'block':'none'">
     </label>
-    <div class="campo-grupo" id="tr-eu-nome-grupo" style="${ajuste('termo_patrimonio') ? '' : 'display:none'}">
-      <input type="text" id="tr-eu-nome" class="campo-input" placeholder="Nome do responsável pelo patrimônio" autocomplete="off"
-        value="${escHTML(ajuste('nome') || '')}" oninput="pessoaDigitou('tr-eu')" onfocus="pessoaBuscar('tr-eu')">
-      <input type="hidden" id="tr-eu-pid">
-      <div id="tr-eu-lista" class="lista-sugestoes"></div>
+    <div class="campo-grupo" id="${pre}-eu-grupo" style="${ajuste('termo_patrimonio') ? '' : 'display:none'}">
+      <input type="text" id="${pre}-eu-nome" class="campo-input" placeholder="Nome do responsável pelo patrimônio" autocomplete="off"
+        value="${escHTML(ajuste('nome') || '')}" oninput="pessoaDigitou('${pre}-eu')" onfocus="pessoaBuscar('${pre}-eu')">
+      <input type="hidden" id="${pre}-eu-pid">
+      <div id="${pre}-eu-lista" class="lista-sugestoes"></div>
     </div>
 
-    <button class="btn-secundario w100" onclick="_trEditarTextos()">${ic('lapis')} Editar o texto do termo</button>
+    <button class="btn-secundario w100" onclick="${editarTextos}">${ic('lapis')} Editar o texto do termo</button>
   `;
 }
 
 // ── CIÊNCIA (opcional): pessoas que recebem o termo no WhatsApp e tocam em "De acordo" ──
 // Começa vazio; o ＋ adiciona quantas pessoas forem necessárias (vale para retirada e desincorporação).
 const _ciN = {};
-function cienciaHTML(id) {
+function cienciaHTML(id, naJanela = false) {
   _ciN[id] = 0;
   return `<div class="campo-grupo">
     <label class="campo-label">Ciência <span style="font-weight:400;opacity:.6">(opcional)</span></label>
-    <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:0 0 8px">Quem precisa ficar ciente recebe o termo no WhatsApp e toca em "De acordo". Bem de pouco valor pode ir sem ninguém.</p>
+    <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:0 0 8px">Quem precisa ficar ciente recebe o termo no WhatsApp e toca em "De acordo". Pode ir sem ninguém e adicionar depois.</p>
     <div id="${id}"></div>
-    <button type="button" class="btn-secundario w100" onclick="cienciaAdd('${id}')">＋ Adicionar pessoa para dar ciência</button>
+    <button type="button" class="${naJanela ? 'btn-secundario' : 'btn-primario'} w100" onclick="cienciaAdd('${id}')">${ic('mais')} ${naJanela ? 'Mais uma pessoa' : 'Adicionar pessoa'}</button>
   </div>`;
 }
 
@@ -52,14 +55,14 @@ function cienciaAdd(id, p = {}, focar = true) {
   div.innerHTML = `
     <div style="display:flex;gap:8px;align-items:center">
       <input type="text" id="${pre}-nome" class="campo-input" style="flex:1" placeholder="Nome (digite para buscar no cadastro)" autocomplete="off"
-        value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')">
+        value="${escHTML(p.nome || '')}" oninput="pessoaDigitou('${pre}')" onfocus="pessoaBuscar('${pre}')" onblur="pessoaCompletar('${pre}')">
       <button type="button" onclick="this.closest('.ciencia-item').remove()" class="btn-icone" title="Tirar" style="color:#d9483b">✕</button>
     </div>
     <input type="hidden" id="${pre}-pid" value="${escHTML(p.pessoa_id || '')}">
     <div id="${pre}-lista" class="lista-sugestoes"></div>
-    <div style="display:flex;gap:8px;margin-top:6px">
-      <input type="text" id="${pre}-cargo" class="campo-input" style="flex:1" placeholder="Cargo" value="${escHTML(p.cargo || '')}">
-      <input type="tel" id="${pre}-tel" class="campo-input" style="flex:1" placeholder="WhatsApp com DDD"
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+      <input type="text" id="${pre}-cargo" class="campo-input" placeholder="Cargo" value="${escHTML(p.cargo || '')}">
+      <input type="tel" id="${pre}-tel" class="campo-input" placeholder="WhatsApp com DDD"
         value="${escHTML(p.whatsapp ? _trTelVisivel(p.whatsapp) : '')}">
     </div>`;
   document.getElementById(id).appendChild(div);
@@ -137,6 +140,22 @@ function _pessoaEscolher(prefixo, i) {
   if (el('cargo') && p.cargo) el('cargo').value = p.cargo;
   if (prefixo === 'tr-fin') _termo.finId = p._finId || '';
   el('lista').innerHTML = '';
+}
+
+// Saiu do campo do nome: se digitou o nome inteiro de alguém já cadastrado, puxa cargo e WhatsApp
+async function pessoaCompletar(prefixo) {
+  const el = suf => document.getElementById(`${prefixo}-${suf}`);
+  const t = normalizar((el('nome')?.value || '').trim());
+  if (t && !el('pid')?.value) {
+    const iguais = (await pessoasTodas()).filter(p => normalizar(p.nome) === t);
+    if (iguais.length === 1 && el('nome') && normalizar(el('nome').value.trim()) === t) {
+      const p = iguais[0];
+      if (el('pid')) el('pid').value = p.id || '';
+      if (el('tel') && !el('tel').value && p.whatsapp) el('tel').value = _trTelVisivel(p.whatsapp);
+      if (el('cargo') && !el('cargo').value && p.cargo) el('cargo').value = p.cargo;
+    }
+  }
+  if (el('lista') && document.activeElement !== el('nome')) el('lista').innerHTML = '';
 }
 
 // Setor do primeiro bem → responsável lembrado no cadastro do setor
@@ -281,8 +300,8 @@ function cienciaPedirDepois(id, novo) {
   _ciDepois.id = id; _ciDepois.novo = !!novo;
   _ciDepois.ids = { retirante: crypto.randomUUID(), patrimonio: crypto.randomUUID() };
   abrirModal(`
-    ${cabModal(novo ? 'Gerar termo' : 'Pedir ciência', 'termo', 'verde', novo ? 'Escolha quem deve ficar ciente' : 'Quem mais deve ficar ciente?')}
-    ${cienciaHTML('tm-ci')}
+    ${cabModal(novo ? 'Gerar termo' : 'Adicionar pessoa', 'termo', 'verde', novo ? 'Escolha quem deve ficar ciente' : 'Quem mais deve ficar ciente?')}
+    ${cienciaHTML('tm-ci', true)}
     ${novo ? `<label class="aj-linha" style="margin-bottom:6px">
       <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
       <input type="checkbox" id="tm-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}>
@@ -301,11 +320,26 @@ async function _cienciaDepoisSalvar() {
   if (!ciencia.length) { mostrarToast('Escolha quem deve ter ciência', 'erro'); return; }
   const euNome = document.getElementById('tm-eu-assino')?.checked ? document.getElementById('tm-eu-nome').value.trim() : '';
   if (document.getElementById('tm-eu-assino')?.checked && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
-  if (!navigator.onLine) { mostrarToast('Precisa de internet para pedir a ciência', 'erro'); return; }
+  if (_ciDepois.novo && !navigator.onLine) { mostrarToast('Precisa de internet para gerar o termo', 'erro'); return; }
   const id = _ciDepois.id, btn = document.getElementById('tm-ok');
+  if (btn.disabled) return;
   // o mesmo id se tocar de novo depois de uma queda: a pessoa não entra duas vezes
   ciencia.forEach(p => { const k = 'c:' + normalizar(p.nome); p.assinatura_id = _ciDepois.ids[k] = _ciDepois.ids[k] || crypto.randomUUID(); });
   btn.disabled = true; btn.textContent = 'Enviando...';
+  // Termo que já existe (mesmo ainda subindo): a pessoa entra na tela na hora e vai para a planilha por trás
+  if (!_ciDepois.novo) {
+    try {
+      await saidaAdicionar('pedirCiencia', id, { termo_id: id, ciencia, base_url: new URL('termo.html', location.href).href });
+      await saidaAdicionar('lembrarPessoas', id, { termo_id: id, pessoas: ciencia.map(p => ({ ...p, cargo_padrao: 'Administração' })) });
+      fecharModal();
+      mostrarToast('Pessoa adicionada ✓', 'ok');
+      await _termoRedesenhar(id);
+    } catch (e) {
+      mostrarToast('Erro: ' + e.message, 'erro');
+      btn.disabled = false; btn.textContent = 'Tentar de novo';
+    }
+    return;
+  }
   try {
     const t = await chamarBackend('pedirCiencia', { termo_id: id, ciencia, retirante_assinatura_id: _ciDepois.ids.retirante,
       patrimonio: euNome ? { nome: euNome, assinatura_id: _ciDepois.ids.patrimonio } : null, base_url: new URL('termo.html', location.href).href });
@@ -359,6 +393,14 @@ async function _termoComPendencias(t) {
   r._erro = erro ? erro.erro : '';
   r._criando = ops.some(o => o.action.startsWith('criarTermo'));
   r._enviando = !erro && ops.some(o => !_SAIDA_SILENCIOSA.includes(o.action));
+  for (const o of ops) if (o.action === 'pedirCiencia' && !o.erro) {
+    const novas = o.dados.ciencia.filter(p => !r.participantes.some(x => x.id === p.assinatura_id))
+      .map(p => _trParticipante(p.assinatura_id, 'ciencia', p.nome, p));
+    if (!novas.length) continue;
+    const pos = r.participantes.findIndex(p => p.tipo === 'assinatura');
+    r.participantes.splice(pos < 0 ? r.participantes.length : pos, 0, ...novas);
+    if (r.termo_status === 'COMPLETO') r.termo_status = 'AGUARDANDO';
+  }
   ops.filter(o => o.action === 'assinarTermo' && !o.erro).forEach(o => _termoMarcarAssinado(r, o.dados.assinatura_id));
   return r;
 }
@@ -391,7 +433,7 @@ setInterval(() => {
   if (!t.participantes.some(p => p.tipo === 'aprovacao' && !p.resposta && !p.expirado)) return;
   _termo.ocupado = true;
   _termoAtualizar(t.id).catch(() => {}).finally(() => { _termo.ocupado = false; });
-}, 15000);
+}, 6000);
 
 // Termo nunca aberto neste celular: mostra já o que veio na sincronização
 async function _termoResumoLocal(id) {
@@ -471,7 +513,7 @@ function _renderTermo() {
       <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink && !t._criando ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
     ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando && t._erro)).join('') || '<p class="texto-suave texto-centro" style="padding:8px">Ninguém foi escolhido para dar ciência.</p>')}
-    ${!t._criando && !t._parcial && !t._erro && !st.startsWith('CANCELADO') ? `<button class="btn-secundario w100" onclick="cienciaPedirDepois('${escHTML(t.id)}', false)">＋ Adicionar pessoa para dar ciência</button>` : ''}
+    ${!t._parcial && !t._erro && !st.startsWith('CANCELADO') ? `<button class="btn-primario w100" onclick="cienciaPedirDepois('${escHTML(t.id)}', false)">${ic('mais')} Adicionar pessoa</button>` : ''}
     <button class="btn-secundario w100" style="margin-top:8px" onclick="abrirTermo('${escHTML(t.id)}')">${ic('sincronizar')} Atualizar</button>
     <div style="height:20px"></div>`;
 }
@@ -512,8 +554,14 @@ function _htmlParticipante(p, cancelado, recusado) {
 // Só o que já vai escrito na mensagem. O servidor confere tudo quando a pessoa responde.
 function _trResumoLink(p) {
   const t = _termo.atual, corta = (s, n) => String(s || '').slice(0, n);
+  // dados do bem, para o documento já aparecer enquanto o oficial chega
+  const extra = b => {
+    const x = _bensCached.find(y => String(y.patrimonio) === String(b.patrimonio));
+    if (!x) return [];
+    return [corta([x.marca, x.modelo].filter(Boolean).join(' / '), 40), corta(x.numero_serie, 25), corta((_setoresCached.find(s => s.id === x.setor_id) || {}).nome, 30), x.estado_conservacao || ''];
+  };
   const o = { c: t.codigo || '', n: corta(p.nome, 60), x: t.tipo === 'BAIXA' ? 1 : 0, m: corta(t.motivo, 100), d: corta(t.destino, 50),
-    b: t.bens.slice(0, 5).map(b => [b.patrimonio, corta(b.descricao, 45)]), q: t.bens.length };
+    b: t.bens.slice(0, 5).map(b => [b.patrimonio, corta(b.descricao, 45), ...extra(b)]), q: t.bens.length };
   const bytes = new TextEncoder().encode(JSON.stringify(o));
   return '#' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

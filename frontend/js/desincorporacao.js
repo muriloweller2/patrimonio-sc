@@ -15,7 +15,6 @@ async function iniciarDesincorporacao(id) {
     if (bem) _desIncluir(bem);
   }
   _desRenderizarBens();
-  cienciaAdd('des-ci', {}, false); // já abre o campo de quem deve ter ciência
 }
 
 function _htmlFormDes() {
@@ -69,23 +68,7 @@ function _htmlFormDes() {
       <p class="form-dica">Laudo técnico, termo de doação...</p>
     </div>`, 'opcional')}
 
-    ${formCard('Termo', 'termo', 'verde', `
-    <p class="form-dica" style="margin:0 0 12px">Cada pessoa sai no termo com <b>nome</b> e <b>cargo</b>. O nome puxa do cadastro (<b>Cadastros → Pessoas</b>); se mudar o cargo ou o WhatsApp aqui, o cadastro é atualizado.</p>
-    ${cienciaHTML('des-ci')}
-
-    <label class="aj-linha" style="margin-bottom:6px">
-      <span class="aj-texto"><span>Responsável pelo patrimônio assina</span></span>
-      <input type="checkbox" id="des-eu-assino" class="aj-switch" ${ajuste('termo_patrimonio') ? 'checked' : ''}
-        onchange="salvarAjuste('termo_patrimonio', this.checked);document.getElementById('des-eu-grupo').style.display=this.checked?'block':'none'">
-    </label>
-    <div class="campo-grupo" id="des-eu-grupo" style="${ajuste('termo_patrimonio') ? '' : 'display:none'}">
-      <input type="text" id="des-eu-nome" class="campo-input" placeholder="Nome do responsável pelo patrimônio" autocomplete="off"
-        value="${escHTML(ajuste('nome') || '')}" oninput="pessoaDigitou('des-eu')" onfocus="pessoaBuscar('des-eu')">
-      <input type="hidden" id="des-eu-pid">
-      <div id="des-eu-lista" class="lista-sugestoes"></div>
-    </div>
-
-    <button class="btn-secundario w100" onclick="_desEditarTextos()">✏️ Editar o texto do termo</button>`)}
+    ${formCard('Termo', 'termo', 'verde', htmlTermoPadrao('des', '_desEditarTextos()'))}
 
     <button id="btn-des-termo" class="btn-primario btn-baixa w100" onclick="_desGerarTermo()">📝 Gerar termo e enviar</button>
     <button class="btn-link w100" style="margin-top:10px" onclick="_desSalvarSemTermo()">Registrar sem termo (funciona sem internet)</button>
@@ -305,7 +288,7 @@ async function _desGerarTermo() {
   if (await bemComPendencia(_des.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
   const docs = obterDocsForm();
   if (docs.length && !_servidorTem('2026-12-10d')) { mostrarToast('Para enviar documentos, atualize o Codigo.gs e toque em Sincronizar', 'erro'); return; }
-  if (!ciencia.length && !confirm('Ninguém foi escolhido para dar ciência da desincorporação.\n\nGerar o termo mesmo assim?')) {
+  if (!ciencia.length && !confirm('Ninguém foi escolhido para dar ciência da desincorporação.\n\nVocê pode adicionar pessoas depois.\n\nGerar o termo mesmo assim?')) {
     document.getElementById('des-ci')?.scrollIntoView({ block: 'center' });
     return;
   }
