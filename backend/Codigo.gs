@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14g',
+    versao_backend: '2026-12-14h',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -3389,9 +3389,100 @@ function limparOrfaos() {
 
 // ─── MENU PERSONALIZADO ───────────────────────────────────────────────────────
 
+// ─── ABAS VISÍVEIS (escolher, esconder, mostrar; com senha opcional) ─────────────
+// A senha só protege estas opções do menu. Quem pode editar a planilha ainda consegue
+// reexibir uma aba por Ver → Abas ocultas: a proteção de verdade é não dar acesso de edição.
+const ABAS_PRINCIPAIS = ['Consulta', 'Por setor', 'Bens', 'Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Inventarios',
+  'Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas', 'Pessoas'];
+
+function _hashSenha(t) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'psc:' + t, Utilities.Charset.UTF_8));
+}
+// true = pode seguir (sem senha definida, ou senha certa)
+function _pedirSenhaAbas(titulo) {
+  const salva = PropertiesService.getScriptProperties().getProperty('senha_abas');
+  if (!salva) return true;
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt(titulo, 'Digite a senha das abas:', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return false;
+  if (_hashSenha(r.getResponseText().trim()) === salva) return true;
+  ui.alert('Senha incorreta.');
+  return false;
+}
+
+function menuEscolherAbas() {
+  if (!_pedirSenhaAbas('🗂️ Escolher abas visíveis')) return;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const salvas = JSON.parse(PropertiesService.getScriptProperties().getProperty('abas_visiveis') || 'null');
+  const abas = ss.getSheets().map(a => ({ nome: a.getName(), visivel: salvas ? salvas.includes(a.getName()) : !a.isSheetHidden() }));
+  const html = `<style>body{font-family:Arial,sans-serif;font-size:14px;margin:0 4px}label{display:block;padding:5px 2px}
+    .b{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}button{padding:7px 12px;cursor:pointer}.p{background:#0F6E56;color:#fff;border:0;border-radius:4px}
+    .d{color:#666;font-size:12px}</style>
+    <p class="d">Marcadas = aparecem. Desmarcadas = ficam escondidas (os dados continuam lá e o app continua funcionando).</p>
+    <div id="l"></div>
+    <div class="b"><button onclick="sug()">Sugestão (só as principais)</button><button onclick="tod(true)">Marcar todas</button>
+    <button class="p" onclick="salvar()">Salvar</button></div>
+    <script>const A=${JSON.stringify(abas)}, P=${JSON.stringify(ABAS_PRINCIPAIS)};
+    document.getElementById('l').innerHTML=A.map((a,i)=>'<label><input type="checkbox" id="c'+i+'" '+(a.visivel?'checked':'')+'> '+a.nome.replace(/</g,'&lt;')+'</label>').join('');
+    function tod(v){A.forEach((a,i)=>document.getElementById('c'+i).checked=v)}
+    function sug(){A.forEach((a,i)=>document.getElementById('c'+i).checked=P.includes(a.nome))}
+    function salvar(){const v=A.filter((a,i)=>document.getElementById('c'+i).checked).map(a=>a.nome);
+      if(!v.length){alert('Deixe pelo menos uma aba visível');return}
+      google.script.run.withSuccessHandler(()=>google.script.host.close()).withFailureHandler(e=>alert(e.message)).salvarAbasVisiveis(v)}</script>`;
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(360).setHeight(560), '🗂️ Abas visíveis');
+}
+
+function salvarAbasVisiveis(visiveis) {
+  if (!Array.isArray(visiveis) || !visiveis.length) throw new Error('Deixe pelo menos uma aba visível');
+  PropertiesService.getScriptProperties().setProperty('abas_visiveis', JSON.stringify(visiveis));
+  _aplicarAbasVisiveis(visiveis);
+}
+
+function _aplicarAbasVisiveis(visiveis) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const abas = ss.getSheets();
+  const primeira = abas.find(a => visiveis.includes(a.getName()));
+  if (!primeira) return;
+  primeira.showSheet(); ss.setActiveSheet(primeira); // a aba aberta não pode ser escondida
+  abas.forEach(a => { if (visiveis.includes(a.getName())) a.showSheet(); else if (!a.isSheetHidden()) a.hideSheet(); });
+}
+
+function menuMostrarTodasAbas() {
+  if (!_pedirSenhaAbas('👁️ Mostrar todas as abas')) return;
+  SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach(a => a.showSheet());
+}
+
+function menuEsconderAbas() {
+  const salvas = JSON.parse(PropertiesService.getScriptProperties().getProperty('abas_visiveis') || 'null');
+  if (!salvas) return SpreadsheetApp.getUi().alert('Escolha antes quais abas ficam visíveis (🗂️ Escolher abas visíveis).');
+  _aplicarAbasVisiveis(salvas);
+}
+
+function menuSenhaAbas() {
+  const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties();
+  if (props.getProperty('senha_abas') && !_pedirSenhaAbas('🔒 Trocar senha das abas')) return;
+  const r = ui.prompt('🔒 Senha das abas', 'Nova senha (deixe vazio para tirar a senha):', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const nova = r.getResponseText().trim();
+  if (!nova) { props.deleteProperty('senha_abas'); return ui.alert('Senha removida.'); }
+  const c = ui.prompt('🔒 Senha das abas', 'Digite a nova senha de novo:', ui.ButtonSet.OK_CANCEL);
+  if (c.getSelectedButton() !== ui.Button.OK) return;
+  if (c.getResponseText().trim() !== nova) return ui.alert('As senhas não conferem. Nada mudou.');
+  props.setProperty('senha_abas', _hashSenha(nova));
+  ui.alert('Senha definida ✓', 'Ela será pedida para escolher as abas e para mostrar todas.\n' +
+    'Atenção: quem tem permissão de EDITAR a planilha ainda consegue reexibir abas por Ver → Abas ocultas. ' +
+    'Para impedir de verdade, compartilhe a planilha só como leitor com quem não deve mexer.', ui.ButtonSet.OK);
+}
+
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙️ Patrimônio SC')
+    .addSubMenu(SpreadsheetApp.getUi().createMenu('🗂️ Abas')
+      .addItem('🙈 Esconder as abas que não uso', 'menuEsconderAbas')
+      .addItem('👁️ Mostrar todas as abas', 'menuMostrarTodasAbas')
+      .addItem('🗂️ Escolher abas visíveis', 'menuEscolherAbas')
+      .addItem('🔒 Definir ou trocar a senha', 'menuSenhaAbas'))
+    .addSeparator()
     .addItem('1. Criar abas da planilha', 'criarPlanilha')
     .addItem('2. Proteger cabeçalhos', 'protegerCabecalhos')
     .addSeparator()
