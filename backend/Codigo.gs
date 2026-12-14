@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14h',
+    versao_backend: '2026-12-14i',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -3412,24 +3412,30 @@ function _pedirSenhaAbas(titulo) {
 
 function menuEscolherAbas() {
   if (!_pedirSenhaAbas('🗂️ Escolher abas visíveis')) return;
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  // Caixa de texto simples (a janela HTML falha com várias contas Google abertas no navegador)
+  const ui = SpreadsheetApp.getUi(), ss = SpreadsheetApp.getActiveSpreadsheet();
   const salvas = JSON.parse(PropertiesService.getScriptProperties().getProperty('abas_visiveis') || 'null');
   const abas = ss.getSheets().map(a => ({ nome: a.getName(), visivel: salvas ? salvas.includes(a.getName()) : !a.isSheetHidden() }));
-  const html = `<style>body{font-family:Arial,sans-serif;font-size:14px;margin:0 4px}label{display:block;padding:5px 2px}
-    .b{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}button{padding:7px 12px;cursor:pointer}.p{background:#0F6E56;color:#fff;border:0;border-radius:4px}
-    .d{color:#666;font-size:12px}</style>
-    <p class="d">Marcadas = aparecem. Desmarcadas = ficam escondidas (os dados continuam lá e o app continua funcionando).</p>
-    <div id="l"></div>
-    <div class="b"><button onclick="sug()">Sugestão (só as principais)</button><button onclick="tod(true)">Marcar todas</button>
-    <button class="p" onclick="salvar()">Salvar</button></div>
-    <script>const A=${JSON.stringify(abas)}, P=${JSON.stringify(ABAS_PRINCIPAIS)};
-    document.getElementById('l').innerHTML=A.map((a,i)=>'<label><input type="checkbox" id="c'+i+'" '+(a.visivel?'checked':'')+'> '+a.nome.replace(/</g,'&lt;')+'</label>').join('');
-    function tod(v){A.forEach((a,i)=>document.getElementById('c'+i).checked=v)}
-    function sug(){A.forEach((a,i)=>document.getElementById('c'+i).checked=P.includes(a.nome))}
-    function salvar(){const v=A.filter((a,i)=>document.getElementById('c'+i).checked).map(a=>a.nome);
-      if(!v.length){alert('Deixe pelo menos uma aba visível');return}
-      google.script.run.withSuccessHandler(()=>google.script.host.close()).withFailureHandler(e=>alert(e.message)).salvarAbasVisiveis(v)}</script>`;
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(360).setHeight(560), '🗂️ Abas visíveis');
+  const lista = abas.map((a, i) => `${i + 1}. ${a.visivel ? '✅' : '⬜'} ${a.nome}`).join('\n');
+  const r = ui.prompt('🗂️ Escolher abas visíveis',
+    `✅ = aparece agora   ⬜ = escondida\n\n${lista}\n\n` +
+    'Digite os NÚMEROS das abas que devem APARECER, separados por vírgula (ex.: 1, 2, 3, 7).\n' +
+    'Ou digite S para a sugestão (só as principais), ou T para mostrar todas.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const txt = r.getResponseText().trim().toUpperCase();
+  let v;
+  if (txt === 'S') v = abas.map(a => a.nome).filter(n => ABAS_PRINCIPAIS.includes(n));
+  else if (txt === 'T') v = abas.map(a => a.nome);
+  else {
+    const nums = txt.split(/[^0-9]+/).filter(Boolean).map(Number);
+    const ruins = nums.filter(n => n < 1 || n > abas.length);
+    if (ruins.length) return ui.alert('Número inválido: ' + ruins.join(', ') + '. Nada mudou.');
+    v = [...new Set(nums)].map(n => abas[n - 1].nome);
+  }
+  if (!v.length) return ui.alert('Deixe pelo menos uma aba visível. Nada mudou.');
+  salvarAbasVisiveis(v);
+  ui.alert('Pronto ✓', `${v.length} abas visíveis, ${abas.length - v.length} escondidas.\n` +
+    'Para ver as escondidas: ⚙️ Patrimônio SC → 🗂️ Abas → Mostrar todas.', ui.ButtonSet.OK);
 }
 
 function salvarAbasVisiveis(visiveis) {
