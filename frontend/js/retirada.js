@@ -14,6 +14,7 @@ async function iniciarRetirada(id) {
   }
   navegar('retirada');
   document.getElementById('tela-retirada').innerHTML = _htmlFormRetirada();
+  fotosInit('ret-fotos');
   setTimeout(() => { _retRenderizarBens(); _trPrepararFormulario(); }, 50);
 }
 
@@ -63,6 +64,13 @@ function _htmlFormRetirada() {
         onchange="document.getElementById('ret-previsao').value=this.value">
       <div id="ret-previsao-info" class="form-dica"></div>
     </div>`)}
+
+    ${formCard('Fotos na saída', 'camera', 'laranja', `
+    <div class="campo-grupo">
+      <div id="ret-fotos"></div>
+      <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
+      <p class="form-dica">Estado dos bens ao sair. Ficam na pasta da retirada no Drive e no termo.</p>
+    </div>`, 'opcional')}
 
     ${formCard('Quem leva', 'usuario', 'azul', `
     <div class="campo-grupo">
@@ -288,9 +296,24 @@ async function _salvarRetirada() {
   const dados = _retColetar();
   if (!dados) return;
   await enfileirar('RETIRADA', dados);
+  await _retEnfileirarFotos(dados.id);
   _ret.bens = [];
   mostrarToast('Retirada registrada ✓', 'ok');
   navegar('inicio');
+}
+
+// Fotos na saída: vão pela fila (Pendências), depois da retirada, para a pasta dela no Drive
+async function _retEnfileirarFotos(retiradaId) {
+  const fotos = [];
+  for (const f of obterFotosForm()) {
+    const b64 = f.base64_editada || f.base64;
+    if (!b64) continue;
+    const c = await reduzirImagem(base64ParaBlob(b64, 'image/jpeg'), 1600);
+    fotos.push({ nome: f.nome, legenda: f.legenda || '', ordem: f.ordem || 0, base64: await blobParaBase64(await canvasParaBlob(c, 0.82)) });
+  }
+  if (!fotos.length) return;
+  await enfileirar('FOTO_RETIRADA', { retirada_id: retiradaId }, { fotos, silencioso: true });
+  fotosInit('ret-fotos');
 }
 
 // ── TELA FORA DO HOSPITAL ────────────────────────────────────────

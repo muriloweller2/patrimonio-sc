@@ -387,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14k',
+    versao_backend: '2026-12-14l',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -578,6 +578,7 @@ function processarFila(itens, email) {
           case 'COMPONENTE':     res = salvarComponente(item.data, email); break;
           case 'ETIQUETA':       res = salvarEtiqueta(item.data, email); break;
           case 'ANEXO':          res = prepararAnexo(item.data, email); break;
+          case 'FOTO_RETIRADA':  res = prepararFotoRetirada(item.data); break;
           default:
             res = { ok: false, erro: `Ação desconhecida: ${item.action}` };
         }
@@ -1931,6 +1932,7 @@ function _htmlTermo(ret, paraPdf) {
       <div><b>Previsão de retorno:</b> ${_esc(prev)}</div>
       <div><b>Retirado por:</b> ${_esc(ret.retirado_por_nome)}${ret.retirado_por_documento ? ', documento ' + _esc(ret.retirado_por_documento) : ''}${transp ? ' · Transportadora: ' + _esc(transp) : ''}</div>
     </div>
+    ${(() => { const b = _blocoFotosTermo(ret, paraPdf); return b ? `<div style="margin-top:10px"><b>Fotos na saída</b></div>${b}` : ''; })()}
     <p>${_esc(encerramento)}</p>
     <table class="t-assin">${linhasAss}</table>
     ${blocoAprov}
@@ -2066,7 +2068,15 @@ function _htmlTermoBaixa(des, paraPdf) {
       ${setores[b.setor_id] ? `<div>SETOR: ${_esc(setores[b.setor_id])}</div>` : ''}</td>
     <td class="c">${_esc(b.estado_conservacao || '')}</td>
     <td>${_esc(String(motivoTxt).toUpperCase())}</td></tr>`).join('');
-  const fotos = _fotosTermoBaixa(des, paraPdf);
+  const blocoFotos = _blocoFotosTermo(des, paraPdf);
+  const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const dt = _fmtData(des.data || des.criado_em).split('/');
+  const dataExt = dt.length === 3 ? `${+dt[0]} de ${meses[+dt[1] - 1]} de ${dt[2]}` : '';
+  return _htmlTermoBaixaCorpo(des, paraPdf, { cab, abertura, encerramento, linhasBens, blocoFotos, dataExt, assinantes });
+}
+
+function _blocoFotosTermo(doc, paraPdf) {
+  const fotos = _fotosTermoBaixa(doc, paraPdf);
   let blocoFotos = '';
   if (fotos.length) {
     const porLinha = fotos.length === 1 ? 1 : 2;
@@ -2076,9 +2086,11 @@ function _htmlTermoBaixa(des, paraPdf) {
     }
     blocoFotos = `<table class="t-fotos">${linhas}</table>`;
   }
-  const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-  const dt = _fmtData(des.data || des.criado_em).split('/');
-  const dataExt = dt.length === 3 ? `${+dt[0]} de ${meses[+dt[1] - 1]} de ${dt[2]}` : '';
+  return blocoFotos;
+}
+
+function _htmlTermoBaixaCorpo(des, paraPdf, x) {
+  const { cab, abertura, encerramento, linhasBens, blocoFotos, dataExt, assinantes } = x;
   return `<div class="termo-doc"><style>${_cssTermo(paraPdf)}</style>
     ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
     <h1>TERMO DE SOLICITAÇÃO DE BAIXA PATRIMONIAL</h1>
@@ -2106,10 +2118,11 @@ function _fotosTermoBaixa(des, paraPdf) {
   return out;
 }
 
-function _salvarFotoBaixa(desId, b64, nome, uploadId) {
-  garantirColunas('Desincorporacoes', ['fotos']);
-  const des = lerLinhaPorId('Desincorporacoes', desId);
-  if (!des) return { ok: false, erro: 'Desincorporação não encontrada' };
+function _salvarFotoBaixa(desId, b64, nome, uploadId, aba) {
+  aba = aba || 'Desincorporacoes';
+  garantirColunas(aba, ['fotos']);
+  const des = lerLinhaPorId(aba, desId);
+  if (!des) return { ok: false, erro: aba === 'Retiradas' ? 'Retirada não encontrada' : 'Desincorporação não encontrada' };
   let pasta;
   try { pasta = DriveApp.getFolderById(des.pasta_drive); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER); }
   pasta = obterOuCriarPasta('fotos', pasta);
@@ -2123,8 +2136,17 @@ function _salvarFotoBaixa(desId, b64, nome, uploadId) {
   let ids = [];
   try { ids = JSON.parse(des.fotos || '[]'); } catch (e) {}
   ids.push(arq.getId());
-  atualizarLinhaPorId('Desincorporacoes', desId, { fotos: JSON.stringify(ids) });
+  atualizarLinhaPorId(aba, desId, { fotos: JSON.stringify(ids) });
   return { ok: true, link: arq.getUrl() };
+}
+
+// Fotos na saída: só sobem depois que a retirada existe no servidor
+function prepararFotoRetirada(dados) {
+  const ret = lerLinhaPorId('Retiradas', dados.retirada_id);
+  if (!ret) return { ok: false, erro: 'A retirada ainda não chegou à planilha. Envie a retirada e toque em Tentar de novo' };
+  let pasta = ret.pasta_drive;
+  try { DriveApp.getFolderById(pasta); } catch (e) { pasta = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER).getId(); }
+  return { ok: true, id: ret.id, pasta_drive: pasta };
 }
 
 // Laudo e outros documentos: direto na pasta da desincorporação, e na ficha de cada bem dela
@@ -2321,6 +2343,7 @@ function uploadArquivo(dados, email) {
 
   // Foto do termo de desincorporação (enviada pela fila de Pendências)
   if (tipo_doc === 'foto_baixa') return _salvarFotoBaixa(bem_id, dados.base64_editada || base64, nome_arquivo, dados.upload_id || '');
+  if (tipo_doc === 'foto_retirada') return _salvarFotoBaixa(bem_id, dados.base64_editada || base64, nome_arquivo, dados.upload_id || '', 'Retiradas');
 
   if (tipo_doc === 'documento_baixa') return _salvarDocumentoBaixa(bem_id, dados, email);
 

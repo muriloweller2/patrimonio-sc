@@ -83,6 +83,7 @@ function itemPendenciaHTML(item) {
     DESINCORPORACAO: ['lixeira', 'vermelho', 'Desincorporação'], RASCUNHO: ['documento', 'amarelo', 'Rascunho'],
     INVENTARIO_ITEM: ['prancheta', 'azul', 'Inventário'], ANEXO: ['clipe', 'azul', 'Anexo'],
     INVENTARIO: ['prancheta', 'azul', 'Inventário'], COMPONENTE: ['etiqueta', 'azul', 'Componente'], ETIQUETA: ['etiqueta', 'azul', 'Etiqueta impressa'],
+    FOTO_RETIRADA: ['camera', 'laranja', 'Fotos da retirada'],
   }[item.action] || ['documento', 'azul', item.action];
   const hora = new Date(item.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const d = item.data || {};
@@ -273,7 +274,8 @@ async function _enviarArquivosFila(item, resultado) {
         tipo_mime: 'image/jpeg', base64: foto.base64,
         base64_editada: foto.base64_editada || '',
         foto_id: foto.foto_id || '', marcacoes: foto.marcacoes || '',
-        bem_id: resultado.registro_id || item.bem_id, tipo_doc: item.action === 'DESINCORPORACAO' ? 'foto_baixa' : 'foto',
+        bem_id: item.action === 'FOTO_RETIRADA' ? (resultado.id || item.data?.retirada_id) : (resultado.registro_id || item.bem_id),
+        tipo_doc: item.action === 'DESINCORPORACAO' ? 'foto_baixa' : item.action === 'FOTO_RETIRADA' ? 'foto_retirada' : 'foto',
         legenda: foto.legenda, ordem: foto.ordem,
       });
       restoF.splice(restoF.indexOf(foto), 1);
@@ -368,4 +370,4 @@ function formatarData(iso) {
 // Nomes curtos das ações para as notificações
 const _NOME_ACAO_NOT = { INCORPORACAO: 'incorporação', ALTERACAO: 'alteração', TRANSFERENCIA: 'transferência', RETIRADA: 'retirada',
   RETORNO: 'retorno', DESINCORPORACAO: 'desincorporação', BAIXA: 'baixa', RASCUNHO: 'rascunho', INVENTARIO: 'inventário',
-  INVENTARIO_ITEM: 'leitura de inventário', ANEXO: 'anexo', COMPONENTE: 'componente', ETIQUETA: 'etiqueta' };
+  INVENTARIO_ITEM: 'leitura de inventário', ANEXO: 'anexo', COMPONENTE: 'componente', ETIQUETA: 'etiqueta', FOTO_RETIRADA: 'fotos da retirada' };

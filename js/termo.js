@@ -267,6 +267,7 @@ async function _retGerarTermo() {
       const b = document.getElementById('btn-ret-termo'); if (b) b.disabled = false;
       return;
     }
+    await _retEnfileirarFotos(dados.id);
     _ret.bens = [];
     return;
   }
@@ -281,6 +282,7 @@ async function _retGerarTermo() {
       patrimonio: euAssino ? { nome: euNome } : null,
       base_url: new URL('termo.html', location.href).href,
     });
+    await _retEnfileirarFotos(res.id || dados.id);
     _ret.bens = [];
     mostrarToast(`Termo ${res.codigo} criado ✓`, 'ok');
     carregarTudo().catch(() => {});
