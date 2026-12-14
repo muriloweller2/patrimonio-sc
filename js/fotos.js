@@ -287,7 +287,7 @@ function obterFotosForm() {
 
 // ── Documentos ───────────────────────────────────────────────────
 
-const _NOMES_TIPO_DOC = { laudo: 'Laudo técnico', nota_fiscal: 'Nota fiscal', termo_doacao: 'Termo de doação', termo_assinado: 'Termo assinado', outro: 'Documento' };
+const _NOMES_TIPO_DOC = { laudo: 'Laudo técnico', nota_fiscal: 'Nota fiscal', termo_doacao: 'Termo de doação', contrato_comodato: 'Contrato de comodato', termo_assinado: 'Termo assinado', outro: 'Documento' };
 
 function adicionarDocumentoForm() {
   abrirScanner({

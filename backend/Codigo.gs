@@ -25,7 +25,7 @@ function criarPlanilha() {
         'estado_conservacao','status',
         'marca','modelo','numero_serie','valor','observacoes',
         'lancado_wareline','pasta_drive',
-        'criado_em','criado_por'
+        'criado_em','criado_por','aquisicao','aquisicao_empresa_id'
       ]
     },
     {
@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-11d',
+    versao_backend: '2026-12-14a',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -580,6 +580,7 @@ function _validarObrigatorios(d) {
 
 function salvarIncorporacao(dados, email) {
   const ss = _planilha();
+  _garantirColunasAquisicao();
   const abaBens = ss.getSheetByName('Bens');
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
 
@@ -590,7 +591,7 @@ function salvarIncorporacao(dados, email) {
     // era rascunho na planilha: finaliza como rascunho → ATIVO (com as mesmas validações)
     if (ja0.bem) return salvarRascunho({ ...dados, status: 'ATIVO' }, email);
   }
-  const erroObr = _validarObrigatorios(dados);
+  const erroObr = _validarObrigatorios(dados) || _validarAquisicao(dados);
   if (erroObr) return { ok: false, erro: erroObr };
 
   // Validações
@@ -626,6 +627,8 @@ function salvarIncorporacao(dados, email) {
     numero_serie: dados.numero_serie || '',
     valor: dados.valor || '',
     observacoes: dados.observacoes || '',
+    aquisicao: dados.aquisicao || '',
+    aquisicao_empresa_id: dados.aquisicao ? (dados.aquisicao_empresa_id || '') : '',
     lancado_wareline: false,
     pasta_drive: pastaId,
     criado_em: dados.data || agora,
@@ -655,8 +658,14 @@ function salvarAlteracao(dados, email) {
   if (!bem) return { ok: false, erro: 'Bem não encontrado' };
   if (bem.status === 'BAIXADO') return { ok: false, erro: 'Bem baixado não pode ser alterado' };
 
-  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   if (bem.status === 'RASCUNHO') return { ok: false, erro: 'Bem em rascunho: use Completar cadastro' };
+  if (dados.aquisicao !== undefined) {
+    const erroAq = _validarAquisicao(dados);
+    if (erroAq) return { ok: false, erro: erroAq };
+    _garantirColunasAquisicao();
+    if (!dados.aquisicao) dados.aquisicao_empresa_id = '';
+  }
+  const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   // Número: valida ANTES de gravar qualquer coisa (nada fica pela metade)
   const mudaNumero = dados.patrimonio && _pat(dados.patrimonio) !== _pat(bem.patrimonio);
   if (mudaNumero) {
@@ -664,7 +673,7 @@ function salvarAlteracao(dados, email) {
     const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.bem_id);
     if (erroNum) return { ok: false, erro: erroNum };
   }
-  const muda = k => dados[k] !== undefined && String(dados[k]) !== String(bem[k]);
+  const muda = k => dados[k] !== undefined && String(dados[k]) !== String(bem[k] ?? '');
   if (muda('estado_conservacao') && !ESTADOS_OK.includes(dados.estado_conservacao)) return { ok: false, erro: 'Estado de conservação inválido' };
   if (muda('descricao') && !String(dados.descricao).trim()) return { ok: false, erro: 'A descrição não pode ficar vazia' };
   const gNovo = dados.grupo_id !== undefined ? dados.grupo_id : bem.grupo_id;
@@ -677,7 +686,8 @@ function salvarAlteracao(dados, email) {
   const alteracoes = {};
   const camposEditaveis = [
     'descricao','grupo_id','subgrupo_id','estado_conservacao',
-    'marca','modelo','numero_serie','valor','observacoes','lancado_wareline'
+    'marca','modelo','numero_serie','valor','observacoes','lancado_wareline',
+    'aquisicao','aquisicao_empresa_id'
   ];
 
   for (const campo of camposEditaveis) {
@@ -914,6 +924,9 @@ function salvarBaixa(dados, email) {
 
 function salvarRascunho(dados, email) {
   const ss = _planilha();
+  const erroAq = _validarAquisicao(dados);
+  if (erroAq) return { ok: false, erro: erroAq };
+  if (dados.aquisicao !== undefined) _garantirColunasAquisicao();
   const abaBens = ss.getSheetByName('Bens');
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
 
@@ -945,7 +958,7 @@ function salvarRascunho(dados, email) {
       const erroObr = _validarObrigatorios(final);
       if (erroObr) return { ok: false, erro: erroObr };
     }
-    const camposAtualizaveis = ['descricao','grupo_id','subgrupo_id','setor_id','local_id','estado_conservacao','marca','modelo','numero_serie','valor','observacoes','status','patrimonio','patrimonio_alternativo'];
+    const camposAtualizaveis = ['descricao','grupo_id','subgrupo_id','setor_id','local_id','estado_conservacao','marca','modelo','numero_serie','valor','observacoes','status','patrimonio','patrimonio_alternativo','aquisicao','aquisicao_empresa_id'];
     for (const campo of camposAtualizaveis) {
       if (dados[campo] !== undefined) {
         const col = header.indexOf(campo) + 1;
@@ -986,6 +999,7 @@ function salvarRascunho(dados, email) {
     status: 'RASCUNHO',
     marca: dados.marca || '', modelo: dados.modelo || '', numero_serie: dados.numero_serie || '',
     valor: dados.valor || '', observacoes: dados.observacoes || '',
+    aquisicao: dados.aquisicao || '', aquisicao_empresa_id: dados.aquisicao ? (dados.aquisicao_empresa_id || '') : '',
     lancado_wareline: false,
     pasta_drive: pastaId,
     criado_em: dados.data || agora,
@@ -1158,6 +1172,19 @@ function _garantirColunasTermo() {
   garantirColunas('Setores', ['responsavel_nome', 'responsavel_whatsapp']);
   garantirColunas('ResponsaveisFinanceiro', ['whatsapp']);
   cache.put('cols_termo', '1', 21600);
+}
+
+// Origem do bem: COMPRA, DOACAO ou COMODATO (vazio = não informado) e a empresa de quem veio
+const AQUISICAO_OK = ['', 'COMPRA', 'DOACAO', 'COMODATO'];
+function _validarAquisicao(d) {
+  if (d.aquisicao !== undefined && !AQUISICAO_OK.includes(d.aquisicao)) return 'Origem inválida (use Compra, Doação ou Comodato)';
+  return null;
+}
+function _garantirColunasAquisicao() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('cols_aquisicao')) return;
+  garantirColunas('Bens', ['aquisicao', 'aquisicao_empresa_id']);
+  cache.put('cols_aquisicao', '1', 21600);
 }
 
 // ── Pessoas (quem retira, responsáveis): nome, cargo, WhatsApp, documento ──
@@ -2631,7 +2658,8 @@ function analisarImportacao() {
 
 const VISAO = {
   Bens: { apos: 'descricao', cols: ['FOTOS', 'DOCUMENTOS'], apos2: 'local_id', cols2: ['SETOR', 'LOCAL', 'GRUPO', 'SUBGRUPO'],
-          ocultar: ['id', 'grupo_id', 'subgrupo_id', 'setor_id', 'local_id', 'pasta_drive'] },
+          apos3: 'aquisicao_empresa_id', cols3: ['ORIGEM EMPRESA'],
+          ocultar: ['id', 'grupo_id', 'subgrupo_id', 'setor_id', 'local_id', 'pasta_drive', 'aquisicao_empresa_id'] },
   Locais: { apos: 'setor_id', cols: ['SETOR'], ocultar: ['id', 'setor_id'] },
   Subgrupos: { apos: 'grupo_id', cols: ['GRUPO'], ocultar: ['id', 'grupo_id'] },
 };
@@ -2685,13 +2713,15 @@ function atualizarVisaoPlanilha(bemIds) {
 
   // Bens
   const abaBens = _abaSS('Bens');
+  _garantirColunasAquisicao();
   _garantirColunasVisao(abaBens, VISAO.Bens.apos, VISAO.Bens.cols);
   _garantirColunasVisao(abaBens, VISAO.Bens.apos2, VISAO.Bens.cols2);
+  _garantirColunasVisao(abaBens, VISAO.Bens.apos3, VISAO.Bens.cols3);
   if (!filtro) { _ocultarColunas(abaBens, VISAO.Bens.ocultar); _normalizarNumerosBens(abaBens); }
 
   if (abaBens.getLastRow() > 1) {
     const setores = _mapaNomes('Setores'), locais = _mapaNomes('Locais');
-    const grupos = _mapaNomes('Grupos'), subgrupos = _mapaNomes('Subgrupos');
+    const grupos = _mapaNomes('Grupos'), subgrupos = _mapaNomes('Subgrupos'), empresas = _mapaNomes('Empresas');
     const fotos = {}, docs = {};
     _lerObjs('Fotos').sort((a, b) => (a.ordem || 0) - (b.ordem || 0)).forEach(f => {
       const l = f.link_editada || f.link_original;
@@ -2705,16 +2735,18 @@ function atualizarVisaoPlanilha(bemIds) {
     const h = valores[0];
     const c = n => h.indexOf(n);
     const n = valores.length - 1;
-    const nomes = [], ricosF = [], ricosD = [];
+    const nomes = [], ricosF = [], ricosD = [], nomesEmp = [];
     for (let r = 1; r <= n; r++) {
       const b = valores[r];
       nomes.push([setores[b[c('setor_id')]] || '', locais[b[c('local_id')]] || '',
                   grupos[b[c('grupo_id')]] || '', subgrupos[b[c('subgrupo_id')]] || '']);
+      nomesEmp.push([empresas[b[c('aquisicao_empresa_id')]] || '']);
       ricosF.push([_richLinks('FOTO', fotos[b[c('id')]] || [])]);
       ricosD.push([_richLinks('DOCUMENTO', docs[b[c('id')]] || [])]);
     }
     const escrever = (r0, qtd) => {
       abaBens.getRange(r0 + 2, c('SETOR') + 1, qtd, 4).setValues(nomes.slice(r0, r0 + qtd));
+      abaBens.getRange(r0 + 2, c('ORIGEM EMPRESA') + 1, qtd, 1).setValues(nomesEmp.slice(r0, r0 + qtd));
       abaBens.getRange(r0 + 2, c('FOTOS') + 1, qtd, 1).setRichTextValues(ricosF.slice(r0, r0 + qtd));
       abaBens.getRange(r0 + 2, c('DOCUMENTOS') + 1, qtd, 1).setRichTextValues(ricosD.slice(r0, r0 + qtd));
     };
@@ -2931,7 +2963,7 @@ const USOS_CADASTRO = {
   Locais: [['Bens', 'local_id']],
   Grupos: [['Bens', 'grupo_id'], ['Subgrupos', 'grupo_id']],
   Subgrupos: [['Bens', 'subgrupo_id']],
-  Empresas: [['Retiradas', 'destino_empresa_id'], ['Pessoas', 'empresa_id']],
+  Empresas: [['Retiradas', 'destino_empresa_id'], ['Pessoas', 'empresa_id'], ['Bens', 'aquisicao_empresa_id']],
   Transportadoras: [['Retiradas', 'transportadora_id'], ['Pessoas', 'empresa_id']],
   ResponsaveisFinanceiro: [],
   Pessoas: [],

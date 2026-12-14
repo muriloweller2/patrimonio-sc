@@ -15,6 +15,7 @@ async function _htmlFormAlteracao(bem) {
   const subgrupos = (await cacheLer('subgrupos')) || [];
   const grupo = grupos.find(g => g.id === bem.grupo_id);
   const sub = subgrupos.find(s => s.id === bem.subgrupo_id);
+  const empOrigem = await nomeEmpresa(bem.aquisicao_empresa_id);
 
   return `
     <div class="pagina-cabecalho">
@@ -76,6 +77,11 @@ async function _htmlFormAlteracao(bem) {
       </div>
     </div>
 
+    <div class="campo-grupo" style="margin-bottom:6px">
+      <label class="campo-label">Origem</label>
+    </div>
+    ${htmlCampoAquisicao('alt', bem.aquisicao || '', bem.aquisicao_empresa_id || '', empOrigem)}
+
     <div class="campo-grupo">
       <label class="campo-label">Observações</label>
       <textarea id="alt-obs" class="campo-input" rows="2">${escHTML(bem.observacoes || '')}</textarea>
@@ -112,6 +118,8 @@ async function _salvarAlteracao(bemId) {
   if (!grupoId) { mostrarToast('Selecione o grupo', 'erro'); return; }
   if (!document.getElementById('alt-subgrupo-id')?.value) { mostrarToast('Selecione o subgrupo', 'erro'); return; }
   if (!estado) { mostrarToast('Selecione o estado', 'erro'); return; }
+  const aq = lerAquisicao('alt');
+  if (aq.erro) { mostrarToast(aq.erro, 'erro'); return; }
 
   await enfileirar('ALTERACAO', {
     bem_id: bemId,
@@ -124,6 +132,7 @@ async function _salvarAlteracao(bemId) {
     numero_serie: document.getElementById('alt-serie')?.value.trim() || '',
     valor: document.getElementById('alt-valor')?.value.trim() || '',
     observacoes: document.getElementById('alt-obs')?.value.trim() || '',
+    ...aq,
     data: document.getElementById('alt-data')?.value || diaLocal(),
   });
   navegar('inicio');

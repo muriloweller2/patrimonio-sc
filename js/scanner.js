@@ -7,7 +7,7 @@ const _sc = {
   paginas: [], auto: true, lanterna: false, loopT: null, historico: [],
   aguardandoMudanca: null, capturando: false, quadAtual: null, pagAberta: -1,
 };
-const _SC_TIPOS = [['nota_fiscal', 'Nota fiscal'], ['laudo', 'Laudo técnico'], ['termo_doacao', 'Termo de doação'], ['termo_assinado', 'Termo assinado'], ['outro', 'Outro']];
+const _SC_TIPOS = [['nota_fiscal', 'Nota fiscal'], ['laudo', 'Laudo técnico'], ['termo_doacao', 'Termo de doação'], ['contrato_comodato', 'Contrato de comodato'], ['termo_assinado', 'Termo assinado'], ['outro', 'Outro']];
 const _SC_DET = 320;       // largura usada na detecção ao vivo
 const _SC_PAG = 2480;      // lado menor da página final (~300 dpi em A4)
 

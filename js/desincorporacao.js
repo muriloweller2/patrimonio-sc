@@ -3,7 +3,7 @@
 // e dão "De acordo"; o responsável pelo patrimônio (opcional) assina com o dedo.
 
 const _des = { bens: [], textos: null, nCiencia: 0 };
-const MOTIVOS_BAIXA = ['Descarte', 'Doação', 'Sucata / irreparável', 'Perda / extravio', 'Furto / roubo', 'Obsolescência', 'Outro'];
+const MOTIVOS_BAIXA = ['Descarte', 'Doação', 'Sucata / irreparável', 'Perda / extravio', 'Furto / roubo', 'Obsolescência', 'Devolução de comodato', 'Outro'];
 
 async function iniciarDesincorporacao(id) {
   // Bem fora do hospital: primeiro o retorno (mesmo que não volte de fato), depois a baixa

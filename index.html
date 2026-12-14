@@ -222,6 +222,13 @@
               <option value="RUIM">Ruim</option>
               <option value="PÉSSIMO">Péssimo</option>
             </select>
+            <select id="filtro-origem" onchange="aplicarFiltros()">
+              <option value="">Qualquer origem</option>
+              <option value="COMPRA">Compra</option>
+              <option value="DOACAO">Doação</option>
+              <option value="COMODATO">Comodato</option>
+              <option value="SEM">Origem não informada</option>
+            </select>
             <label class="filtro-check">
               <input type="checkbox" id="filtro-wareline" onchange="aplicarFiltros()"> Lançamentos pendentes
             </label>

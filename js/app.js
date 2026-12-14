@@ -114,6 +114,48 @@ function mostrarTelaLogin() {
 
 // Histórico de telas: o voltar (do celular ou o ← da tela) refaz o caminho.
 // Blocos visuais dos formulários (cartão com título e ícone colorido)
+// ── Origem do bem: Compra / Doação / Comodato (opcional) e a empresa de quem veio ──
+const AQUISICAO_NOMES = { COMPRA: 'Compra', DOACAO: 'Doação', COMODATO: 'Comodato' };
+const _AQ_ROT_EMP = { COMPRA: 'Fornecedor', DOACAO: 'Quem doou', COMODATO: 'Empresa dona do bem (comodante)' };
+function _aqRotulo(aq) { return `${_AQ_ROT_EMP[aq] || 'Empresa'} <span class="form-opc">opcional</span>`; }
+function htmlCampoAquisicao(px, aq = '', empId = '', empNome = '') {
+  return `<div class="campo-grupo">
+    <div class="form-chips">${Object.entries(AQUISICAO_NOMES).map(([k, n]) =>
+      `<button type="button" class="btn-chip btn-aq ${aq === k ? 'ativo' : ''}" onclick="selecionarAquisicao('${px}','${k}',this)">${n}</button>`).join('')}</div>
+    <input type="hidden" id="${px}-aquisicao" value="${escHTML(aq)}">
+    <p class="form-dica">Toque de novo para desmarcar.</p>
+  </div>
+  <div class="campo-grupo" id="${px}-aq-emp-box" style="${aq ? '' : 'display:none'}">
+    <label class="campo-label" id="${px}-aq-emp-rot">${_aqRotulo(aq)}</label>
+    <input type="text" id="${px}-aq-emp" class="campo-input" placeholder="Buscar empresa..." autocomplete="off" value="${escHTML(empNome)}"
+      oninput="document.getElementById('${px}-aq-emp-id').value='';buscaCadastroGenerico('empresa',this.value,'${px}-aq-emp-lista',(id,nome)=>{document.getElementById('${px}-aq-emp-id').value=id;document.getElementById('${px}-aq-emp').value=nome;document.getElementById('${px}-aq-emp-lista').innerHTML=''})">
+    <input type="hidden" id="${px}-aq-emp-id" value="${escHTML(empId)}">
+    <div id="${px}-aq-emp-lista" class="lista-sugestoes"></div>
+  </div>`;
+}
+function selecionarAquisicao(px, k, btn) {
+  const h = document.getElementById(px + '-aquisicao');
+  const novo = h.value === k ? '' : k; // tocar de novo desmarca
+  h.value = novo;
+  btn.closest('.form-chips').querySelectorAll('.btn-aq').forEach(b => b.classList.toggle('ativo', b === btn && !!novo));
+  document.getElementById(px + '-aq-emp-box').style.display = novo ? '' : 'none';
+  document.getElementById(px + '-aq-emp-rot').innerHTML = _aqRotulo(novo);
+}
+// Devolve { aquisicao, aquisicao_empresa_id } ou { erro } se a empresa foi digitada e não escolhida
+function lerAquisicao(px) {
+  const aq = document.getElementById(px + '-aquisicao')?.value || '';
+  if (!aq) return { aquisicao: '', aquisicao_empresa_id: '' };
+  const id = document.getElementById(px + '-aq-emp-id')?.value || '';
+  const txt = document.getElementById(px + '-aq-emp')?.value.trim() || '';
+  if (document.getElementById(px + '-aq-emp-lista')?.dataset.salvando) return { erro: 'Aguarde: a empresa ainda está sendo salva' };
+  if (!id && txt) return { erro: `Empresa "${txt}": escolha na lista ou toque em Adicionar` };
+  return { aquisicao: aq, aquisicao_empresa_id: id };
+}
+async function nomeEmpresa(id) {
+  if (!id) return '';
+  return (((await cacheLer('empresas')) || []).find(e => e.id === id) || {}).nome || '';
+}
+
 function formCard(titulo, icone, cor, corpo, sub = '') {
   return `<section class="form-card">
     <div class="form-card-tit"><span class="form-card-ic c-${cor}">${ic(icone)}</span><span>${titulo}</span>${sub ? `<span class="form-card-sub">${sub}</span>` : ''}</div>
@@ -390,6 +432,8 @@ async function _htmlFichaBem(bem) {
     ${linhaInfo('estrela', 'c-amarelo', 'Estado de conservação', bem.estado_conservacao ? `<span class="ponto-estado chip-${bem.estado_conservacao}"></span> ${escHTML(bem.estado_conservacao)}` : '')}
     ${linhaInfo('caixa', 'c-roxo', 'Marca · Modelo', escHTML([bem.marca, bem.modelo].filter(Boolean).join(' · ')))}
     ${linhaInfo('ponto', 'c-laranja', 'Nº de série', escHTML(bem.numero_serie || ''))}
+    ${bem.aquisicao ? linhaInfo('caixa', bem.aquisicao === 'COMODATO' ? 'c-laranja' : 'c-verde', 'Origem',
+      escHTML([AQUISICAO_NOMES[bem.aquisicao] || bem.aquisicao, (ctxMov.empresas.find(e => e.id === bem.aquisicao_empresa_id) || {}).nome].filter(Boolean).join(' · '))) : ''}
     ${bem.observacoes ? linhaInfo('termo', 'c-azul', 'Observações', escHTML(bem.observacoes)) : ''}
   </div>
 
@@ -429,7 +473,7 @@ const _CAMPO_MOV = {
   descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado',
   marca: 'Marca', modelo: 'Modelo', numero_serie: 'Nº série', valor: 'Valor',
   observacoes: 'Observações', lancado_wareline: 'Lançado', patrimonio: 'Patrimônio',
-  patrimonio_alternativo: 'Alternativo',
+  patrimonio_alternativo: 'Alternativo', aquisicao: 'Origem', aquisicao_empresa_id: 'Empresa de origem',
 };
 
 function _dataMov(v) {
@@ -487,6 +531,8 @@ function _textoMov(m, c) {
         const fmt = x => {
           if (campo === 'grupo_id') return nome(c.grupos, x) || '—';
           if (campo === 'subgrupo_id') return nome(c.subgrupos, x) || '—';
+          if (campo === 'aquisicao') return AQUISICAO_NOMES[x] || '—';
+          if (campo === 'aquisicao_empresa_id') return nome(c.empresas, x) || '—';
           return (x === '' || x == null) ? '—' : String(x);
         };
         partes.push(`${_CAMPO_MOV[campo] || campo}: ${fmt(v.antes)} → ${fmt(v.depois)}`);
@@ -592,6 +638,10 @@ async function _preencherFormInc(d) {
   const campos = { 'inc-patrimonio-alt': d.patrimonio_alternativo, 'inc-marca': d.marca, 'inc-modelo': d.modelo,
     'inc-serie': d.numero_serie, 'inc-observacoes': d.observacoes, 'inc-data': d.data };
   for (const [idc, v] of Object.entries(campos)) { const el = document.getElementById(idc); if (el && v) el.value = v; }
+  if (d.aquisicao) {
+    const w = document.getElementById('inc-aq-wrap');
+    if (w) w.innerHTML = htmlCampoAquisicao('inc', d.aquisicao, d.aquisicao_empresa_id || '', await nomeEmpresa(d.aquisicao_empresa_id));
+  }
   if (d.estado_conservacao) {
     const btn = [...document.querySelectorAll('#tela-incorporacao .btn-estado')].find(b => b.textContent.trim() === d.estado_conservacao);
     if (btn) selecionarEstado(d.estado_conservacao, btn);
@@ -719,6 +769,8 @@ function _htmlFormIncorporacao() {
     <p class="form-dica">Nota fiscal, termo de doação...</p>
   </div>`, 'opcional')}
 
+  ${formCard('Origem', 'caixa', 'roxo', `<div id="inc-aq-wrap">${htmlCampoAquisicao('inc')}</div>`, 'opcional')}
+
   ${formCard('Mais detalhes', 'lapis', 'verde', `
   <div class="campo-grupo">
     <label>Marca</label>
@@ -765,6 +817,7 @@ function _lerFormInc() {
     estado_conservacao: v('inc-estado'),
     marca: v('inc-marca'), modelo: v('inc-modelo'), numero_serie: v('inc-serie'),
     observacoes: v('inc-observacoes'),
+    ...lerAquisicao('inc'),
     data: v('inc-data') || diaLocal(),
   };
 }
@@ -783,6 +836,7 @@ async function _gravarItemFila(action, dados) {
 
 async function salvarRascunhoForm() {
   const dados = { ..._lerFormInc(), status: 'RASCUNHO' };
+  if (dados.erro) { mostrarToast(dados.erro, 'erro'); return; }
   if (dados.patrimonio && !/^\d{6}$/.test(dados.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos', 'erro'); return; }
   if (!dados.patrimonio && obterFotosForm().length === 0 && !_incServ) { mostrarToast('Rascunho precisa de número ou foto', 'erro'); return; }
   if (_incServ) {
@@ -802,6 +856,7 @@ async function salvarIncorporacao(fazerOutra) {
 
 async function _salvarIncorporacao(fazerOutra) {
   const d = _lerFormInc();
+  if (d.erro) { mostrarToast(d.erro, 'erro'); return; }
   if (!/^\d{6}$/.test(d.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return; }
   if (d.patrimonio_alternativo && !/^\d{6}$/.test(d.patrimonio_alternativo)) { mostrarToast('Patrimônio alternativo deve ter 6 dígitos', 'erro'); return; }
   if (d.patrimonio_alternativo && d.patrimonio_alternativo === d.patrimonio) { mostrarToast('O alternativo não pode ser igual ao patrimônio', 'erro'); return; }

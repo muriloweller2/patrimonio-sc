@@ -51,8 +51,8 @@ function _relBens(d) {
     porGrupo: r.agrupar ? nomes.map(n => [n, grupos[n].length]) : [],
     secoes: nomes.map(n => ({ titulo: n, colunas, linhas: grupos[n].map(lin) })),
     planilha: [
-      { nome: 'Bens', colunas: ['Patrimônio', 'Placa antiga', 'Descrição', 'Grupo', 'Subgrupo', 'Setor', 'Local', 'Estado', 'Situação', 'Marca', 'Modelo', 'Nº de série', 'Observações', 'Cadastrado em'].map(t => ({ t })),
-        linhas: nomes.flatMap(n => grupos[n]).map(b => [numPat(b.patrimonio), numPat(b.patrimonio_alternativo), b.descricao || '', d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id), d.nome('setores', b.setor_id), d.nome('locais', b.local_id), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status, b.marca || '', b.modelo || '', String(b.numero_serie ?? ''), b.observacoes || '', diaBR(b.criado_em)]) },
+      { nome: 'Bens', colunas: ['Patrimônio', 'Placa antiga', 'Descrição', 'Grupo', 'Subgrupo', 'Setor', 'Local', 'Estado', 'Situação', 'Marca', 'Modelo', 'Nº de série', 'Origem', 'Empresa de origem', 'Observações', 'Cadastrado em'].map(t => ({ t })),
+        linhas: nomes.flatMap(n => grupos[n]).map(b => [numPat(b.patrimonio), numPat(b.patrimonio_alternativo), b.descricao || '', d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id), d.nome('setores', b.setor_id), d.nome('locais', b.local_id), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status, b.marca || '', b.modelo || '', String(b.numero_serie ?? ''), AQUISICAO_NOMES[b.aquisicao] || '', d.nome('empresas', b.aquisicao_empresa_id), b.observacoes || '', diaBR(b.criado_em)]) },
       ...(r.agrupar ? [{ nome: 'Por ' + REL_AGRUPAR[r.agrupar], colunas: [{ t: REL_AGRUPAR[r.agrupar] }, { t: 'Quantidade' }], linhas: nomes.map(n => [n, grupos[n].length]) }] : []),
     ],
   };

@@ -61,13 +61,14 @@ function _executarBusca(texto) {
   const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
+  const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
 
-  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare].filter(Boolean).length;
+  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem].filter(Boolean).length;
   document.getElementById('filtros-ativos')?.classList.toggle('oculto', !nFiltros);
 
   // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
   const porNumero = /^\d+$/.test(texto);
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem });
   resultados = texto ? ordenarPorBusca(resultados, texto)
     : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
 
@@ -91,12 +92,13 @@ function _executarBusca(texto) {
   }
 }
 
-function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare }) {
+function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem }) {
   return bens.filter(b => {
     if (filtroStatus && b.status !== filtroStatus) return false;
     if (filtroSetor  && b.setor_id !== filtroSetor) return false;
     if (filtroGrupo  && b.grupo_id !== filtroGrupo) return false;
     if (filtroEstado && b.estado_conservacao !== filtroEstado) return false;
+    if (filtroOrigem && (b.aquisicao || 'SEM') !== filtroOrigem) return false;
     if (filtroWare   && !_lancPendBens.has(b.id)) return false;
     return true;
   });
@@ -326,8 +328,9 @@ function carregarMaisResultados(textoEnc, offset) {
   const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
+  const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
   const porNumero = /^\d+$/.test(texto.trim());
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare });
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem });
   resultados = texto.trim() ? ordenarPorBusca(resultados, normalizar(texto))
     : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
   const container = document.getElementById('resultados-busca');
