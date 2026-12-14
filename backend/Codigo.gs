@@ -209,6 +209,9 @@ function doPost(e) {
     const nomeAj = String(body.nome || '').replace(/[<>()]/g, '').trim().slice(0, 60);
     const quem = nomeAj ? nomeAj + ' (' + email + ')' : email;
 
+    // Textos livres (descrição, marca, nomes...) gravados sempre em MAIÚSCULAS
+    if (data && typeof data === 'object') _maiusculas(data);
+
     switch (action) {
 
       // ── Leitura geral (carga inicial do app) ──
@@ -384,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14i',
+    versao_backend: '2026-12-14j',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -430,6 +433,65 @@ function salvarItem(nomeAba, dados, email) {
 
 function _normNome(t) {
   return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// ─── MAIÚSCULAS ───────────────────────────────────────────────────────────────
+// Só estes campos viram maiúsculas. Ficam como digitados: e-mail, links, ids,
+// motivos de botão (Conserto, Outro...), textos do termo, nomes de arquivo.
+const CAMPOS_MAIUSC = ['descricao', 'marca', 'modelo', 'numero_serie', 'observacoes', 'observacao',
+  'nome', 'legenda', 'cargo', 'documento', 'retirado_por_nome', 'retirado_por_documento',
+  'justificativa', 'justificativa_numero', 'destino_empresa_nome', 'motivo_detalhe', 'detalhe'];
+
+function _maiusculas(obj, prof) {
+  prof = prof || 0;
+  if (!obj || typeof obj !== 'object' || prof > 6) return obj;
+  Object.keys(obj).forEach(k => {
+    const v = obj[k];
+    if (typeof v === 'string') {
+      if (CAMPOS_MAIUSC.includes(k) && !/^(data:|https?:)/i.test(v)) obj[k] = v.toUpperCase();
+    } else if (v && typeof v === 'object') {
+      _maiusculas(v, prof + 1);
+    }
+  });
+  return obj;
+}
+
+// Menu: passa para MAIÚSCULAS os textos que já estão na planilha (uma vez só)
+function menuConverterMaiusculas() {
+  const ui = SpreadsheetApp.getUi();
+  const ok = ui.alert('Passar para MAIÚSCULAS',
+    'Converte descrição, marca, modelo, nº de série, observações, nomes de setores/locais/grupos/empresas/pessoas e legendas das fotos.\n\nE-mails, links e motivos não mudam. Faça uma cópia de segurança antes. Continuar?',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  const abas = ['Bens', 'Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas', 'Transportadoras',
+    'ResponsaveisFinanceiro', 'Pessoas', 'Fotos', 'Componentes'];
+  let total = 0;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    abas.forEach(nome => {
+      const aba = _planilha().getSheetByName(nome);
+      if (!aba || aba.getLastRow() < 2) return;
+      const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+      header.forEach((h, c) => {
+        if (!CAMPOS_MAIUSC.includes(String(h).trim())) return;
+        const rg = aba.getRange(2, c + 1, aba.getLastRow() - 1, 1);
+        const vals = rg.getValues(), forms = rg.getFormulas();
+        let mudou = false;
+        for (let i = 0; i < vals.length; i++) {
+          const v = vals[i][0];
+          if (forms[i][0] || typeof v !== 'string' || !v || /^(data:|https?:)/i.test(v)) { if (forms[i][0]) vals[i][0] = forms[i][0]; continue; }
+          const up = v.toUpperCase();
+          if (up !== v) { vals[i][0] = up; mudou = true; total++; }
+        }
+        if (mudou) rg.setValues(vals);
+      });
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  try { _atualizarVisaoSeguro(); } catch (e) {}
+  ui.alert(`Pronto: ${total} textos passaram para MAIÚSCULAS. Abra o app e puxe para atualizar.`);
 }
 
 function salvarCadastroItem(nomeAba, dados, email) {
@@ -3507,6 +3569,7 @@ function onOpen() {
     .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
     .addItem('⚠️ Zerar dados (começar do zero)', 'zerarDados')
     .addItem('🔤 Corrigir acentos quebrados (├┤ ├º)', 'corrigirTextosQuebrados')
+    .addItem('🔠 Passar textos para MAIÚSCULAS', 'menuConverterMaiusculas')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
       .addItem('🚫 Desativar selecionados', 'desativarSelecionados')

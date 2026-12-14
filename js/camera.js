@@ -233,9 +233,10 @@ async function _camLoop() {
   }
 
   const detector = _camGetDetector();
-  if (detector && vid.readyState >= 2) {
+  if (detector && vid.readyState >= 2 && vid.videoWidth) {
     try {
-      const res = await detector.detect(vid);
+      // só a área dentro do retângulo (o que está no escuro é ignorado)
+      const res = await detector.detect(_camRecorteCor(vid, _camAreaMoldura(vid), 0, 1280));
       for (const r of res) {
         const n = _camNum6(r.rawValue);
         if (n) { _cam.ultimoFormato = r.format; etqLembrarFormato(r.format); _camRegistrar(n, 'barcode'); }
@@ -357,7 +358,7 @@ function _camAreaMoldura(vid) {
   const rv = vid.getBoundingClientRect(), rm = mold.getBoundingClientRect();
   const esc = Math.max(rv.width / vw, rv.height / vh);
   const offX = (rv.width - vw * esc) / 2, offY = (rv.height - vh * esc) / 2;
-  const margem = 0.15;
+  const margem = 0.04; // folga mínima (borda do retângulo), nada do que está no escuro
   let x = (rm.left - rv.left - offX) / esc, y = (rm.top - rv.top - offY) / esc;
   let w = rm.width / esc, h = rm.height / esc;
   x -= w * margem; y -= h * margem; w *= 1 + 2 * margem; h *= 1 + 2 * margem;
@@ -632,11 +633,10 @@ async function _camFotoReserva() {
 
 async function _camAnalisarFoto(foto, prop) {
   const { fonte, w, h } = foto;
-  // Recortes: área da moldura (se conhecida), faixa central larga e imagem inteira
-  const recortes = [];
-  if (prop) recortes.push({ x: prop.x * w, y: prop.y * h, w: prop.w * w, h: prop.h * h });
-  recortes.push({ x: w * 0.05, y: h * 0.3, w: w * 0.9, h: h * 0.4 });
-  recortes.push({ x: 0, y: 0, w, h });
+  // Só a área do retângulo (sem ela, o centro da foto do mesmo tamanho)
+  const recortes = [prop
+    ? { x: prop.x * w, y: prop.y * h, w: prop.w * w, h: prop.h * h }
+    : { x: w * 0.15, y: h * 0.35, w: w * 0.7, h: h * 0.3 }];
 
   // 1) Código de barras (o detector já lê em qualquer direção; testa também girado 90°)
   const det = _camGetDetector();
@@ -662,8 +662,6 @@ async function _camAnalisarFoto(foto, prop) {
     [recortes[0], [0, 180], false],
     [recortes[0], [0, 180], true],
     [recortes[0], [90, 270], false],
-    [recortes[1], [0, 180], false],
-    [recortes[1], [0, 180], true],
   ];
   let melhor = null;
   for (const [r, rot, contr] of tentativas) {
