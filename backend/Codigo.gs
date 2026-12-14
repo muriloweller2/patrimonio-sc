@@ -387,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14j',
+    versao_backend: '2026-12-14k',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2988,6 +2988,279 @@ function _consultaListaLocais(aba) {
 }
 
 // Script faz a busca (não usa fórmulas: funciona em qualquer idioma da planilha)
+// ─── BUSCA EM TEMPO REAL (barra lateral da planilha) ─────────────────────────
+// Carrega tudo uma vez; a busca e os filtros acontecem no próprio painel, a cada letra.
+
+function abrirBuscaRapida() {
+  SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput(BUSCA_HTML).setTitle('Buscar bem'));
+}
+
+function dadosBuscaRapida() {
+  const nomes = {};
+  ['Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas'].forEach(a => { try { nomes[a] = _mapaNomes(a); } catch (e) { nomes[a] = {}; } });
+  const locSetor = {};
+  try { _lerObjs('Locais').forEach(l => locSetor[l.id] = l.setor_id); } catch (e) {}
+  const foto = {};
+  try {
+    _lerObjs('Fotos').forEach(f => {
+      if (!f.bem_id) return;
+      const o = Number(f.ordem) || 0;
+      if (!foto[f.bem_id] || o < foto[f.bem_id].o) foto[f.bem_id] = { o, l: String(f.link_editada || f.link_original || '') };
+    });
+  } catch (e) {}
+  const nMov = {};
+  try { _lerObjs('Movimentacoes').forEach(m => { if (m.bem_id) nMov[m.bem_id] = (nMov[m.bem_id] || 0) + 1; }); } catch (e) {}
+  const txt = v => (v === null || v === undefined) ? '' : String(v);
+  const bens = _lerObjs('Bens').filter(b => b.id).map(b => {
+    const setorId = b.setor_id || locSetor[b.local_id] || '';
+    const idFoto = ((foto[b.id] || {}).l || '').match(/[-\w]{25,}/);
+    return {
+      id: b.id, n: _pat(b.patrimonio), alt: b.patrimonio_alternativo ? _pat(b.patrimonio_alternativo) : '',
+      d: txt(b.descricao), st: txt(b.status) || 'ATIVO', e: txt(b.estado_conservacao),
+      se: nomes.Setores[setorId] || '', lo: nomes.Locais[b.local_id] || '',
+      gr: nomes.Grupos[b.grupo_id] || '', sg: nomes.Subgrupos[b.subgrupo_id] || '',
+      ma: txt(b.marca), mo: txt(b.modelo), ns: txt(b.numero_serie), ob: txt(b.observacoes),
+      aq: txt(b.aquisicao), em: nomes.Empresas[b.aquisicao_empresa_id] || '',
+      wl: _usado(b.lancado_wareline), f: idFoto ? idFoto[0] : '', h: nMov[b.id] || 0,
+      c: b.criado_em instanceof Date ? Utilities.formatDate(b.criado_em, 'America/Sao_Paulo', 'yyyy-MM-dd') : txt(b.criado_em).slice(0, 10),
+    };
+  });
+  return { bens, em: Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') };
+}
+
+// Histórico de um bem (só quando o usuário abre o cartão)
+function historicoBuscaRapida(bemId) {
+  const fmt = v => v instanceof Date ? Utilities.formatDate(v, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') : String(v || '');
+  const curto = v => {
+    let s = String(v || '');
+    try {
+      const o = JSON.parse(s);
+      if (o && typeof o === 'object') s = Object.keys(o).map(k => {
+        const x = o[k];
+        if (x && typeof x === 'object' && ('de' in x || 'para' in x)) return k + ': ' + (x.de || '—') + ' → ' + (x.para || '—');
+        return k + ': ' + (typeof x === 'object' ? JSON.stringify(x) : x);
+      }).join(' · ');
+    } catch (e) {}
+    return s.length > 220 ? s.slice(0, 220) + '…' : s;
+  };
+  return _lerObjs('Movimentacoes').filter(m => m.bem_id === bemId)
+    .map(m => ({ t: String(m.tipo || ''), d: fmt(m.data_hora || m.criado_em), o: String(m.data_hora instanceof Date ? m.data_hora.getTime() : m.data_hora || ''), x: curto(m.detalhes), u: String(m.usuario || m.criado_por || '').replace(/\s*\(.*\)$/, '') }))
+    .sort((a, b) => b.o.localeCompare(a.o));
+}
+
+// Painel → planilha: abre a aba Bens na linha do bem
+function irParaBemBusca(num) {
+  const aba = _abaSS('Bens');
+  if (!aba) return false;
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+  const c = h.indexOf('patrimonio') + 1;
+  if (!c || aba.getLastRow() < 2) return false;
+  const cel = aba.getRange(2, c, aba.getLastRow() - 1, 1).createTextFinder(String(num)).matchEntireCell(true).findNext();
+  if (!cel) return false;
+  if (aba.isRowHiddenByFilter(cel.getRow()) || aba.isRowHiddenByUser(cel.getRow())) { try { aba.showRows(cel.getRow()); } catch (e) {} }
+  aba.activate();
+  aba.setActiveRange(aba.getRange(cel.getRow(), 1, 1, aba.getLastColumn()));
+  return true;
+}
+
+const BUSCA_HTML = String.raw`<!DOCTYPE html>
+<html><head><base target="_top"><meta charset="utf-8">
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; margin: 0; padding: 0 10px 10px; color: #1c2a2a; }
+  .topo { position: sticky; top: 0; background: #fff; padding: 10px 0 6px; z-index: 2; border-bottom: 1px solid #e3e8e6; }
+  #q { width: 100%; box-sizing: border-box; font-size: 15px; padding: 9px; border: 2px solid #0F6E56; border-radius: 6px; outline: none; }
+  .filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px; }
+  .filtros select { width: 100%; font-size: 12px; padding: 4px; border: 1px solid #cfd8d5; border-radius: 4px; background: #fff; }
+  .seg { display: flex; gap: 4px; margin-top: 7px; }
+  .seg button { flex: 1; font-size: 12px; padding: 5px 0; border: 1px solid #cfd8d5; background: #fff; border-radius: 4px; cursor: pointer; }
+  .seg button.on { background: #0F6E56; color: #fff; border-color: #0F6E56; }
+  .info { color: #6b7a77; font-size: 11px; margin-top: 6px; display: flex; justify-content: space-between; gap: 6px; }
+  .info a { color: #0F6E56; cursor: pointer; text-decoration: underline; white-space: nowrap; }
+  .bem { border: 1px solid #dde4e2; border-radius: 6px; margin: 6px 0; padding: 7px; cursor: pointer; display: flex; gap: 8px; }
+  .bem:hover { border-color: #0F6E56; }
+  .bem.baix { background: #fdecea; } .bem.fora { background: #fff4e0; } .bem.rasc { background: #fffbe0; }
+  .bem img { width: 46px; height: 46px; object-fit: cover; border-radius: 4px; flex: none; background: #eee; }
+  .corpo { flex: 1; min-width: 0; }
+  .n { font-weight: bold; color: #0F6E56; } .n mark { background: #ffe58a; color: inherit; }
+  .d { margin-top: 1px; } .s { font-size: 11px; color: #6b7a77; margin-top: 2px; }
+  .tag { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 8px; margin-left: 4px; vertical-align: 1px; }
+  .t-ATIVO { background: #e1f3ec; color: #0F6E56; } .t-BAIXADO { background: #f9d6d2; color: #a3271c; }
+  .t-FORA { background: #ffe2b8; color: #8a4b00; } .t-RASCUNHO { background: #fff0a8; color: #6b5800; }
+  .det { margin-top: 6px; border-top: 1px dashed #c4ceca; padding-top: 5px; font-size: 12px; }
+  .det div { margin: 2px 0; } .det b { color: #334; }
+  .hist { margin: 6px 0 0; padding: 0; list-style: none; }
+  .hist li { padding: 4px 0; border-bottom: 1px solid #eef2f0; }
+  .hist li b { color: #0F6E56; }
+  .acoes a { color: #0F6E56; text-decoration: underline; cursor: pointer; margin-right: 10px; font-size: 12px; }
+  .dica { color: #7b8a87; margin-top: 12px; line-height: 1.5; }
+  #mais { width: 100%; margin: 8px 0; padding: 7px; border: 1px solid #cfd8d5; background: #f6f8f7; border-radius: 6px; cursor: pointer; }
+</style></head>
+<body>
+  <div class="topo">
+    <input id="q" placeholder="Nº (4 últimos dígitos), descrição, marca, local…" autocomplete="off" autofocus>
+    <div class="seg" id="seg">
+      <button data-v="ATIVOS" class="on">Ativos</button><button data-v="FORA">Fora</button>
+      <button data-v="BAIXADO">Baixados</button><button data-v="RASCUNHO">Rascunhos</button><button data-v="">Todos</button>
+    </div>
+    <div class="filtros">
+      <select id="f-se"></select><select id="f-lo"></select>
+      <select id="f-gr"></select><select id="f-sg"></select>
+      <select id="f-e"></select><select id="f-aq"></select>
+      <select id="f-wl"></select><select id="f-ord"></select>
+    </div>
+    <div class="info"><span id="cont">Carregando…</span><span><a id="limpar">Limpar filtros</a> · <a id="atu">Atualizar</a></span></div>
+  </div>
+  <div id="res"></div>
+<script>
+  var D = null, lista = [], aberto = {}, mostrar = 30, status = 'ATIVOS', t;
+  var $ = function (id) { return document.getElementById(id); };
+  function sa(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  var FILTROS = [
+    ['f-se', 'se', 'Setor: todos'], ['f-lo', 'lo', 'Local: todos'], ['f-gr', 'gr', 'Grupo: todos'], ['f-sg', 'sg', 'Subgrupo: todos'],
+    ['f-e', 'e', 'Estado: todos'], ['f-aq', 'aq', 'Origem: todas']
+  ];
+  function opcoes(sel, valores, rotulo, atual) {
+    sel.innerHTML = '<option value="">' + rotulo + '</option>' + valores.map(function (v) {
+      return '<option' + (v === atual ? ' selected' : '') + ' value="' + esc(v) + '">' + esc(v) + '</option>';
+    }).join('');
+  }
+  function base() { // status escolhido
+    return D.bens.filter(function (b) {
+      if (status === 'ATIVOS') return b.st === 'ATIVO';
+      if (status === 'FORA') return b.st === 'FORA DO HOSPITAL';
+      return !status || b.st === status;
+    });
+  }
+  // Listas dos filtros dependem do que já foi escolhido (local mostra só os do setor, etc.)
+  function montarFiltros() {
+    var b = base(), v = valoresFiltro();
+    FILTROS.forEach(function (f) {
+      var outros = b.filter(function (x) { return FILTROS.every(function (g) { return g[1] === f[1] || !v[g[1]] || x[g[1]] === v[g[1]]; }); });
+      var set = {}; outros.forEach(function (x) { if (x[f[1]]) set[x[f[1]]] = 1; });
+      opcoes($(f[0]), Object.keys(set).sort(function (a, c) { return a.localeCompare(c, 'pt'); }), f[2], v[f[1]]);
+    });
+    if (!$('f-wl').options.length) {
+      $('f-wl').innerHTML = '<option value="">Wareline: todos</option><option value="n">Pendente de lançar</option><option value="s">Já lançado</option>';
+      $('f-ord').innerHTML = '<option value="n">Ordem: nº</option><option value="d">Ordem: descrição</option><option value="l">Ordem: setor e local</option><option value="c">Ordem: mais recentes</option>';
+    }
+  }
+  function valoresFiltro() { var v = {}; FILTROS.forEach(function (f) { v[f[1]] = $(f[0]).value; }); return v; }
+
+  // Nº: "00…" = começo do nº completo; senão procura nos 4 últimos (começo > meio > fim)
+  function rankNum(b, q) {
+    var best = 9;
+    [b.n, b.alt].forEach(function (n) {
+      if (!n) return;
+      var r = 9;
+      if (/^00/.test(q)) { if (q.length >= 3 && n.indexOf(q) === 0) r = n === q ? 0 : 1; }
+      else {
+        var u = n.slice(-4), p = u.indexOf(q);
+        if (u === q || n === q) r = 0; else if (p === 0) r = 1; else if (p > 0 && p + q.length < 4) r = 2; else if (p > 0) r = 3;
+      }
+      if (r < best) best = r;
+    });
+    return best;
+  }
+  function filtrar() {
+    if (!D) return;
+    var qRaw = $('q').value.trim(), q = sa(qRaw), v = valoresFiltro(), wl = $('f-wl').value;
+    var soNum = /^\d+$/.test(qRaw), palavras = q.split(/\s+/).filter(Boolean);
+    var r = base().filter(function (b) {
+      for (var k in v) if (v[k] && b[k] !== v[k]) return false;
+      if (wl === 'n' && b.wl) return false;
+      if (wl === 's' && !b.wl) return false;
+      return true;
+    });
+    if (soNum && /^0{1,2}$/.test(qRaw)) r = [];
+    else if (soNum) {
+      r = r.map(function (b) { b._r = rankNum(b, qRaw); return b; }).filter(function (b) { return b._r < 9; });
+    } else if (palavras.length) {
+      r = r.filter(function (b) {
+        var alvo = b._t || (b._t = sa([b.n, b.alt, b.d, b.se, b.lo, b.gr, b.sg, b.ma, b.mo, b.ns, b.ob, b.e, b.st, b.aq, b.em].join(' ')));
+        return palavras.every(function (p) { return alvo.indexOf(p) >= 0; });
+      });
+    }
+    var ord = $('f-ord').value || 'n';
+    r.sort(function (a, b) {
+      if (soNum && a._r !== b._r) return a._r - b._r;
+      if (ord === 'd') return a.d.localeCompare(b.d, 'pt');
+      if (ord === 'l') return (a.se + a.lo).localeCompare(b.se + b.lo, 'pt') || a.n.localeCompare(b.n);
+      if (ord === 'c') return b.c.localeCompare(a.c);
+      return a.n.localeCompare(b.n);
+    });
+    lista = r; mostrar = 30;
+    $('cont').textContent = r.length + ' bem(ns) · dados de ' + D.em;
+    desenhar(soNum ? qRaw : '');
+  }
+  function marcar(n, q) {
+    if (!q) return esc(n);
+    var p = n.slice(-4).indexOf(q), i = /^00/.test(q) ? (n.indexOf(q) === 0 ? 0 : -1) : (p < 0 ? -1 : n.length - 4 + p);
+    if (i < 0) return esc(n);
+    return esc(n.slice(0, i)) + '<mark>' + esc(q) + '</mark>' + esc(n.slice(i + q.length));
+  }
+  var CLS = { 'BAIXADO': 'baix', 'FORA DO HOSPITAL': 'fora', 'RASCUNHO': 'rasc' };
+  var TAG = { 'ATIVO': 'ATIVO', 'BAIXADO': 'BAIXADO', 'FORA DO HOSPITAL': 'FORA', 'RASCUNHO': 'RASCUNHO' };
+  function desenhar(qn) {
+    var h = lista.slice(0, mostrar).map(function (b, i) {
+      var det = aberto[b.id] ? detalhe(b) : '';
+      return '<div class="bem ' + (CLS[b.st] || '') + '" data-i="' + i + '">' +
+        (b.f ? '<img loading="lazy" src="https://drive.google.com/thumbnail?id=' + b.f + '&sz=w120">' : '') +
+        '<div class="corpo"><span class="n">' + marcar(b.n, qn) + '</span>' +
+        (b.alt ? ' <span class="s">(antigo ' + marcar(b.alt, qn) + ')</span>' : '') +
+        '<span class="tag t-' + (TAG[b.st] || 'ATIVO') + '">' + esc(b.st) + '</span>' +
+        '<div class="d">' + esc(b.d) + '</div>' +
+        '<div class="s">' + esc([b.se, b.lo].filter(Boolean).join(' · ')) + (b.e ? ' · ' + esc(b.e) : '') + '</div>' + det + '</div></div>';
+    }).join('');
+    if (lista.length > mostrar) h += '<button id="mais">Mostrar mais (' + (lista.length - mostrar) + ')</button>';
+    if (!lista.length) h = D && $('q').value.trim() ? '<div class="dica">Nenhum patrimônio encontrado.</div>'
+      : '<div class="dica">Digite os 4 últimos dígitos do nº, ou palavras da descrição, marca, local… em qualquer ordem. Os resultados aparecem enquanto você digita.</div>';
+    $('res').innerHTML = h;
+    var m = $('mais'); if (m) m.onclick = function () { mostrar += 50; desenhar(qn); };
+  }
+  function detalhe(b) {
+    var linha = function (r, v) { return v ? '<div><b>' + r + ':</b> ' + esc(v) + '</div>' : ''; };
+    var hist = aberto[b.id] === 1 ? '<div class="s">Carregando histórico…</div>'
+      : (aberto[b.id].length ? '<ul class="hist">' + aberto[b.id].map(function (m) {
+          return '<li><b>' + esc(m.t) + '</b> · ' + esc(m.d) + (m.u ? ' · ' + esc(m.u) : '') + (m.x ? '<div class="s">' + esc(m.x) + '</div>' : '') + '</li>';
+        }).join('') + '</ul>' : '<div class="s">Sem histórico.</div>');
+    return '<div class="det">' + linha('Grupo', [b.gr, b.sg].filter(Boolean).join(' · ')) + linha('Marca/modelo', [b.ma, b.mo].filter(Boolean).join(' · ')) +
+      linha('Nº de série', b.ns) + linha('Origem', [b.aq, b.em].filter(Boolean).join(' · ')) + linha('Observações', b.ob) +
+      linha('Wareline', b.wl ? 'lançado' : 'pendente') +
+      '<div class="acoes" style="margin-top:5px"><a data-ir="' + esc(b.n) + '">Ir para a linha na aba Bens</a></div>' + hist + '</div>';
+  }
+  $('res').addEventListener('click', function (ev) {
+    var ir = ev.target.getAttribute && ev.target.getAttribute('data-ir');
+    if (ir) { ev.stopPropagation(); google.script.run.withSuccessHandler(function (ok) { if (!ok) alert('Não achei o nº ' + ir + ' na aba Bens.'); }).irParaBemBusca(ir); return; }
+    var el = ev.target.closest ? ev.target.closest('.bem') : null;
+    if (!el || (ev.target.closest('.det'))) return;
+    var b = lista[+el.getAttribute('data-i')];
+    if (aberto[b.id]) { delete aberto[b.id]; desenhar(qAtual()); return; }
+    aberto[b.id] = 1; desenhar(qAtual());
+    google.script.run.withSuccessHandler(function (h) { if (aberto[b.id]) { aberto[b.id] = h || []; desenhar(qAtual()); } })
+      .withFailureHandler(function () { aberto[b.id] = []; desenhar(qAtual()); }).historicoBuscaRapida(b.id);
+  });
+  function qAtual() { var q = $('q').value.trim(); return /^\d+$/.test(q) ? q : ''; }
+  $('q').addEventListener('input', function () { clearTimeout(t); t = setTimeout(filtrar, 80); });
+  FILTROS.forEach(function (f) { $(f[0]).addEventListener('change', function () { montarFiltros(); filtrar(); }); });
+  $('f-wl').addEventListener('change', filtrar); $('f-ord').addEventListener('change', filtrar);
+  [].slice.call(document.querySelectorAll('#seg button')).forEach(function (bt) {
+    bt.onclick = function () {
+      [].slice.call(document.querySelectorAll('#seg button')).forEach(function (x) { x.classList.remove('on'); });
+      bt.classList.add('on'); status = bt.getAttribute('data-v'); montarFiltros(); filtrar();
+    };
+  });
+  $('limpar').onclick = function () { FILTROS.forEach(function (f) { $(f[0]).value = ''; }); $('f-wl').value = ''; $('q').value = ''; montarFiltros(); filtrar(); $('q').focus(); };
+  function carregar() {
+    $('cont').textContent = 'Carregando…';
+    google.script.run.withSuccessHandler(function (d) { D = d; aberto = {}; montarFiltros(); filtrar(); })
+      .withFailureHandler(function (e) { $('cont').textContent = 'Erro ao carregar: ' + e.message; }).dadosBuscaRapida();
+  }
+  $('atu').onclick = carregar;
+  carregar();
+</script></body></html>`;
+
 function menuCriarConsulta() {
   const ui = SpreadsheetApp.getUi();
   atualizarVisaoPlanilha(); // nomes de SETOR, LOCAL... na aba Bens e ordem por setor
@@ -3545,6 +3818,8 @@ function menuSenhaAbas() {
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙️ Patrimônio SC')
+    .addItem('🔍 Buscar bem (resultados enquanto digita)', 'abrirBuscaRapida')
+    .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('🗂️ Abas')
       .addItem('🙈 Esconder as abas que não uso', 'menuEsconderAbas')
       .addItem('👁️ Mostrar todas as abas', 'menuMostrarTodasAbas')
