@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14a',
+    versao_backend: '2026-12-14b',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2837,6 +2837,82 @@ function menuAtivarAtualizacaoAutomatica() {
   SpreadsheetApp.getUi().alert('Pronto: a planilha se atualiza sozinha a cada hora.');
 }
 
+// ─── ABAS DE CONSULTA NA PLANILHA (só fórmulas: se atualizam sozinhas) ───────────
+// Consulta: escolhe setor e situação, digita uma busca e a lista aparece por setor → local → descrição.
+// Por setor: quantos bens em cada setor e em cada local.
+const CONSULTA_COLS = [['patrimonio', 'PATRIMÔNIO'], ['patrimonio_alternativo', 'PLACA ANTIGA'], ['descricao', 'DESCRIÇÃO'],
+  ['SETOR', 'SETOR'], ['LOCAL', 'LOCAL'], ['GRUPO', 'GRUPO'], ['SUBGRUPO', 'SUBGRUPO'], ['estado_conservacao', 'ESTADO'],
+  ['status', 'SITUAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
+  ['ORIGEM EMPRESA', 'EMPRESA DE ORIGEM'], ['observacoes', 'OBSERVAÇÕES']];
+const CONSULTA_TODOS = 'Todos os setores';
+
+function menuCriarConsulta() {
+  const ui = SpreadsheetApp.getUi();
+  atualizarVisaoPlanilha(); // garante as colunas SETOR, LOCAL... com os nomes
+  const ss = _planilha();
+  const h = ss.getSheetByName('Bens').getRange(1, 1, 1, ss.getSheetByName('Bens').getLastColumn()).getValues()[0];
+  const faltam = CONSULTA_COLS.map(c => c[0]).concat(['id']).filter(n => !h.includes(n));
+  if (faltam.length) return ui.alert('Faltam colunas na aba Bens: ' + faltam.join(', '));
+  const R = n => { const L = _letraCol(h.indexOf(n) + 1); return `Bens!$${L}$2:$${L}`; };
+  const hS = ss.getSheetByName('Setores').getRange(1, 1, 1, ss.getSheetByName('Setores').getLastColumn()).getValues()[0];
+  const nomeSetor = `Setores!$${_letraCol(hS.indexOf('nome') + 1)}$2:$${_letraCol(hS.indexOf('nome') + 1)}`;
+
+  // ── Consulta ──
+  let aba = ss.getSheetByName('Consulta');
+  if (aba) ss.deleteSheet(aba);
+  aba = ss.insertSheet('Consulta', 0);
+  aba.getRange('A1').setValue('🔎 CONSULTA DE BENS').setFontSize(14).setFontWeight('bold').setFontColor('#0F6E56');
+  aba.getRange('A2').setValue('Escolha o setor e a situação, ou digite na busca (número, descrição, local, marca, modelo, série). A lista se atualiza sozinha.')
+    .setFontColor('#666666').setFontStyle('italic');
+  aba.getRange('A3:H3').setValues([['Setor:', CONSULTA_TODOS, '', 'Buscar:', '', '', 'Situação:', 'ATIVO']]);
+  ['A3', 'D3', 'G3'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
+  aba.getRange('B3:C3').merge();
+  aba.getRange('E3:F3').merge();
+  aba.getRange('B3:C3').setBackground('#FFF8DC');
+  aba.getRange('E3:F3').setBackground('#FFF8DC');
+  aba.getRange('H3').setBackground('#FFF8DC');
+  // Lista de setores (coluna oculta Z) para o menu suspenso
+  aba.getRange('Z1').setFormula(`={"${CONSULTA_TODOS}"; IFERROR(SORT(UNIQUE(FILTER(${nomeSetor}, ${nomeSetor}<>""))))}`);
+  aba.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(aba.getRange('Z1:Z'), true).build());
+  aba.getRange('H3').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['Todas', 'ATIVO', 'FORA DO HOSPITAL', 'RASCUNHO', 'BAIXADO'], true).build());
+  aba.hideColumns(26);
+
+  const cond = `(${R('id')}<>"")` +
+    `*((($B$3="${CONSULTA_TODOS}")+($B$3="")+(${R('SETOR')}=$B$3))>0)` +
+    `*((($H$3="Todas")+($H$3="")+(${R('status')}=$H$3))>0)` +
+    `*((($E$3="")+ISNUMBER(SEARCH($E$3, ${['patrimonio', 'patrimonio_alternativo', 'descricao', 'LOCAL', 'SETOR', 'GRUPO', 'SUBGRUPO', 'marca', 'modelo', 'numero_serie', 'observacoes'].map(R).join('&" "&')})))>0)`;
+  const colunas = CONSULTA_COLS.map(([n]) => n === 'aquisicao'
+    ? `SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${R(n)},"COMPRA","Compra"),"DOACAO","Doação"),"COMODATO","Comodato")` : R(n)).join(', ');
+  aba.getRange(7, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
+    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
+  aba.getRange('A8').setFormula(`=ARRAYFORMULA(IFERROR(SORT(FILTER({${colunas}}, ${cond}), 4, TRUE, 5, TRUE, 3, TRUE), "Nenhum bem encontrado"))`);
+  aba.getRange('A5').setFormula('="Encontrados: "&IF(A8="Nenhum bem encontrado", 0, COUNTA(A8:A))').setFontWeight('bold');
+  aba.getRange('A8:B').setNumberFormat('@');
+  aba.setFrozenRows(7);
+  aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150); aba.setColumnWidth(15, 220);
+  aba.getRange(7, 1, 1, CONSULTA_COLS.length).setWrap(true);
+  // Aviso ao digitar por cima da lista (a lista é fórmula)
+  aba.protect().setDescription('Lista automática da Consulta').setUnprotectedRanges([aba.getRange('B3:C3'), aba.getRange('E3:F3'), aba.getRange('H3')]).setWarningOnly(true);
+
+  // ── Por setor ──
+  let res = ss.getSheetByName('Por setor');
+  if (res) ss.deleteSheet(res);
+  res = ss.insertSheet('Por setor', 1);
+  res.getRange('A1').setValue('📊 BENS POR SETOR (só ativos e fora do hospital; sem rascunhos e baixados)').setFontWeight('bold').setFontColor('#0F6E56');
+  const base = `{${R('SETOR')}, ${R('LOCAL')}, ${R('status')}}`;
+  const onde = `where (Col3 = 'ATIVO' or Col3 = 'FORA DO HOSPITAL') and Col1 <> ''`;
+  res.getRange('A3').setFormula(`=QUERY(${base}, "select Col1, count(Col3) ${onde} group by Col1 order by Col1 label Col1 'SETOR', count(Col3) 'BENS'", 0)`);
+  res.getRange('D3').setFormula(`=QUERY(${base}, "select Col1, Col2, count(Col3) ${onde} group by Col1, Col2 order by Col1, Col2 label Col1 'SETOR', Col2 'LOCAL', count(Col3) 'BENS'", 0)`);
+  res.getRange('A3:B3').setFontWeight('bold'); res.getRange('D3:F3').setFontWeight('bold');
+  res.setColumnWidth(1, 220); res.setColumnWidths(4, 2, 200);
+  res.setFrozenRows(3);
+
+  ss.setActiveSheet(aba);
+  ui.alert('Abas criadas ✓', 'Consulta: escolha o setor (célula amarela), a situação ou digite na busca.\nPor setor: contagem por setor e por local.\n\n' +
+    'Os nomes de setor e local vêm da atualização da planilha (já feita agora, e feita sozinha após cada envio do app).', ui.ButtonSet.OK);
+}
+
 // ─── LANÇAMENTOS NO WARELINE ──────────────────────────────────────────────────
 
 // marcas = { id da movimentação: true (lançado) | false }
@@ -3219,6 +3295,7 @@ function onOpen() {
     .addSeparator()
     .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
+    .addItem('🔎 Criar abas Consulta e Por setor', 'menuCriarConsulta')
     .addSeparator()
     .addItem('💾 Fazer cópia de segurança agora', 'menuBackupAgora')
     .addItem('💾 Ligar cópia de segurança diária', 'menuBackupDiario')
