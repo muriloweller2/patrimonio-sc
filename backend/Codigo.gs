@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14d',
+    versao_backend: '2026-12-14e',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2934,9 +2934,9 @@ function menuCriarConsulta() {
 
   // Listas dos menus (colunas ocultas Z, AA, AB) e termos da busca (AD1:AG1)
   const setor = R('SETOR'), local = R('LOCAL');
-  aba.getRange('Z1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Setores')}, ${nomeDe('Setores')}<>""))))}`);
-  aba.getRange('AA1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${local}, ${local}<>"", ((B4="Todos")+(B4="")+(${setor}=B4))>0))))}`);
-  aba.getRange('AB1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Grupos')}, ${nomeDe('Grupos')}<>""))))}`);
+  aba.getRange('Z1').setFormula(`=VSTACK("Todos", IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Setores')}, ${nomeDe('Setores')}<>""))), ""))`);
+  aba.getRange('AA1').setFormula(`=VSTACK("Todos", IFERROR(SORT(UNIQUE(FILTER(${local}, ${local}<>"", ((B4="Todos")+(B4="")+(${setor}=B4))>0))), ""))`);
+  aba.getRange('AB1').setFormula(`=VSTACK("Todos", IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Grupos')}, ${nomeDe('Grupos')}<>""))), ""))`);
   aba.getRange('AC1').setFormula('=SWITCH(D5, "Compra", "COMPRA", "Doação", "DOACAO", "Comodato", "COMODATO", "Não informada", "", "*")');
   aba.getRange('AD1').setFormula(`=IFERROR(SPLIT(${_fNorm('TRIM(B3)')}, " "), "")`);
   const lista = (cel, faixa) => aba.getRange(cel).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(aba.getRange(faixa), true).build());
@@ -2957,7 +2957,7 @@ function menuCriarConsulta() {
   const texto = _fNorm(CONSULTA_BUSCA_EM.map(R).join('&" "&'));
   aba.getRange(8, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
     .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF').setWrap(true);
-  aba.getRange('A9').setFormula(`=ARRAYFORMULA(LET(tx, ${texto}, IFERROR(SORT(FILTER({${colunas}}, ${cond}), 4, TRUE, 5, TRUE, 1, TRUE), "Nenhum bem encontrado")))`);
+  aba.getRange('A9').setFormula(`=ARRAYFORMULA(LET(tx, ${texto}, IFERROR(SORT(FILTER(HSTACK(${colunas}), ${cond}), 4, TRUE, 5, TRUE, 1, TRUE), "Nenhum bem encontrado")))`);
   aba.getRange('A6').setFormula('="Encontrados: "&IF(A9="Nenhum bem encontrado", 0, COUNTA(A9:A))').setFontWeight('bold');
   aba.getRange('A9:B').setNumberFormat('@');
   aba.setFrozenRows(8);
@@ -2971,7 +2971,7 @@ function menuCriarConsulta() {
   if (res) ss.deleteSheet(res);
   res = ss.insertSheet('Por setor', 1);
   res.getRange('A1').setValue('📊 BENS POR SETOR (ativos e fora do hospital; sem rascunhos e baixados)').setFontWeight('bold').setFontColor('#0F6E56');
-  const base = `{${setor}, ${local}, ${R('status')}}`;
+  const base = `HSTACK(${setor}, ${local}, ${R('status')})`;
   const onde = `where (Col3 = 'ATIVO' or Col3 = 'FORA DO HOSPITAL') and Col1 <> ''`;
   res.getRange('A3').setFormula(`=QUERY(${base}, "select Col1, count(Col3) ${onde} group by Col1 order by Col1 label Col1 'SETOR', count(Col3) 'BENS'", 0)`);
   res.getRange('D3').setFormula(`=QUERY(${base}, "select Col1, Col2, count(Col3) ${onde} group by Col1, Col2 order by Col1, Col2 label Col1 'SETOR', Col2 'LOCAL', count(Col3) 'BENS'", 0)`);
