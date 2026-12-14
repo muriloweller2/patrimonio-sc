@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14f',
+    versao_backend: '2026-12-14g',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -532,6 +532,8 @@ function processarFila(itens, email) {
         resultados.push({ id: item.id, ok: false, erro: err.message });
       }
     }
+    // Setor, local, grupo e subgrupo por nome já na hora (a ordem por setor vem logo depois, em segundo plano)
+    try { _atualizarVisaoInterno(mexidos.filter(Boolean)); } catch (e) { Logger.log('Visão no envio: ' + e.message); }
   } finally {
     lock.releaseLock();
   }
@@ -635,7 +637,7 @@ function salvarIncorporacao(dados, email) {
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? _celTxt(k, bem[k]) : '');
+  const linha = header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : '');
   abaBens.appendRow(linha);
 
   // Registrar movimentação
@@ -1006,7 +1008,7 @@ function salvarRascunho(dados, email) {
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? _celTxt(k, bem[k]) : '');
+  const linha = header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : '');
   abaBens.appendRow(linha);
   return { ok: true, id, pasta_drive: pastaId };
 }
@@ -2725,6 +2727,7 @@ function atualizarVisaoPlanilha(bemIds) {
   }
   try {
     _atualizarVisaoInterno(bemIds);
+    if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
     _ordenarBensPorSetor(!bemIds);
     try { _consultaAtualizar(); _porSetorAtualizar(false); } catch (e) { Logger.log('Consulta: ' + e.message); }
   } finally {
@@ -2835,8 +2838,13 @@ function _atualizarVisaoSeguro(bemIds) {
 // Gatilho único que roda em segundo plano o que ficou anotado (PDFs dos termos e visão da planilha)
 function _agendarPendentes() {
   try {
-    if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'processarPendentes')) return true;
+    const props = PropertiesService.getScriptProperties();
+    const ts = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'processarPendentes');
+    const quando = Number(props.getProperty('agenda_pendentes_em') || 0);
+    if (ts.length && Date.now() - quando < 10 * 60 * 1000) return true;
+    ts.forEach(t => ScriptApp.deleteTrigger(t)); // ficou parado (erro ou tempo esgotado): agenda de novo
     ScriptApp.newTrigger('processarPendentes').timeBased().after(3000).create();
+    props.setProperty('agenda_pendentes_em', String(Date.now()));
     return true;
   } catch (e) { Logger.log('Gatilho: ' + e.message); return false; }
 }
