@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14b',
+    versao_backend: '2026-12-14c',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2477,6 +2477,10 @@ function _normalizarNumerosBens(aba) {
 function onEdit(e) {
   try {
     const aba = e.range.getSheet();
+    if (aba.getName() === 'Consulta') {
+      if (e.range.getA1Notation() === 'B4') aba.getRange('D4').setValue('Todos');
+      return;
+    }
     if (e.range.getRow() < 2) return;
     // Cadastro: mudou a coluna ativo → desativado desce e fica vermelho; reativado sobe
     if (aba.getName() in USOS_CADASTRO) {
@@ -2706,8 +2710,51 @@ function _richLinks(rotulo, links) {
   return b.build();
 }
 
-// bemIds: atualiza só essas linhas (sem: todas)
+// bemIds: atualiza só essas linhas (sem: todas). Depois deixa a aba Bens ordenada por setor → local → número.
+// Com trava: ordenar muda as linhas de lugar, então nada pode gravar na aba Bens ao mesmo tempo.
 function atualizarVisaoPlanilha(bemIds) {
+  if (!Array.isArray(bemIds)) bemIds = null; // o gatilho de hora em hora manda um evento, não uma lista
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) { // ocupado (um envio gravando): tenta de novo daqui a pouco
+    try { PropertiesService.getScriptProperties().setProperty('pend_visao_ALL', '1'); _agendarPendentes(); } catch (e) {}
+    return;
+  }
+  try {
+    _atualizarVisaoInterno(bemIds);
+    _ordenarBensPorSetor(!bemIds);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Ordena a aba Bens por SETOR → LOCAL → patrimônio (bens sem setor ficam no fim) e pinta faixas alternadas por setor
+function _ordenarBensPorSetor(forcarCores) {
+  const aba = _abaSS('Bens');
+  const ult = aba.getLastRow(), ultC = aba.getLastColumn();
+  if (ult < 3) return;
+  const h = aba.getRange(1, 1, 1, ultC).getValues()[0];
+  const cS = h.indexOf('SETOR'), cL = h.indexOf('LOCAL'), cP = h.indexOf('patrimonio');
+  if (cS < 0 || cL < 0 || cP < 0) return;
+  const chave = r => [r[cS] === '' ? '\uffff' : String(r[cS]).toLowerCase(), String(r[cL]).toLowerCase(), String(r[cP])];
+  const cmp = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; };
+  let vals = aba.getRange(2, 1, ult - 1, ultC).getValues();
+  let fora = false;
+  for (let i = 1; i < vals.length && !fora; i++) if (cmp(chave(vals[i - 1]), chave(vals[i])) > 0) fora = true;
+  if (fora) {
+    aba.getRange(2, 1, ult - 1, ultC).sort([{ column: cS + 1, ascending: true }, { column: cL + 1, ascending: true }, { column: cP + 1, ascending: true }]);
+    vals = aba.getRange(2, 1, ult - 1, ultC).getValues();
+  } else if (!forcarCores) return;
+  // Faixas: cada setor numa cor (alternando), para separar visualmente
+  let faixa = 0, ant = null;
+  const cores = vals.map(r => {
+    if (r[cS] !== ant) { faixa = 1 - faixa; ant = r[cS]; }
+    const cor = r[cS] === '' ? '#ffffff' : (faixa ? '#eef5f2' : '#ffffff');
+    return new Array(ultC).fill(cor);
+  });
+  aba.getRange(2, 1, ult - 1, ultC).setBackgrounds(cores);
+}
+
+function _atualizarVisaoInterno(bemIds) {
   const filtro = bemIds ? new Set(bemIds.filter(Boolean)) : null;
   if (filtro && !filtro.size) return;
 
@@ -2838,79 +2885,101 @@ function menuAtivarAtualizacaoAutomatica() {
 }
 
 // ─── ABAS DE CONSULTA NA PLANILHA (só fórmulas: se atualizam sozinhas) ───────────
-// Consulta: escolhe setor e situação, digita uma busca e a lista aparece por setor → local → descrição.
-// Por setor: quantos bens em cada setor e em cada local.
+// Consulta: os mesmos filtros do app (setor, local, grupo, estado, origem, situação) e busca por palavras
+// em qualquer ordem, sem diferenciar maiúsculas nem acentos. Por setor: contagem por setor e por local.
 const CONSULTA_COLS = [['patrimonio', 'PATRIMÔNIO'], ['patrimonio_alternativo', 'PLACA ANTIGA'], ['descricao', 'DESCRIÇÃO'],
   ['SETOR', 'SETOR'], ['LOCAL', 'LOCAL'], ['GRUPO', 'GRUPO'], ['SUBGRUPO', 'SUBGRUPO'], ['estado_conservacao', 'ESTADO'],
   ['status', 'SITUAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
   ['ORIGEM EMPRESA', 'EMPRESA DE ORIGEM'], ['observacoes', 'OBSERVAÇÕES']];
-const CONSULTA_TODOS = 'Todos os setores';
+const CONSULTA_BUSCA_EM = ['patrimonio', 'patrimonio_alternativo', 'descricao', 'SETOR', 'LOCAL', 'GRUPO', 'SUBGRUPO',
+  'marca', 'modelo', 'numero_serie', 'observacoes', 'ORIGEM EMPRESA'];
+
+// Fórmula: minúsculas e sem acentos
+function _fNorm(x) {
+  let f = `LOWER(${x})`;
+  [['[áàâãä]', 'a'], ['[éèêë]', 'e'], ['[íìîï]', 'i'], ['[óòôõö]', 'o'], ['[úùûü]', 'u'], ['ç', 'c']]
+    .forEach(([de, para]) => { f = `REGEXREPLACE(${f}, "${de}", "${para}")`; });
+  return f;
+}
 
 function menuCriarConsulta() {
   const ui = SpreadsheetApp.getUi();
-  atualizarVisaoPlanilha(); // garante as colunas SETOR, LOCAL... com os nomes
+  atualizarVisaoPlanilha(); // garante as colunas SETOR, LOCAL... com os nomes, e a ordem por setor
   const ss = _planilha();
-  const h = ss.getSheetByName('Bens').getRange(1, 1, 1, ss.getSheetByName('Bens').getLastColumn()).getValues()[0];
+  const abaB = ss.getSheetByName('Bens');
+  const h = abaB.getRange(1, 1, 1, abaB.getLastColumn()).getValues()[0];
   const faltam = CONSULTA_COLS.map(c => c[0]).concat(['id']).filter(n => !h.includes(n));
   if (faltam.length) return ui.alert('Faltam colunas na aba Bens: ' + faltam.join(', '));
   const R = n => { const L = _letraCol(h.indexOf(n) + 1); return `Bens!$${L}$2:$${L}`; };
-  const hS = ss.getSheetByName('Setores').getRange(1, 1, 1, ss.getSheetByName('Setores').getLastColumn()).getValues()[0];
-  const nomeSetor = `Setores!$${_letraCol(hS.indexOf('nome') + 1)}$2:$${_letraCol(hS.indexOf('nome') + 1)}`;
+  const nomeDe = aba => { const a = ss.getSheetByName(aba); const hh = a.getRange(1, 1, 1, a.getLastColumn()).getValues()[0];
+    const L = _letraCol(hh.indexOf('nome') + 1); return `${aba}!$${L}$2:$${L}`; };
 
   // ── Consulta ──
   let aba = ss.getSheetByName('Consulta');
   if (aba) ss.deleteSheet(aba);
   aba = ss.insertSheet('Consulta', 0);
   aba.getRange('A1').setValue('🔎 CONSULTA DE BENS').setFontSize(14).setFontWeight('bold').setFontColor('#0F6E56');
-  aba.getRange('A2').setValue('Escolha o setor e a situação, ou digite na busca (número, descrição, local, marca, modelo, série). A lista se atualiza sozinha.')
+  aba.getRange('A2').setValue('Preencha as células amarelas. Busca: palavras em qualquer ordem, sem ligar para acentos (ex.: 1234, cadeira triagem, philips monitor).')
     .setFontColor('#666666').setFontStyle('italic');
-  aba.getRange('A3:H3').setValues([['Setor:', CONSULTA_TODOS, '', 'Buscar:', '', '', 'Situação:', 'ATIVO']]);
-  ['A3', 'D3', 'G3'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
-  aba.getRange('B3:C3').merge();
-  aba.getRange('E3:F3').merge();
-  aba.getRange('B3:C3').setBackground('#FFF8DC');
-  aba.getRange('E3:F3').setBackground('#FFF8DC');
-  aba.getRange('H3').setBackground('#FFF8DC');
-  // Lista de setores (coluna oculta Z) para o menu suspenso
-  aba.getRange('Z1').setFormula(`={"${CONSULTA_TODOS}"; IFERROR(SORT(UNIQUE(FILTER(${nomeSetor}, ${nomeSetor}<>""))))}`);
-  aba.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(aba.getRange('Z1:Z'), true).build());
-  aba.getRange('H3').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(['Todas', 'ATIVO', 'FORA DO HOSPITAL', 'RASCUNHO', 'BAIXADO'], true).build());
-  aba.hideColumns(26);
+  aba.getRange('A3:F5').setValues([
+    ['Buscar:', '', '', '', '', ''],
+    ['Setor:', 'Todos', 'Local:', 'Todos', 'Grupo:', 'Todos'],
+    ['Estado:', 'Todos', 'Origem:', 'Todas', 'Situação:', 'ATIVO']]);
+  aba.getRange('B3:F3').merge();
+  ['A3', 'A4', 'C4', 'E4', 'A5', 'C5', 'E5'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
+  ['B3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'].forEach(c => aba.getRange(c).setBackground('#FFF8DC'));
+  aba.getRange('B3:F3').setBackground('#FFF8DC');
 
-  const cond = `(${R('id')}<>"")` +
-    `*((($B$3="${CONSULTA_TODOS}")+($B$3="")+(${R('SETOR')}=$B$3))>0)` +
-    `*((($H$3="Todas")+($H$3="")+(${R('status')}=$H$3))>0)` +
-    `*((($E$3="")+ISNUMBER(SEARCH($E$3, ${['patrimonio', 'patrimonio_alternativo', 'descricao', 'LOCAL', 'SETOR', 'GRUPO', 'SUBGRUPO', 'marca', 'modelo', 'numero_serie', 'observacoes'].map(R).join('&" "&')})))>0)`;
+  // Listas dos menus (colunas ocultas Z, AA, AB) e termos da busca (AD1:AG1)
+  const setor = R('SETOR'), local = R('LOCAL');
+  aba.getRange('Z1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Setores')}, ${nomeDe('Setores')}<>""))))}`);
+  aba.getRange('AA1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${local}, ${local}<>"", ((B4="Todos")+(B4="")+(${setor}=B4))>0))))}`);
+  aba.getRange('AB1').setFormula(`={"Todos"; IFERROR(SORT(UNIQUE(FILTER(${nomeDe('Grupos')}, ${nomeDe('Grupos')}<>""))))}`);
+  aba.getRange('AC1').setFormula('=SWITCH(D5, "Compra", "COMPRA", "Doação", "DOACAO", "Comodato", "COMODATO", "Não informada", "", "*")');
+  aba.getRange('AD1').setFormula(`=IFERROR(SPLIT(${_fNorm('TRIM(B3)')}, " "), "")`);
+  const lista = (cel, faixa) => aba.getRange(cel).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(aba.getRange(faixa), true).build());
+  const opcoes = (cel, v) => aba.getRange(cel).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(v, true).build());
+  lista('B4', 'Z1:Z'); lista('D4', 'AA1:AA'); lista('F4', 'AB1:AB');
+  opcoes('B5', ['Todos'].concat(ESTADOS_OK));
+  opcoes('D5', ['Todas', 'Compra', 'Doação', 'Comodato', 'Não informada']);
+  opcoes('F5', ['Todas', 'ATIVO', 'FORA DO HOSPITAL', 'RASCUNHO', 'BAIXADO']);
+  aba.hideColumns(26, 12);
+
+  const filtro = (cel, col) => `(((${cel}="Todos")+(${cel}="Todas")+(${cel}="")+(${R(col)}=${cel}))>0)`;
+  const palavra = k => `((INDEX($AD$1:$AG$1, 1, ${k})="")+ISNUMBER(SEARCH(INDEX($AD$1:$AG$1, 1, ${k}), tx)))>0`;
+  const cond = [`(${R('id')}<>"")`, filtro('$B$4', 'SETOR'), filtro('$D$4', 'LOCAL'), filtro('$F$4', 'GRUPO'),
+    filtro('$B$5', 'estado_conservacao'), filtro('$F$5', 'status'),
+    `((($AC$1="*")+(${R('aquisicao')}=$AC$1))>0)`, palavra(1), palavra(2), palavra(3), palavra(4)].join('*');
   const colunas = CONSULTA_COLS.map(([n]) => n === 'aquisicao'
     ? `SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${R(n)},"COMPRA","Compra"),"DOACAO","Doação"),"COMODATO","Comodato")` : R(n)).join(', ');
-  aba.getRange(7, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
-    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
-  aba.getRange('A8').setFormula(`=ARRAYFORMULA(IFERROR(SORT(FILTER({${colunas}}, ${cond}), 4, TRUE, 5, TRUE, 3, TRUE), "Nenhum bem encontrado"))`);
-  aba.getRange('A5').setFormula('="Encontrados: "&IF(A8="Nenhum bem encontrado", 0, COUNTA(A8:A))').setFontWeight('bold');
-  aba.getRange('A8:B').setNumberFormat('@');
-  aba.setFrozenRows(7);
-  aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150); aba.setColumnWidth(15, 220);
-  aba.getRange(7, 1, 1, CONSULTA_COLS.length).setWrap(true);
+  const texto = _fNorm(CONSULTA_BUSCA_EM.map(R).join('&" "&'));
+  aba.getRange(8, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
+    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF').setWrap(true);
+  aba.getRange('A9').setFormula(`=ARRAYFORMULA(LET(tx, ${texto}, IFERROR(SORT(FILTER({${colunas}}, ${cond}), 4, TRUE, 5, TRUE, 1, TRUE), "Nenhum bem encontrado")))`);
+  aba.getRange('A6').setFormula('="Encontrados: "&IF(A9="Nenhum bem encontrado", 0, COUNTA(A9:A))').setFontWeight('bold');
+  aba.getRange('A9:B').setNumberFormat('@');
+  aba.setFrozenRows(8);
+  aba.setColumnWidth(1, 90); aba.setColumnWidth(2, 120); aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150); aba.setColumnWidth(15, 220);
   // Aviso ao digitar por cima da lista (a lista é fórmula)
-  aba.protect().setDescription('Lista automática da Consulta').setUnprotectedRanges([aba.getRange('B3:C3'), aba.getRange('E3:F3'), aba.getRange('H3')]).setWarningOnly(true);
+  aba.protect().setDescription('Lista automática da Consulta')
+    .setUnprotectedRanges(['B3:F3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'].map(c => aba.getRange(c))).setWarningOnly(true);
 
   // ── Por setor ──
   let res = ss.getSheetByName('Por setor');
   if (res) ss.deleteSheet(res);
   res = ss.insertSheet('Por setor', 1);
-  res.getRange('A1').setValue('📊 BENS POR SETOR (só ativos e fora do hospital; sem rascunhos e baixados)').setFontWeight('bold').setFontColor('#0F6E56');
-  const base = `{${R('SETOR')}, ${R('LOCAL')}, ${R('status')}}`;
+  res.getRange('A1').setValue('📊 BENS POR SETOR (ativos e fora do hospital; sem rascunhos e baixados)').setFontWeight('bold').setFontColor('#0F6E56');
+  const base = `{${setor}, ${local}, ${R('status')}}`;
   const onde = `where (Col3 = 'ATIVO' or Col3 = 'FORA DO HOSPITAL') and Col1 <> ''`;
   res.getRange('A3').setFormula(`=QUERY(${base}, "select Col1, count(Col3) ${onde} group by Col1 order by Col1 label Col1 'SETOR', count(Col3) 'BENS'", 0)`);
   res.getRange('D3').setFormula(`=QUERY(${base}, "select Col1, Col2, count(Col3) ${onde} group by Col1, Col2 order by Col1, Col2 label Col1 'SETOR', Col2 'LOCAL', count(Col3) 'BENS'", 0)`);
-  res.getRange('A3:B3').setFontWeight('bold'); res.getRange('D3:F3').setFontWeight('bold');
+  res.getRange('A3:F3').setFontWeight('bold');
   res.setColumnWidth(1, 220); res.setColumnWidths(4, 2, 200);
   res.setFrozenRows(3);
 
   ss.setActiveSheet(aba);
-  ui.alert('Abas criadas ✓', 'Consulta: escolha o setor (célula amarela), a situação ou digite na busca.\nPor setor: contagem por setor e por local.\n\n' +
-    'Os nomes de setor e local vêm da atualização da planilha (já feita agora, e feita sozinha após cada envio do app).', ui.ButtonSet.OK);
+  ui.alert('Pronto ✓', 'Consulta: preencha as células amarelas (busca e filtros, iguais aos do app).\n' +
+    'Por setor: contagem por setor e por local.\nA aba Bens agora fica sempre ordenada por setor → local → número.', ui.ButtonSet.OK);
 }
 
 // ─── LANÇAMENTOS NO WARELINE ──────────────────────────────────────────────────
