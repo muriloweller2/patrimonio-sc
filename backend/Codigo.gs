@@ -384,7 +384,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14c',
+    versao_backend: '2026-12-14d',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2918,6 +2918,8 @@ function menuCriarConsulta() {
   let aba = ss.getSheetByName('Consulta');
   if (aba) ss.deleteSheet(aba);
   aba = ss.insertSheet('Consulta', 0);
+  // Aba nova vem com 26 colunas (A–Z): as listas ocultas usam até AK, e a busca espalha palavras para a direita
+  if (aba.getMaxColumns() < 40) aba.insertColumnsAfter(aba.getMaxColumns(), 40 - aba.getMaxColumns());
   aba.getRange('A1').setValue('🔎 CONSULTA DE BENS').setFontSize(14).setFontWeight('bold').setFontColor('#0F6E56');
   aba.getRange('A2').setValue('Preencha as células amarelas. Busca: palavras em qualquer ordem, sem ligar para acentos (ex.: 1234, cadeira triagem, philips monitor).')
     .setFontColor('#666666').setFontStyle('italic');
