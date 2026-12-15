@@ -143,6 +143,9 @@ async function _processarEnvio(ids) {
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
 
   try {
+    // Setor, local, grupo... criados agora há pouco precisam chegar antes do bem
+    const falta = await cadastrosProntos((await filaListar()).filter(i => ids.includes(i.id)).map(i => i.data));
+    if (falta) { mostrarToast(`O cadastro "${falta}" ainda não chegou à planilha. Confira a internet e envie de novo`, 'erro'); _atualizarStatusConexao('erro'); return; }
     const todos = await filaListar();
     let itensParaEnviar = ids.map(id => todos.find(i => i.id === id)).filter(Boolean);
     itensParaEnviar.sort((a, b) => a.quando.localeCompare(b.quando));

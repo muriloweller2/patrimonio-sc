@@ -34,9 +34,10 @@ const termoRapido = () => _servidorTem('2026-12-10c');
 // Só devolve depois de gravado no celular: a partir daí pode fechar o app sem perder
 let _saidaSeq = 0;
 // Arquivo vai por último: um PDF pesado não segura a assinatura
-async function saidaAdicionar(action, termo, dados) {
+// Cadastro vai primeiro: bens e termos dependem dele
+async function saidaAdicionar(action, termo, dados, extra = {}) {
   _saidaSeq = Math.max(Date.now(), _saidaSeq + 1);
-  await _saidaGravar({ id: crypto.randomUUID(), seq: _saidaSeq + (action === 'uploadArquivo' ? 1e13 : 0), action, termo, dados, tent: 0, proxima: 0, erro: '' });
+  await _saidaGravar({ id: crypto.randomUUID(), seq: _saidaSeq + (extra.cad ? -1e13 : action === 'uploadArquivo' ? 1e13 : 0), ...extra, action, termo, dados, tent: 0, proxima: 0, erro: '' });
   saidaProcessar();
 }
 
@@ -59,12 +60,14 @@ async function _saidaRodar() {
   for (;;) {
     const ops = await saidaListar();
     // na ordem, por termo: a assinatura espera o termo existir na planilha
-    const travados = new Set();
+    const travados = new Set(), cads = []; // cads: cadastros esperando nova tentativa
     let op = null, espera = Infinity;
     for (const o of ops) {
-      if (travados.has(o.termo)) continue;
+      if (travados.has(o.termo)) { if (o.cad) cads.push(o.dados.id); continue; }
+      if (cads.length && !o.cad && _usaAlgum(o.dados, cads)) { travados.add(o.termo); continue; }
       if (!o.erro && o.proxima <= Date.now()) { op = o; break; }
       travados.add(o.termo);
+      if (o.cad) cads.push(o.dados.id);
       if (!o.erro) espera = Math.min(espera, o.proxima - Date.now());
     }
     if (!op) { if (espera < Infinity) _saidaAgendar(Math.max(300, espera)); return; }
@@ -73,7 +76,7 @@ async function _saidaRodar() {
     await _saidaGravar(op);
     try {
       const res = await chamarBackend(op.action, { ...op.dados },
-        { tempo: op.dados.fotos?.length || op.dados.base64 ? 180000 : 60000 });
+        { tempo: op.dados.fotos?.length || op.dados.base64 ? 180000 : 60000, organiza: !!op.cad && _appOrganiza() });
       _saidaAvisouLogin = false;
       try { await _saidaDeuCerto(op, res); } catch (e) { console.warn(e); }
       await _saidaRemover(op.id);
@@ -88,6 +91,7 @@ async function _saidaRodar() {
         _saidaAgendar(60000);
         return;
       }
+      if (e.definitivo && op.cad) { await _cadRecusado(op, e.message); continue; }
       if (e.definitivo && _SAIDA_SILENCIOSA.includes(op.action)) { await _saidaRemover(op.id); continue; } // agenda de contatos: não é erro do termo
       if (e.definitivo) {
         op.erro = e.message;
@@ -95,19 +99,65 @@ async function _saidaRodar() {
         mostrarToast('Não foi aceito: ' + e.message, 'erro');
       } else {
         op.proxima = Date.now() + Math.min(60000, 1500 * 2 ** Math.min(op.tent, 6));
-        if (op.tent === 6) registrarNotificacao(`⏳ ${_SAIDA_NOME[op.action] || 'Um envio'} ainda não chegou à planilha (${e.message}). O app continua tentando.`, 'aviso', { termo: op.termo });
+        if (op.tent === 6) registrarNotificacao(`⏳ ${_SAIDA_NOME[op.action] || 'Um envio'} ainda não chegou à planilha (${e.message}). O app continua tentando.`, 'aviso', op.cad ? undefined : { termo: op.termo });
       }
       await _saidaGravar(op);
     }
+    if (op.cad) continue;
     await _termoRedesenhar(op.termo);
     if (!(await saidaListar()).some(o => o.termo === op.termo)) _termoAtualizar(op.termo);
   }
 }
 
 const _SAIDA_SILENCIOSA = ['lembrarPessoas', 'novoLinkTermo'];
-const _SAIDA_NOME = { uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura', pedirCiencia: 'A pessoa adicionada' };
+const _SAIDA_NOME = { salvarSetor: 'O setor', salvarLocal: 'O local', salvarGrupo: 'O grupo', salvarSubgrupo: 'O subgrupo', salvarEmpresa: 'A empresa', salvarTransportadora: 'A transportadora', salvarResponsavelFinanceiro: 'O responsável', salvarPessoa: 'A pessoa', uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura', pedirCiencia: 'A pessoa adicionada' };
+
+// ── Cadastros em segundo plano ──
+const _usaAlgum = (dados, ids) => { const t = JSON.stringify(dados); return ids.some(id => t.includes(id)); };
+
+// Espera chegarem à planilha os cadastros usados nestes dados. Devolve o nome do que não chegou, ou ''
+async function cadastrosProntos(dados, limite = 60000) {
+  const fim = Date.now() + limite;
+  for (let i = 0; ; i++) {
+    const falta = (await saidaListar()).filter(o => o.cad && _usaAlgum(dados, [o.dados.id]));
+    if (!falta.length) return '';
+    if (Date.now() > fim || !navigator.onLine) return falta[0].dados.nome;
+    if (!i) { for (const o of falta) if (o.proxima > Date.now()) { o.proxima = 0; await _saidaGravar(o); } saidaProcessar(); }
+    await new Promise(ok => setTimeout(ok, 250));
+  }
+}
+
+// O servidor não aceitou. Se outro aparelho já tinha criado o mesmo nome, passa a usar o de lá em tudo
+async function _cadRecusado(op, motivo) {
+  await _saidaRemover(op.id);
+  _cadRecentes = _cadRecentes.filter(r => r.dados.id !== op.dados.id);
+  let trocou = null;
+  try {
+    await carregarTudo(); // volta ao que está na planilha
+    if (/^Já existe/.test(motivo) && !((await cacheLer(_CAD_CHAVE[op.cad])) || []).some(i => i.id === op.dados.id)) {
+      const pai = _CAD_PAI[op.cad];
+      trocou = await cadastroDuplicado(op.cad, op.dados.nome, op.dados.id, op.dados.empresa_id, pai && op.dados[pai.campo]);
+    }
+    if (trocou) await _cadTrocarId(op.dados.id, trocou.id);
+    await carregarCacheBusca();
+  } catch (e) { console.warn('Cadastro recusado:', e); }
+  if (trocou) { mostrarToast(`"${trocou.nome}" já estava cadastrado ✓`, 'ok'); return; }
+  mostrarToast(`"${op.dados.nome}" não foi salvo: ${motivo}`, 'erro');
+  registrarNotificacao(`⚠️ ${_SAIDA_NOME[op.action]} "${op.dados.nome}" não foi salvo: ${motivo}`, 'erro');
+}
+async function _cadTrocarId(de, para) {
+  const troca = d => JSON.parse(JSON.stringify(d).split(de).join(para));
+  for (const i of await filaListar()) if (_usaAlgum(i.data, [de])) await filaAtualizar(i.id, { data: troca(i.data) });
+  for (const o of await saidaListar()) if (_usaAlgum(o.dados, [de])) { o.dados = troca(o.dados); await _saidaGravar(o); }
+  document.querySelectorAll('input, select').forEach(c => { if (c.value === de) c.value = para; }); // formulário aberto
+}
 
 async function _saidaDeuCerto(op, res) {
+  if (op.cad) {
+    _cadRecentes.push({ chave: _CAD_CHAVE[op.cad], dados: op.dados, em: Date.now() });
+    if (res.atualizado) organizarPlanilha(); // mudou nome ou setor/grupo: os bens acompanham
+    return;
+  }
   if (op.action.startsWith('criarTermo')) {
     await cacheSalvar('termo:' + op.termo, res);
     mostrarToast(`Termo ${res.codigo} registrado na planilha ✓`, 'ok');

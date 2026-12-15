@@ -389,7 +389,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15d',
+    versao_backend: '2026-12-15e',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -516,7 +516,7 @@ function _bensSeguemPai(nomeAba, id, paiId) {
 
 function salvarCadastroItem(nomeAba, dados, email) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  lock.waitLock(30000);
   try {
     const aba = _planilha().getSheetByName(nomeAba);
     const valores = aba.getDataRange().getValues();
@@ -530,12 +530,14 @@ function salvarCadastroItem(nomeAba, dados, email) {
     const iEmp = nomeAba === 'Pessoas' ? header.indexOf('empresa_id') : -1;
     // Local e subgrupo: pai obrigatório, e o nome só não pode repetir dentro do mesmo pai
     const pai = PAI_CADASTRO[nomeAba], iPai = pai ? header.indexOf(pai.campo) : -1;
+    let nomeDono = '';
     if (pai && !desativando) {
       const atual = valores.find((r, k) => k > 0 && r[iId] === dados.id);
       if (dados[pai.campo] === undefined && atual) dados[pai.campo] = atual[iPai];
       const dono = dados[pai.campo] && lerLinhaPorId(pai.aba, dados[pai.campo]);
       if (!dono) return { ok: false, erro: `Escolha o ${pai.rotulo} deste ${pai.filho}` };
       if (!ativo(dono.ativo)) return { ok: false, erro: `O ${pai.rotulo} "${dono.nome}" está desativado` };
+      nomeDono = dono.nome;
     }
     const filhos = Object.keys(PAI_CADASTRO).find(k => PAI_CADASTRO[k].aba === nomeAba);
     if (filhos && desativando) {
@@ -566,8 +568,14 @@ function salvarCadastroItem(nomeAba, dados, email) {
         return { ok: true, id: dados.id, atualizado: true };
       }
     }
-    const res = salvarItem(nomeAba, { ...dados, nome }, email);
-    try { _organizarInativos(aba); } catch (e) {} // item novo sobe para cima dos desativados
+    // já entra com o nome do setor/grupo ao lado
+    const res = salvarItem(nomeAba, { ...dados, nome, ...(pai ? { [VISAO[nomeAba].cols[0]]: nomeDono } : {}) }, email);
+    try {
+      // item novo sobe para cima dos desativados; sem nenhum desativado, basta a caixa de seleção
+      if (iAtivo >= 0 && !valores.slice(1).some(r => !ativo(r[iAtivo]))) aba.getRange(aba.getLastRow(), iAtivo + 1).insertCheckboxes();
+      else _organizarInativos(aba);
+    } catch (e) {}
+    SpreadsheetApp.flush();
     return res;
   } finally {
     lock.releaseLock();
@@ -577,10 +585,11 @@ function salvarCadastroItem(nomeAba, dados, email) {
 // ─── PROCESSAR FILA DE PENDÊNCIAS ─────────────────────────────────────────────
 
 function processarFila(itens, email) {
-  const resultados = [], mexidos = [];
+  const resultados = [], mexidos = [], trocados = [];
   // Trava: dois envios ao mesmo tempo (toque duplo, dois aparelhos) não gravam em dobro
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
+  _MEMO_CAD = {};
   try {
     const abaEnv = _abaFilaEnviados();
     const enviados = _filaEnviadosMapa(abaEnv);
@@ -623,6 +632,7 @@ function processarFila(itens, email) {
         resultados.push({ ...res, id: item.id, registro_id: res && res.id });
         if (res && res.ok) {
           mexidos.push(item.data && (item.data.bem_id || item.data.id), res.id);
+          if (['ALTERACAO', 'TRANSFERENCIA'].includes(item.action) || res.trocou) trocados.push(item.data.bem_id || item.data.id);
           if (item.id) {
             abaEnv.appendRow([item.id, item.action, res.id || '', res.pasta_drive || '', new Date().toISOString(), email]);
             enviados[item.id] = { registro_id: res.id || '', pasta_drive: res.pasta_drive || '' };
@@ -632,10 +642,13 @@ function processarFila(itens, email) {
         resultados.push({ id: item.id, ok: false, erro: err.message });
       }
     }
-    // Setor, local, grupo e subgrupo por nome já na hora (a ordem por setor vem logo depois, em segundo plano)
+    // Bem novo já nasce com os nomes na linha; aqui, só os que mudaram de setor, local, grupo...
+    if (_APP_ORGANIZA && trocados.length) try { _nomesNasLinhas(trocados); } catch (e) { Logger.log('Nomes: ' + e.message); }
     // App novo: ele mesmo chama organizarPlanilha em seguida, então a resposta sai antes
     if (!_APP_ORGANIZA) try { _atualizarVisaoInterno(mexidos.filter(Boolean)); } catch (e) { Logger.log('Visão no envio: ' + e.message); }
   } finally {
+    _MEMO_CAD = null;
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
   _atualizarVisaoSeguro(mexidos);
@@ -643,6 +656,40 @@ function processarFila(itens, email) {
 }
 
 // Registro dos itens da fila já gravados (evita duplicar se o mesmo item chegar de novo)
+// Nomes que ficam ao lado dos códigos na aba Bens
+function _nomesBem(b) {
+  const nome = (aba, id) => (id && (lerLinhaPorId(aba, id) || {}).nome) || '';
+  return { SETOR: nome('Setores', b.setor_id), LOCAL: nome('Locais', b.local_id), GRUPO: nome('Grupos', b.grupo_id),
+    SUBGRUPO: nome('Subgrupos', b.subgrupo_id), 'ORIGEM EMPRESA': nome('Empresas', b.aquisicao_empresa_id) };
+}
+
+function _nomesNasLinhas(ids) {
+  const aba = _abaSS('Bens'), [h, ...rows] = aba.getDataRange().getValues(), iId = h.indexOf('id');
+  rows.forEach((r, i) => {
+    if (!ids.includes(r[iId])) return;
+    const b = {}; h.forEach((k, j) => b[k] = r[j]);
+    const n = _nomesBem(b);
+    Object.keys(n).forEach(k => { const c = h.indexOf(k); if (c >= 0 && r[c] !== n[k]) aba.getRange(i + 2, c + 1).setValue(n[k]); });
+  });
+}
+
+// Grava a linha completa (com os nomes) e mostra na planilha. Devolve o número da linha
+function _gravarBemNovo(aba, header, bem) {
+  Object.assign(bem, _nomesBem(bem));
+  aba.appendRow(header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : ''));
+  const linha = aba.getLastRow();
+  SpreadsheetApp.flush();
+  return linha;
+}
+
+// A pasta do Drive é a parte lenta: vem depois da linha. Se faltar (queda no meio), o reenvio cria
+function _pastaNaLinha(aba, header, linha, bem) {
+  if (bem.pasta_drive) return bem.pasta_drive;
+  const id = criarPastaBem(`${_pat(bem.patrimonio) || 'SEM NUMERO'} - ${bem.descricao || 'Rascunho'}`);
+  if (id) aba.getRange(linha, header.indexOf('pasta_drive') + 1).setValue(id);
+  return id;
+}
+
 function _abaFilaEnviados() {
   const ss = _planilha();
   let aba = ss.getSheetByName('FilaEnviados');
@@ -692,7 +739,7 @@ function salvarIncorporacao(dados, email) {
   // Já gravado antes (reenvio): só confirma
   if (dados.id) {
     const ja0 = encontrarBem(dados.id);
-    if (ja0.bem && ja0.bem.status !== 'RASCUNHO') return { ok: true, id: dados.id, pasta_drive: ja0.bem.pasta_drive || '', repetido: true };
+    if (ja0.bem && ja0.bem.status !== 'RASCUNHO') return { ok: true, id: dados.id, pasta_drive: _pastaNaLinha(abaBens, header, ja0.rowIndex, ja0.bem), repetido: true };
     // era rascunho na planilha: finaliza como rascunho → ATIVO (com as mesmas validações)
     if (ja0.bem) return salvarRascunho({ ...dados, status: 'ATIVO' }, email);
   }
@@ -706,16 +753,6 @@ function salvarIncorporacao(dados, email) {
 
   const agora = new Date().toISOString();
   const id = dados.id || Utilities.getUuid();
-
-  // Já gravado antes (reenvio): não cria linha nem pasta de novo
-  if (dados.id) {
-    const ja = encontrarBem(dados.id);
-    if (ja.bem) return { ok: true, id, pasta_drive: ja.bem.pasta_drive || '', repetido: true };
-  }
-
-  // Criar pasta no Drive
-  const nomePasta = `${dados.patrimonio || 'SEM NUMERO'} - ${dados.descricao}`;
-  const pastaId = criarPastaBem(nomePasta);
 
   const bem = {
     id,
@@ -736,13 +773,12 @@ function salvarIncorporacao(dados, email) {
     aquisicao: dados.aquisicao || '',
     aquisicao_empresa_id: dados.aquisicao ? (dados.aquisicao_empresa_id || '') : '',
     lancado_wareline: false,
-    pasta_drive: pastaId,
+    pasta_drive: '',
     criado_em: dados.data || agora,
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : '');
-  abaBens.appendRow(linha);
+  const linha = _gravarBemNovo(abaBens, header, bem);
 
   // Registrar movimentação
   registrarMovimentacao({
@@ -752,7 +788,7 @@ function salvarIncorporacao(dados, email) {
     data_hora: dados.data || agora,
   }, email);
 
-  return { ok: true, id, pasta_drive: pastaId };
+  return { ok: true, id, pasta_drive: _pastaNaLinha(abaBens, header, linha, bem) };
 }
 
 // ─── ALTERAÇÃO ────────────────────────────────────────────────────────────────
@@ -1079,7 +1115,7 @@ function salvarRascunho(dados, email) {
     if (dados.status === 'ATIVO') {
       registrarMovimentacao({ bem_id: id, tipo: 'INCORPORACAO', detalhes: JSON.stringify({ origem: 'rascunho' }), data_hora: agora }, email);
     }
-    return { ok: true, id, pasta_drive: bemExistente.pasta_drive || '' };
+    return { ok: true, id, trocou: true, pasta_drive: _pastaNaLinha(abaBens, header, rowIndex, bemExistente) };
   }
 
   if (dados.patrimonio) {
@@ -1094,9 +1130,6 @@ function salvarRascunho(dados, email) {
     const erroObr = _validarObrigatorios(dados);
     if (erroObr) return { ok: false, erro: erroObr };
   }
-  // Pasta no Drive já na hora do rascunho, para as fotos do levantamento subirem
-  const pastaId = criarPastaBem(`${dados.patrimonio || 'SEM NUMERO'} - ${dados.descricao || 'Rascunho'}`);
-
   const bem = {
     id,
     patrimonio: dados.patrimonio || '',
@@ -1112,14 +1145,14 @@ function salvarRascunho(dados, email) {
     valor: dados.valor || '', observacoes: dados.observacoes || '',
     aquisicao: dados.aquisicao || '', aquisicao_empresa_id: dados.aquisicao ? (dados.aquisicao_empresa_id || '') : '',
     lancado_wareline: false,
-    pasta_drive: pastaId,
+    pasta_drive: '',
     criado_em: dados.data || agora,
     criado_por: email,
   };
 
-  const linha = header.map(k => bem[k] !== undefined ? _celPat(k, bem[k]) : '');
-  abaBens.appendRow(linha);
-  return { ok: true, id, pasta_drive: pastaId };
+  const linha = _gravarBemNovo(abaBens, header, bem);
+  // Pasta no Drive já na hora do rascunho, para as fotos do levantamento subirem
+  return { ok: true, id, pasta_drive: _pastaNaLinha(abaBens, header, linha, bem) };
 }
 
 // ─── INVENTÁRIO ───────────────────────────────────────────────────────────────
@@ -2391,6 +2424,23 @@ function criarTermoDesincorporacao(dados, quem) {
 
 // ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────
 
+// Link da foto na aba Bens assim que ela chega. Se a planilha estiver ocupada, a organização do fim põe
+function _fotosNaLinha(bemId) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const aba = _abaSS('Bens'), h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+    const cF = h.indexOf('FOTOS') + 1, cId = h.indexOf('id') + 1, n = aba.getLastRow() - 1;
+    if (!cF || n < 1) return;
+    const i = aba.getRange(2, cId, n, 1).getValues().findIndex(r => r[0] === bemId);
+    if (i < 0) return;
+    const links = _lerObjs('Fotos').filter(f => f.bem_id === bemId).sort((a, b) => (a.ordem || 0) - (b.ordem || 0))
+      .map(f => f.link_editada || f.link_original).filter(Boolean);
+    aba.getRange(i + 2, cF).setRichTextValue(_richLinks('FOTO', links));
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+}
+
 // Subpasta do bem: guarda o id por 6 h (procurar no Drive a cada foto custa caro)
 function _subpastaBem(pastaId, nome) {
   if (!nome) return DriveApp.getFolderById(pastaId);
@@ -2427,7 +2477,7 @@ function uploadArquivo(dados, email) {
   if (dados.upload_id) {
     const abaUp = tipo_doc === 'foto' ? 'Fotos' : tipo_doc === 'documento' ? 'Documentos' : '';
     if (abaUp) {
-      garantirColunas(abaUp, ['upload_id']);
+      garantirColunas(abaUp, abaUp === 'Fotos' ? ['upload_id', 'marcacoes'] : ['upload_id']);
       const ja = _arquivoRecebido(abaUp, dados.upload_id);
       if (ja) return { ok: true, repetido: true, link: ja.link_original || ja.link || '' };
     }
@@ -2448,7 +2498,6 @@ function uploadArquivo(dados, email) {
 
   // ── FOTO ──
   if (tipo_doc === 'foto') {
-    garantirColunas('Fotos', ['marcacoes']);
     let linkEditada = '';
     if (dados.base64_editada) linkEditada = criar(dados.base64_editada, semExt + '_editada.jpg').getUrl();
 
@@ -2471,6 +2520,7 @@ function uploadArquivo(dados, email) {
         marcacoes: dados.marcacoes || '', upload_id: dados.upload_id || '',
       }, email);
       _atualizarVisaoSeguro([bem_id]);
+      if (_APP_ORGANIZA) try { _fotosNaLinha(bem_id); } catch (e) { Logger.log('Link da foto: ' + e.message); }
     }
     return { ok: true, link, arquivo_id: arquivo.getId() };
   }
@@ -2530,9 +2580,15 @@ function _soLeitura(fn) {
   _MEMO = antes || {};
   try { return fn(); } finally { _MEMO = antes; }
 }
+// Durante um envio, as listas de cadastro (que o envio nunca grava) são lidas uma vez só
+let _MEMO_CAD = null;
+const _CAD_FIXOS = ['Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas'];
 function _valoresAba(nome) {
   if (_MEMO && _MEMO[nome]) return _MEMO[nome];
+  const fixo = _MEMO_CAD && _CAD_FIXOS.includes(nome);
+  if (fixo && _MEMO_CAD[nome]) return _MEMO_CAD[nome];
   const v = _planilha().getSheetByName(nome).getDataRange().getValues();
+  if (fixo) _MEMO_CAD[nome] = v;
   if (_MEMO) _MEMO[nome] = v;
   return v;
 }
@@ -2728,7 +2784,7 @@ function criarPastaBem(nomePasta) {
     }
     const pastaBem = pasta.createFolder(nomePasta);
     pastaBem.createFolder('fotos');
-    pastaBem.createFolder('documentos');
+    // 'documentos' nasce com o primeiro documento
     return pastaBem.getId();
   } catch (e) {
     Logger.log('Erro ao criar pasta: ' + e.message);
@@ -2898,11 +2954,12 @@ function atualizarVisaoPlanilha(bemIds) {
   }
   try {
     _atualizarVisaoInterno(bemIds);
-    if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
     _ordenarBensPorSetor(!bemIds);
     SpreadsheetApp.flush(); // mostra a aba Bens já pronta, sem esperar as outras
     try { _porSetorAtualizar(false); SpreadsheetApp.flush(); } catch (e) { Logger.log('Por setor: ' + e.message); }
     try { _consultaAtualizar(); } catch (e) { Logger.log('Consulta: ' + e.message); }
+    if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -3544,13 +3601,17 @@ function _porSetorAtualizar(criar) {
 
   _garantirLinhas(aba, linhas.length + 1);
   if (aba.getMaxColumns() < nc) aba.insertColumnsAfter(aba.getMaxColumns(), nc - aba.getMaxColumns());
+  // Larguras e linha fixa só na primeira vez
+  const pronta = aba.getRange(1, 1, 1, nc).getValues()[0].join('|') === POR_SETOR_COLS.map(c => c[0]).join('|');
   aba.clear();
-  aba.setHiddenGridlines(true);
+  if (!pronta) aba.setHiddenGridlines(true);
   aba.getRange(1, 1, 1, nc).setValues([POR_SETOR_COLS.map(c => c[0])])
     .setFontWeight('bold').setBackground('#263238').setFontColor('#FFFFFF').setHorizontalAlignment('center').setVerticalAlignment('middle');
-  aba.setFrozenRows(1);
-  aba.setRowHeight(1, 30);
-  POR_SETOR_COLS.forEach((c, i) => aba.setColumnWidth(i + 1, c[2]));
+  if (!pronta || criar) {
+    aba.setFrozenRows(1);
+    aba.setRowHeight(1, 30);
+    POR_SETOR_COLS.forEach((c, i) => aba.setColumnWidth(i + 1, c[2]));
+  }
   if (!linhas.length) { aba.getRange('A2').setValue('Nenhum bem cadastrado ainda'); props.setProperty('sig_por_setor', sig); return; }
 
   const COR = { setor: ['#0F6E56', '#FFFFFF', 'bold'], local: ['#D5EAE2', '#0B4A3A', 'bold'], bem: ['#FFFFFF', '#202124', 'normal'], faixa: ['#B7B7B7', '#B7B7B7', 'normal'] };

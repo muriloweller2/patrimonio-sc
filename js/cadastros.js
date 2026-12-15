@@ -472,12 +472,6 @@ async function salvarNovoCadastro(tipo, nome, paiId) {
   try {
     await salvarCadastro(tipo, dados);
   } catch (e) {
-    // a planilha já tinha (salvo em outro aparelho, ou a resposta anterior se perdeu): usa o que está lá
-    if (/^Já existe/.test(e.message)) {
-      await carregarTudo().catch(() => {});
-      const la = await cadastroDuplicado(tipo, nome, undefined, undefined, paiId);
-      if (la) { mostrarToast(`"${la.nome}" já estava cadastrado ✓`, 'ok'); return la; }
-    }
     mostrarToast('Erro ao salvar: ' + e.message, 'erro');
     _cadUltimoErro = e.message;
     return null;
@@ -644,7 +638,7 @@ async function _buscaNovoSalvar(listaId) {
   if (!lista || lista.dataset.salvando) return;
   const cb = _buscaCallbacks[listaId];
   const btn = [...lista.querySelectorAll('button')].pop();
-  lista.dataset.salvando = '1'; // não fecha nem redesenha até a planilha responder
+  lista.dataset.salvando = '1'; // não fecha nem redesenha até guardar
   if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
   _cadUltimoErro = '';
   let item = null;

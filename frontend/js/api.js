@@ -51,6 +51,9 @@ function _comCadRecentes(chave, lista, inicio) {
 async function carregarTudo() {
   const inicio = Date.now();
   const res = await chamarBackend('carregarTudo');
+  // Cadastros ainda a caminho contam como recentes (a planilha não os tem)
+  const aCaminho = (await saidaListar()).filter(o => o.cad).map(o => ({ chave: _CAD_CHAVE[o.cad], dados: o.dados, em: Infinity }));
+  _cadRecentes = _cadRecentes.filter(r => r.em !== Infinity).concat(aCaminho);
   // Salvar em cache local
   await cacheSalvarVarios({
     'bens': res.bens || [],
@@ -93,9 +96,9 @@ async function salvarCadastro(tipo, dados) {
   };
   const action = acoes[tipo];
   if (!action) throw new Error(`Tipo desconhecido: ${tipo}`);
-  const res = await chamarBackend(action, dados);
-  _cadRecentes.push({ chave: _CAD_CHAVE[tipo], dados: { ...dados }, em: Date.now() });
-  return res;
+  // Fica guardado no celular e sobe sozinho em segundo plano (js/saida.js): a tela não espera a planilha
+  await saidaAdicionar(action, 'cadastros', { ...dados }, { cad: tipo });
+  return { ok: true, id: dados.id };
 }
 
 // ── ENVIO DA FILA ─────────────────────────────────────────────
