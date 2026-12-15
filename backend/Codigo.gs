@@ -204,7 +204,8 @@ function doPost(e) {
     const email = verificarToken(token);
     if (!email) return resposta({ ok: false, erro: 'Não autorizado' });
 
-    if (!usuarioAutorizado(email)) return resposta({ ok: false, erro: 'Email não autorizado' });
+    _PERFIL = _perfilDe(email);
+    if (!_PERFIL) return resposta({ ok: false, erro: 'Email não autorizado' });
 
     // Quem fez: nome escolhido em Ajustes + e-mail (o e-mail continua sendo a identidade)
     const nomeAj = String(body.nome || '').replace(/[<>()]/g, '').trim().slice(0, 60);
@@ -213,63 +214,225 @@ function doPost(e) {
     // Textos livres (descrição, marca, nomes...) gravados sempre em MAIÚSCULAS
     if (data && typeof data === 'object') _maiusculas(data);
 
-    switch (action) {
-
-      // ── Leitura geral (carga inicial do app) ──
-      case 'carregarTudo':       return resposta(carregarTudo(email));
-      case 'lerInventarioItens': return resposta(lerInventarioItens(data));
-
-      // ── Cadastros (envio automático) ──
-      case 'salvarSetor':        return resposta(salvarCadastroItem('Setores', data, quem));
-      case 'salvarLocal':        return resposta(salvarCadastroItem('Locais', data, quem));
-      case 'salvarGrupo':        return resposta(salvarCadastroItem('Grupos', data, quem));
-      case 'salvarSubgrupo':     return resposta(salvarCadastroItem('Subgrupos', data, quem));
-      case 'salvarEmpresa':      return resposta(salvarCadastroItem('Empresas', data, quem));
-      case 'salvarTransportadora': return resposta(salvarCadastroItem('Transportadoras', data, quem));
-      case 'salvarResponsavelFinanceiro': return resposta(salvarCadastroItem('ResponsaveisFinanceiro', data, quem));
-      case 'salvarPessoa':       return resposta(salvarPessoa(data, quem));
-
-      // ── Fila de pendências (envio manual) ──
-      case 'enviarFila':         return resposta(processarFila(data, quem));
-
-      // ── Retiradas (código sequencial do servidor) ──
-      case 'gerarCodigoRetirada': return resposta(gerarCodigoRetirada(quem));
-
-      // ── Link de assinatura ──
-      case 'gerarLinkAssinatura': return resposta(gerarLinkAssinatura(data, quem));
-      case 'registrarAssinatura': return resposta(registrarAssinatura(data));
-
-      // ── Termo de retirada com aprovação ──
-      case 'criarTermoRetirada': return resposta(criarTermoRetirada(data, quem));
-      case 'statusTermo':        return resposta(statusTermo(data));
-      case 'lembrarPessoas':     return resposta(lembrarPessoas(data, quem));
-      case 'novidadesTermos':    return resposta(novidadesTermos(data || {}));
-      case 'novoLinkTermo':      return resposta(novoLinkTermo(data));
-      case 'pedirCiencia':       return resposta(pedirCiencia(data, quem));
-      case 'assinarTermo':       return resposta(assinarTermo(data, quem));
-      case 'gerarPdfTermo':      return resposta(gerarPdfTermoAgora(data));
-
-      // ── Desincorporação (baixa) com termo de ciência ──
-      case 'criarTermoDesincorporacao': return resposta(criarTermoDesincorporacao(data, quem));
-      case 'estornarDesincorporacao': return resposta(estornarDesincorporacao(data, quem));
-
-      // ── Lançamentos no Wareline e cópia de segurança ──
-      case 'marcarLancamentos':  return resposta(marcarLancamentos(data, quem));
-      case 'fazerBackup':        return resposta({ ok: true, backup: fazerBackup() });
-      case 'configurarBackup':   return resposta({ ok: true, backup: configurarBackup(data.ativo === true) });
-
-      // ── Upload de arquivo para Drive ──
-      case 'organizarPlanilha':  return resposta(organizarPlanilha());
-      case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
-      case 'baixarArquivo':      return resposta(baixarArquivo(data));
-
-      default:
-        return resposta({ ok: false, erro: `Ação desconhecida: ${action}` });
-    }
+    const negado = _semPermissao(action, data);
+    const r = negado ? { ok: false, erro: negado } : _rota(action, data, quem, email);
+    _registrarAcao(action, data, r, quem);
+    return resposta(r);
   } catch (err) {
     // excecao: erro passageiro (trava, Google fora do ar): o app tenta de novo sozinho
     Logger.log(err.stack); return resposta({ ok: false, excecao: true, erro: err.message });
   }
+}
+
+function _rota(action, data, quem, email) {
+  switch (action) {
+
+      // ── Leitura geral (carga inicial do app) ──
+      case 'carregarTudo':       return (carregarTudo(email));
+      case 'lerInventarioItens': return (lerInventarioItens(data));
+
+      // ── Cadastros (envio automático) ──
+      case 'salvarSetor':        return (salvarCadastroItem('Setores', data, quem));
+      case 'salvarLocal':        return (salvarCadastroItem('Locais', data, quem));
+      case 'salvarGrupo':        return (salvarCadastroItem('Grupos', data, quem));
+      case 'salvarSubgrupo':     return (salvarCadastroItem('Subgrupos', data, quem));
+      case 'salvarEmpresa':      return (salvarCadastroItem('Empresas', data, quem));
+      case 'salvarTransportadora': return (salvarCadastroItem('Transportadoras', data, quem));
+      case 'salvarResponsavelFinanceiro': return (salvarCadastroItem('ResponsaveisFinanceiro', data, quem));
+      case 'salvarPessoa':       return (salvarPessoa(data, quem));
+
+      // ── Fila de pendências (envio manual) ──
+      case 'enviarFila':         return (processarFila(data, quem));
+
+      // ── Retiradas (código sequencial do servidor) ──
+      case 'gerarCodigoRetirada': return (gerarCodigoRetirada(quem));
+
+      // ── Link de assinatura ──
+      case 'gerarLinkAssinatura': return (gerarLinkAssinatura(data, quem));
+      case 'registrarAssinatura': return (registrarAssinatura(data));
+
+      // ── Termo de retirada com aprovação ──
+      case 'criarTermoRetirada': return (criarTermoRetirada(data, quem));
+      case 'statusTermo':        return (statusTermo(data));
+      case 'lembrarPessoas':     return (lembrarPessoas(data, quem));
+      case 'novidadesTermos':    return (novidadesTermos(data || {}));
+      case 'novoLinkTermo':      return (novoLinkTermo(data));
+      case 'pedirCiencia':       return (pedirCiencia(data, quem));
+      case 'assinarTermo':       return (assinarTermo(data, quem));
+      case 'gerarPdfTermo':      return (gerarPdfTermoAgora(data));
+
+      // ── Desincorporação (baixa) com termo de ciência ──
+      case 'criarTermoDesincorporacao': return (criarTermoDesincorporacao(data, quem));
+      case 'estornarDesincorporacao': return (estornarDesincorporacao(data, quem));
+
+      // ── Lançamentos no Wareline e cópia de segurança ──
+      case 'marcarLancamentos':  return (marcarLancamentos(data, quem));
+      case 'fazerBackup':        return ({ ok: true, backup: fazerBackup() });
+      case 'configurarBackup':   return ({ ok: true, backup: configurarBackup(data.ativo === true) });
+
+      // ── Upload de arquivo para Drive ──
+      // ── Usuários e registro de ações ──
+      case 'salvarUsuario':      return (salvarUsuario(data, quem));
+      case 'lerRegistro':        return (lerRegistro());
+
+      case 'organizarPlanilha':  return (organizarPlanilha());
+      case 'uploadArquivo':      return (uploadArquivo(data, quem));
+      case 'baixarArquivo':      return (baixarArquivo(data));
+
+      default:
+        return ({ ok: false, erro: `Ação desconhecida: ${action}` });
+    }
+}
+
+// ─── PERFIS DE ACESSO ─────────────────────────────────────────────────────────
+// ADMIN: tudo. OPERADOR: movimenta os bens. CONSULTA: só lê. Vale aqui no servidor, não só na tela.
+
+let _PERFIL = '';
+const PERFIL_NOME = { ADMIN: 'Administrador', OPERADOR: 'Operador', CONSULTA: 'Consulta' };
+const ACOES_CONSULTA = ['carregarTudo', 'lerInventarioItens', 'baixarArquivo', 'statusTermo', 'novidadesTermos'];
+const ACOES_OPERADOR = ['enviarFila', 'uploadArquivo', 'organizarPlanilha', 'gerarCodigoRetirada', 'gerarLinkAssinatura', 'registrarAssinatura',
+  'criarTermoRetirada', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos'];
+// Empresas e pessoas surgem no meio de uma retirada: o operador cria, mas não renomeia nem desativa
+const ACOES_CADASTRO_OPERADOR = { salvarEmpresa: 'Empresas', salvarTransportadora: 'Transportadoras', salvarResponsavelFinanceiro: 'ResponsaveisFinanceiro', salvarPessoa: 'Pessoas' };
+const FILA_SO_ADMIN = ['BAIXA', 'DESINCORPORACAO'];
+
+const _semFormula = v => /^\s*[\d=+\-@.,']/.test(v) ? "'" + v : v;
+const _ativoTxt = v => v === true || String(v).toUpperCase() === 'TRUE';
+function _perfilTxt(v) {
+  const t = _semAcento(v).toUpperCase().trim();
+  return /^ADM/.test(t) ? 'ADMIN' : /^OPER/.test(t) ? 'OPERADOR' : /^CONS/.test(t) ? 'CONSULTA' : '';
+}
+
+// '' = não autorizado. Perfil em branco ou desconhecido só consulta, a não ser que ainda não exista nenhum administrador
+function _perfilDe(email) {
+  const cache = CacheService.getScriptCache(), k = 'perf_' + String(email).toLowerCase();
+  const ja = cache.get(k);
+  if (ja) return ja;
+  const us = _lerObjs('Usuarios').filter(u => _ativoTxt(u.ativo));
+  const eu = us.find(u => String(u.email).trim().toLowerCase() === String(email).toLowerCase());
+  if (!eu) { Logger.log('Não autorizado ou inativo: ' + email); return ''; }
+  const p = _perfilTxt(eu.perfil) || (us.some(u => _perfilTxt(u.perfil) === 'ADMIN') ? 'CONSULTA' : 'ADMIN');
+  cache.put(k, p, 300);
+  return p;
+}
+
+// Devolve o motivo da recusa, ou '' se pode
+function _semPermissao(action, data) {
+  if (_PERFIL === 'ADMIN' || ACOES_CONSULTA.includes(action)) return '';
+  const nao = `O perfil ${PERFIL_NOME[_PERFIL]} não pode fazer isso`;
+  if (_PERFIL !== 'OPERADOR') return nao;
+  if (action === 'uploadArquivo') return /_baixa$/.test(String((data || {}).tipo_doc)) ? nao : '';
+  if (ACOES_OPERADOR.includes(action)) return '';
+  const aba = ACOES_CADASTRO_OPERADOR[action];
+  if (!aba || !data || data.ativo === false) return nao;
+  const atual = data.id && _abaSS(aba) ? _lerObjs(aba).find(o => o.id === data.id) : null;
+  return !atual || (_ativoTxt(atual.ativo) && _normNome(atual.nome) === _normNome(data.nome)) ? '' : nao;
+}
+
+function _listaUsuarios() {
+  return _lerObjs('Usuarios').filter(u => u.email).map(u => ({ email: String(u.email).trim().toLowerCase(), nome: u.nome, perfil: _perfilTxt(u.perfil), ativo: _ativoTxt(u.ativo) }));
+}
+
+function salvarUsuario(dados, quem) {
+  const email = String(dados.email || '').trim().toLowerCase(), nome = String(dados.nome || '').trim().slice(0, 60), perfil = String(dados.perfil || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /^[=+\-@]/.test(email)) return { ok: false, erro: 'E-mail inválido' };
+  if (!nome) return { ok: false, erro: 'Informe o nome' };
+  if (!PERFIL_NOME[perfil]) return { ok: false, erro: 'Perfil inválido' };
+  const ativo = dados.ativo === true;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const us = _listaUsuarios();
+    if (!(perfil === 'ADMIN' && ativo) && !us.some(u => u.email !== email && u.ativo && u.perfil === 'ADMIN'))
+      return { ok: false, erro: 'Precisa sobrar pelo menos um administrador ativo' };
+    const aba = _abaSS('Usuarios'), [h, ...rows] = aba.getDataRange().getValues();
+    const c = { email: h.indexOf('email'), nome: h.indexOf('nome'), perfil: h.indexOf('perfil'), ativo: h.indexOf('ativo') };
+    if (Object.keys(c).some(k => c[k] < 0)) return { ok: false, erro: 'A aba Usuarios está sem as colunas email, nome, perfil e ativo' };
+    const campos = { nome: _semFormula(nome), perfil: PERFIL_NOME[perfil].toLowerCase(), ativo };
+    let achou = false;
+    rows.forEach((r, i) => {
+      if (String(r[c.email]).trim().toLowerCase() !== email) return;
+      achou = true;
+      Object.keys(campos).forEach(k => aba.getRange(i + 2, c[k] + 1).setValue(campos[k]));
+    });
+    if (!achou) {
+      const novo = { email, ...campos, criado_em: new Date().toISOString(), criado_por: quem };
+      aba.appendRow(h.map(k => novo[k] !== undefined ? novo[k] : ''));
+    }
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove('perf_' + email);
+    return { ok: true, usuarios: _listaUsuarios() };
+  } finally { lock.releaseLock(); }
+}
+
+// ─── REGISTRO DE AÇÕES ────────────────────────────────────────────────────────
+// Uma linha por ação que grava, de todos os perfis, e também o que foi recusado. Aba "Registro".
+
+const REGISTRO_COLS = ['quando', 'quem', 'perfil', 'acao', 'item', 'resultado'];
+const REGISTRO_NOME = {
+  INCORPORACAO: 'Incorporou', ALTERACAO: 'Alterou', TRANSFERENCIA: 'Transferiu', RETIRADA: 'Retirou', RETORNO: 'Registrou retorno', BAIXA: 'Deu baixa',
+  DESINCORPORACAO: 'Desincorporou', RASCUNHO: 'Salvou rascunho', INVENTARIO: 'Inventário', INVENTARIO_ITEM: 'Conferiu no inventário', COMPONENTE: 'Componente',
+  ETIQUETA: 'Etiqueta', ANEXO: 'Anexou arquivo', FOTO_RETIRADA: 'Foto na retirada',
+  enviarFila: 'Envio de pendências', salvarSetor: 'Cadastro de setor', salvarLocal: 'Cadastro de local', salvarGrupo: 'Cadastro de grupo', salvarSubgrupo: 'Cadastro de subgrupo',
+  salvarEmpresa: 'Cadastro de empresa', salvarTransportadora: 'Cadastro de transportadora', salvarResponsavelFinanceiro: 'Cadastro de responsável', salvarPessoa: 'Cadastro de pessoa',
+  criarTermoRetirada: 'Retirou (termo)', criarTermoDesincorporacao: 'Desincorporou (termo)', estornarDesincorporacao: 'Estornou desincorporação',
+  assinarTermo: 'Colheu assinatura', pedirCiencia: 'Pediu ciência', marcarLancamentos: 'Marcou lançamentos',
+  salvarUsuario: 'Usuário do app', fazerBackup: 'Fez cópia de segurança', configurarBackup: 'Mudou a cópia diária', zerarDados: 'Zerou os dados',
+};
+// Não são ações da pessoa (o app faz sozinho) ou já aparecem junto de outra
+const REGISTRO_FORA = ACOES_CONSULTA.concat(['organizarPlanilha', 'uploadArquivo', 'lembrarPessoas', 'gerarCodigoRetirada', 'novoLinkTermo', 'gerarLinkAssinatura', 'registrarAssinatura', 'gerarPdfTermo', 'lerRegistro']);
+
+function _registrarAcao(action, data, r, quem) {
+  try {
+    if (REGISTRO_FORA.includes(action)) return;
+    const linhas = [], agora = new Date().toISOString();
+    let bens = null;
+    const item = (d, res) => {
+      d = d || {};
+      const codigo = (res && res.codigo) || d.codigo || '';
+      let p = d.patrimonio, t = d.descricao || d.nome || '';
+      const ids = [].concat(d.bem_id || [], d.bens_ids || [], (d.retirada || d.desincorporacao || {}).bens_ids || []);
+      if (!p && !t && ids.length) {
+        bens = bens || _lerObjs('Bens');
+        t = ids.slice(0, 10).map(id => { const b = bens.find(x => x.id === id); return b ? `${_numTxt(b.patrimonio)} ${b.descricao}` : ''; }).filter(Boolean).join(' · ') + (ids.length > 10 ? ` e mais ${ids.length - 10}` : '');
+      }
+      return [codigo, p ? _pat(p) : '', t, d.ativo === false ? '(desativado)' : ''].filter(Boolean).join(' ').slice(0, 400);
+    };
+    const por = (a, d, res) => {
+      if (res && (res.repetido || res.duplicado)) return; // reenvio do mesmo
+      const ok = res && res.ok;
+      if (a === 'INVENTARIO_ITEM' && ok) return; // já tem aba própria, com quem conferiu
+      let txt = item(d, res);
+      if (a === 'salvarUsuario') txt = `${d.email} · ${PERFIL_NOME[d.perfil] || d.perfil}${d.ativo ? '' : ' (desativado)'}`;
+      linhas.push([agora, _semFormula(quem), PERFIL_NOME[_PERFIL] || '', REGISTRO_NOME[a] || a, _semFormula(txt), ok ? '' : 'RECUSADO: ' + ((res && res.erro) || '')]);
+    };
+    if (action === 'enviarFila' && r.resultados) r.resultados.forEach((res, i) => { const it = (data || []).find(x => x.id === res.id) || data[i] || {}; por(it.action, it.data, res); });
+    else por(action, data, r);
+    if (!linhas.length) return;
+    const aba = _abaRegistro();
+    linhas.forEach(l => aba.appendRow(l));
+  } catch (e) { Logger.log('Registro: ' + e.message); } // nunca atrapalha a ação
+}
+
+function _abaRegistro() {
+  const ss = _planilha();
+  let aba = ss.getSheetByName('Registro');
+  if (!aba) {
+    aba = ss.insertSheet('Registro', ss.getSheets().length);
+    aba.appendRow(REGISTRO_COLS);
+    aba.getRange(1, 1, 1, REGISTRO_COLS.length).setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
+    aba.setFrozenRows(1);
+    aba.protect().setDescription('Registro de ações').setWarningOnly(true);
+  }
+  return aba;
+}
+
+function lerRegistro() {
+  const aba = _abaSS('Registro'), ult = aba ? aba.getLastRow() : 0;
+  if (ult < 2) return { ok: true, linhas: [] };
+  const ini = Math.max(2, ult - 199);
+  return { ok: true, linhas: aba.getRange(ini, 1, ult - ini + 1, REGISTRO_COLS.length).getValues().reverse()
+    .map(r => { const o = {}; REGISTRO_COLS.forEach((k, i) => o[k] = r[i] instanceof Date ? r[i].toISOString() : String(r[i])); return o; }) };
 }
 
 // Abre a planilha uma vez só por pedido (abrir de novo a cada leitura deixa tudo lento)
@@ -326,28 +489,6 @@ function obterClientId() {
   return GOOGLE_CLIENT_ID;
 }
 
-function usuarioAutorizado(email) {
-  const cache = CacheService.getScriptCache(), k = 'aut_' + String(email).toLowerCase();
-  if (cache.get(k) === '1') return true;
-  const ok = _usuarioAutorizadoPlanilha(email);
-  if (ok) cache.put(k, '1', 600);
-  return ok;
-}
-
-function _usuarioAutorizadoPlanilha(email) {
-  const ss = _planilha();
-  const aba = ss.getSheetByName('Usuarios');
-  const rows = aba.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    const emailPlanilha = String(rows[i][0]).trim().toLowerCase();
-    const ativo = rows[i][3];
-    if (emailPlanilha === email.toLowerCase() && (ativo === true || String(ativo).toUpperCase() === 'TRUE')) {
-      return true;
-    }
-  }
-  Logger.log('usuarioAutorizado: não encontrado ou inativo: ' + email);
-  return false;
-}
 
 // ─── CARGA INICIAL ────────────────────────────────────────────────────────────
 
@@ -377,7 +518,7 @@ function carregarTudo(email) {
     transportadoras: lerAba('Transportadoras'),
     responsaveisFinanceiro: lerAba('ResponsaveisFinanceiro'),
     pessoas: lerAba('Pessoas'),
-    usuarios: lerAba('Usuarios'),
+    usuarios: _PERFIL === 'ADMIN' ? _listaUsuarios() : [],
     config: lerAba('Config'),
     retiradas: lerAba('Retiradas'),
     retiradaItens: lerAba('RetiradaItens'),
@@ -389,7 +530,8 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15e',
+    versao_backend: '2026-12-15f',
+    perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -610,6 +752,7 @@ function processarFila(itens, email) {
           nums.forEach(n => { patsNoLote[n] = item.data.id || item.id; });
         }
         let res;
+        if (_PERFIL !== 'ADMIN' && FILA_SO_ADMIN.includes(item.action)) { resultados.push({ id: item.id, ok: false, erro: `O perfil ${PERFIL_NOME[_PERFIL]} não pode desincorporar` }); continue; }
         switch (item.action) {
           case 'INCORPORACAO':   res = salvarIncorporacao(item.data, email); break;
           case 'ALTERACAO':      res = salvarAlteracao(item.data, email); break;
@@ -1752,6 +1895,7 @@ function responderTermo(dados) {
 
 // Passa para a planilha as respostas anotadas. A anotação só sai depois de gravada.
 function _gravarPendentes() {
+  if (_EM_TESTE) return; // o teste de velocidade usa uma cópia: as respostas reais não podem ir para ela
   try {
     const props = PropertiesService.getScriptProperties(), tudo = props.getProperties();
     const termos = new Set();
@@ -4129,6 +4273,7 @@ function onOpen() {
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
+    .addItem('🧪 Teste de velocidade (numa cópia)', 'menuTesteVolume')
     .addItem('🧪 Criar bens de exemplo', 'criarDadosExemplo')
     .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
     .addItem('⚠️ Zerar dados (começar do zero)', 'zerarDados')
@@ -4143,6 +4288,61 @@ function onOpen() {
   // Ao abrir: garante a caixa de seleção e a ordem nas abas de cadastro
   const ss = SpreadsheetApp.getActive();
   Object.keys(USOS_CADASTRO).forEach(n => { try { _organizarInativos(ss.getSheetByName(n)); } catch (e) {} });
+}
+
+// ─── TESTE DE VELOCIDADE ──────────────────────────────────────────────────────
+// Enche uma CÓPIA da planilha com bens falsos, mede e apaga a cópia. A planilha real não é alterada.
+
+let _EM_TESTE = false;
+function menuTesteVolume() {
+  const ui = SpreadsheetApp.getUi();
+  const p = ui.prompt('🧪 Teste de velocidade', 'Faz uma cópia da planilha, coloca bens falsos nela, mede os tempos e apaga a cópia. A planilha real não muda.\n' +
+    'Leva alguns minutos, e nesse tempo os envios do app podem esperar: rode quando ninguém estiver usando.\n\nQuantos bens? (100 a 8000)', ui.ButtonSet.OK_CANCEL);
+  if (p.getSelectedButton() !== ui.Button.OK) return;
+  const n = Math.min(8000, Math.max(100, parseInt(p.getResponseText(), 10) || 3000));
+  const props = PropertiesService.getScriptProperties(), sig = props.getProperty('sig_por_setor');
+  const copia = DriveApp.getFileById(CONFIG.SPREADSHEET_ID).makeCopy('TESTE DE VELOCIDADE (pode apagar)');
+  const tempos = [];
+  const medir = (nome, fn) => { const t = Date.now(); fn(); SpreadsheetApp.flush(); tempos.push(nome + ': ' + ((Date.now() - t) / 1000).toFixed(1).replace('.', ',') + ' s'); };
+  try {
+    _EM_TESTE = true;
+    _PLANILHA = SpreadsheetApp.openById(copia.getId());
+    const ids = _testeEncher(n);
+    medir('Sincronizar (ler tudo)', () => JSON.stringify(carregarTudo('teste')));
+    medir('Conferir número repetido', () => validarNumeroPatrimonio('999998', ''));
+    medir('Organizar tudo pela primeira vez', () => atualizarVisaoPlanilha());
+    const aba = _abaSS('Bens'), h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
+    const ult = aba.getRange(2, h.indexOf('id') + 1, 1, 1).getValue() || ids[0];
+    aba.getRange(2, h.indexOf('descricao') + 1).setValue('BEM ALTERADO NO TESTE');
+    medir('Organizar depois de enviar 1 bem', () => atualizarVisaoPlanilha([ult]));
+  } catch (e) {
+    tempos.push('Parou com erro: ' + e.message);
+  } finally {
+    _PLANILHA = null; _EM_TESTE = false;
+    if (sig) props.setProperty('sig_por_setor', sig); else props.deleteProperty('sig_por_setor');
+    copia.setTrashed(true);
+  }
+  ui.alert('🧪 Resultado com ' + n + ' bens a mais', tempos.join('\n'), ui.ButtonSet.OK);
+}
+
+function _testeEncher(n) {
+  const agora = new Date().toISOString(), doPai = (aba, campo) => _lerObjs(aba).filter(o => o.id && o[campo]);
+  const locais = doPai('Locais', 'setor_id'), subs = doPai('Subgrupos', 'grupo_id');
+  const bens = [], fotos = [], movs = [], link = 'https://drive.google.com/file/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/view';
+  for (let i = 0; i < n; i++) {
+    const id = Utilities.getUuid(), l = locais[i % (locais.length || 1)] || {}, s = subs[i % (subs.length || 1)] || {};
+    bens.push({ id, patrimonio: String(900000 - i), descricao: 'BEM DE TESTE ' + i, grupo_id: s.grupo_id || '', subgrupo_id: s.id || '', setor_id: l.setor_id || '', local_id: l.id || '',
+      estado_conservacao: ESTADOS_OK[0], status: 'ATIVO', marca: 'MARCA', modelo: 'MODELO', criado_em: agora, criado_por: 'teste' });
+    fotos.push({ id: Utilities.getUuid(), bem_id: id, link_original: link, ordem: 0, criado_em: agora, criado_por: 'teste' });
+    for (let j = 0; j < 2; j++) movs.push({ id: Utilities.getUuid(), bem_id: id, tipo: 'INCORPORACAO', detalhes: '{}', data_hora: agora, criado_em: agora, criado_por: 'teste' });
+  }
+  [['Bens', bens], ['Fotos', fotos], ['Movimentacoes', movs]].forEach(([nome, objs]) => {
+    const aba = _abaSS(nome), h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0], ini = aba.getLastRow() + 1;
+    _garantirLinhas(aba, ini + objs.length);
+    aba.getRange(ini, 1, objs.length, h.length).setValues(objs.map(o => h.map(k => o[k] !== undefined ? o[k] : '')));
+  });
+  SpreadsheetApp.flush();
+  return bens.map(b => b.id);
 }
 
 // ─── ZERAR DADOS (só pela planilha) ───────────────────────────────────────────
@@ -4191,6 +4391,7 @@ function zerarDados() {
     if (bens.hasNext()) bens.next().setName('Bens (antes de ' + quando + ')');
 
     SpreadsheetApp.flush();
+    _registrarAcao('zerarDados', { descricao: 'Pelo menu da planilha. ' + txt }, { ok: true }, Session.getActiveUser().getEmail() || 'planilha');
     ui.alert('Dados zerados ✓', 'Cópia guardada em Backups: "' + copia + '".\n\nAgora, no app, toque em Sincronizar.', ui.ButtonSet.OK);
   } finally {
     lock.releaseLock();

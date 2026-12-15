@@ -563,7 +563,7 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
   });
   const exato = texto.trim() && encontrados.some(i => normalizar(i.nome).trim() === norm);
   const rot = _CAD_ROTULO[tipo] || tipo;
-  const botaoNovo = `<div class="sugestao-item sugestao-novo" onclick="_buscaNovoInline('${listaId}')">＋ ${texto.trim() && !exato ? `Adicionar "${escHTML(texto.trim())}" como ${_cadNovoRot(tipo)}` : _cadNovoRot(tipo, true)}</div>`;
+  const botaoNovo = !podeCriarCadastro(tipo) ? '' : `<div class="sugestao-item sugestao-novo" onclick="_buscaNovoInline('${listaId}')">＋ ${texto.trim() && !exato ? `Adicionar "${escHTML(texto.trim())}" como ${_cadNovoRot(tipo)}` : _cadNovoRot(tipo, true)}</div>`;
 
   lista.innerHTML = botaoNovo + _buscaItens[listaId].map((item, idx) => {
     let extra = '';

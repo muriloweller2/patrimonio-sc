@@ -81,6 +81,8 @@ async function carregarTudo() {
     'backup': res.backup || null,
     'ultimaSincronizacao': res.carregadoEm,
   });
+  if (res.perfil) localStorage.setItem('perfil', res.perfil); else localStorage.removeItem('perfil');
+  aplicarPerfil();
   localStorage.setItem('backend_meta', JSON.stringify({ versao_backend: res.versao_backend || '', planilha_url: res.planilha_url || '' }));
   return res;
 }

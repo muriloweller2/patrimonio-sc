@@ -139,6 +139,7 @@ async function _renderAjustes() {
         <input type="text" class="campo-input" maxlength="60" value="${escHTML(ajuste('nome'))}"
           placeholder="${escHTML(u.nome || 'Seu nome')}" onchange="salvarAjuste('nome', this.value.trim())">
       </div>
+      ${_perfilHtmlAjustes()}
       <div class="aj-linha aj-col">
         <span class="aj-texto"><span>Local padrão do levantamento rápido</span><small>Já vem preenchido ao começar</small></span>
         <input type="text" id="aj-setor" class="campo-input" placeholder="Setor..." autocomplete="off"
@@ -200,10 +201,10 @@ async function _renderAjustes() {
       </div>
     </div>
 
-    <div class="aj-secao">
+    ${ehAdmin() ? `<div class="aj-secao">
       <div class="form-card-tit aj-tit"><span class="form-card-ic c-verde">${ic('salvar')}</span><span>Cópia de segurança da planilha</span></div>
       ${_ajBackupHtml(backup)}
-    </div>
+    </div>` : ''}
 
     <div class="aj-secao">
       <div class="form-card-tit aj-tit"><span class="form-card-ic c-laranja">${ic('salvar')}</span><span>Dados do aparelho</span></div>

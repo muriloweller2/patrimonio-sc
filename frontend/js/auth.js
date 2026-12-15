@@ -70,6 +70,7 @@ async function processarRedirectLogin() {
 
 async function logout() {
   _usuarioAtual = null;
+  localStorage.removeItem('perfil');
   await authLimpar();
   window.location.reload();
 }

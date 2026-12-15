@@ -81,7 +81,7 @@ Responda **Y** se perguntar sobre .claspignore.
 2. Na linha 2 (abaixo do cabeçalho), preencha:
    - `email`: seu e-mail do Google
    - `nome`: seu nome
-   - `perfil`: `administrador`
+   - `perfil`: `administrador` (tudo), `operador` (movimenta os bens) ou `consulta` (só vê)
    - `ativo`: `TRUE`
 
 ---
