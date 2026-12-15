@@ -45,7 +45,7 @@ async function iniciarApp() {
   navegar('inicio');
   _instalarBotaoVoltar();
   iniciarAvisosTermos();
-  setTimeout(() => retomarEnvios().catch(() => {}), 1500);
+  setTimeout(() => retomarEnvios().catch(() => {}).then(retomarOrganizacao), 1500);
   saidaProcessar(); // termos e assinaturas que ficaram por enviar
 }
 

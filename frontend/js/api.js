@@ -1,12 +1,12 @@
 // patrimonio-sc — Comunicação com o backend Apps Script
 
 // tempo: limite de espera. O Google às vezes trava 2 minutos numa chamada; melhor desistir e tentar de novo
-async function chamarBackend(action, dados = {}, { tempo = 90000 } = {}) {
+async function chamarBackend(action, dados = {}, { tempo = 90000, organiza = false } = {}) {
   const usuario = await authLer();
   if (!usuario) throw new Error('Não autenticado');
 
   const nome = typeof ajuste === 'function' ? ajuste('nome') : '';
-  const body = JSON.stringify({ action, token: usuario.id_token, data: dados, nome });
+  const body = JSON.stringify({ action, token: usuario.id_token, data: dados, nome, ...(organiza ? { organiza: true } : {}) });
 
   const ctl = new AbortController();
   const relogio = setTimeout(() => ctl.abort(), tempo);
@@ -101,13 +101,53 @@ async function salvarCadastro(tipo, dados) {
 // ── ENVIO DA FILA ─────────────────────────────────────────────
 
 async function enviarFila(itens) {
-  return chamarBackend('enviarFila', itens);
+  return chamarBackend('enviarFila', itens, { organiza: _appOrganiza() });
 }
+
+// Depois do envio, o próprio app manda a planilha se organizar (nomes, links das fotos, ordem, Por setor).
+// A marca fica no celular: se o app fechar no meio, termina na próxima abertura.
+const _appOrganiza = () => _servidorTem('2026-12-15d');
+let _organizando = null, _organizarDeNovo = false;
+function organizarPlanilha() {
+  if (!_appOrganiza()) return Promise.resolve();
+  localStorage.setItem('organizar_planilha', '1');
+  if (_organizando) { _organizarDeNovo = true; return _organizando; }
+  _organizando = (async () => {
+    try {
+      do {
+        _organizarDeNovo = false;
+        await chamarBackend('organizarPlanilha', {}, { tempo: 180000 });
+      } while (_organizarDeNovo);
+      localStorage.removeItem('organizar_planilha');
+    } catch (e) { console.warn('Organizar planilha:', e.message); }
+    finally { _organizando = null; }
+  })();
+  return _organizando;
+}
+function retomarOrganizacao() {
+  if (localStorage.getItem('organizar_planilha') && navigator.onLine) organizarPlanilha();
+}
+window.addEventListener('online', () => setTimeout(retomarOrganizacao, 3000));
 
 // ── UPLOAD DE ARQUIVO ─────────────────────────────────────────
 
 async function uploadArquivo(params) {
-  return chamarBackend('uploadArquivo', params);
+  return chamarBackend('uploadArquivo', params, { organiza: _appOrganiza() });
+}
+
+// Até 3 arquivos ao mesmo tempo; uma falha passageira tenta mais uma vez (o upload_id evita gravar em dobro)
+let _upAtivos = 0;
+const _upEspera = [];
+async function uploadNaVez(params) {
+  if (_upAtivos >= 3) await new Promise(ok => _upEspera.push(ok)); else _upAtivos++;
+  try {
+    try { return await uploadArquivo(params); }
+    catch (e) {
+      if (e.definitivo || /demorou/.test(e.message)) throw e;
+      await new Promise(ok => setTimeout(ok, 1500));
+      return await uploadArquivo(params);
+    }
+  } finally { const prox = _upEspera.shift(); if (prox) prox(); else _upAtivos--; }
 }
 
 // ── CÓDIGO DE RETIRADA ────────────────────────────────────────

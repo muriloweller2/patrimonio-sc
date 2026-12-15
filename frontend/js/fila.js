@@ -173,11 +173,18 @@ async function _processarEnvio(ids) {
       const resultados = res.resultados || [];
       const enviadosPorTipo = {};
 
-      for (let n = 0; n < itensParaEnviar.length; n++) {
-        const item = itensParaEnviar[n];
+      // Registros gravados: a planilha já se organiza enquanto as fotos sobem
+      const gravados = resultados.filter(r => r && r.ok).length;
+      if (gravados) organizarPlanilha();
+      const temArquivos = itensParaEnviar.some(i => (i.fotos || []).length || (i.docs || []).length);
+      _arqProg.feitos = 0;
+      _arqProg.total = itensParaEnviar.reduce((t, i) => t + (i.fotos || []).length + (i.docs || []).length, 0);
+      let fechando = Promise.resolve(); // tirar da fila é um por vez
+
+      await Promise.all(itensParaEnviar.map(async (item, n) => {
         // Casa pelo id do item da fila; se não achar, pela posição
         const resultado = resultados.find(r => r.id === item.id) || resultados[n];
-        if (!resultado) { await filaAtualizar(item.id, { estado: 'pendente' }); continue; }
+        if (!resultado) { await filaAtualizar(item.id, { estado: 'pendente' }); return; }
         if (resultado.ok) {
           // Registro gravado. Agora as fotos/documentos, um por um; só sai da fila quando todos subirem.
           // (Mesmo se o servidor disser "repetido", sobe o que faltou: o servidor ignora arquivo já recebido.)
@@ -188,9 +195,11 @@ async function _processarEnvio(ids) {
             erros++;
           } else {
             // mantém na tela o resultado até a próxima sincronização
-            await filaAtualizar(item.id, { estado: 'arquivos' });
-            await cacheSalvar('bens', (await cacheLer('bens')) || []);
-            await filaRemover(item.id);
+            await (fechando = fechando.then(async () => {
+              await filaAtualizar(item.id, { estado: 'arquivos' });
+              await cacheSalvar('bens', (await cacheLer('bens')) || []);
+              await filaRemover(item.id);
+            }));
             enviadosPorTipo[item.action] = (enviadosPorTipo[item.action] || 0) + 1;
           }
           await _atualizarBadgePendencias();
@@ -201,7 +210,8 @@ async function _processarEnvio(ids) {
           if (typeof registrarNotificacao === 'function')
             registrarNotificacao(`⚠️ Não foi enviado (${_NOME_ACAO_NOT[item.action] || item.action}${d.patrimonio ? ' ' + d.patrimonio : ''}): ${resultado.erro}`, 'erro', { tela: 'pendencias' });
         }
-      }
+      }));
+      if (gravados && temArquivos) organizarPlanilha(); // links das fotos na planilha
 
       const resumo = Object.entries(enviadosPorTipo).map(([a, n]) => `${n} ${_NOME_ACAO_NOT[a] || a}`).join(', ');
       if (resumo && typeof registrarNotificacao === 'function') registrarNotificacao(`📤 Enviado para a planilha: ${resumo}`, 'info');
@@ -253,6 +263,7 @@ async function _verificarPatrimonioRepetido(itens) {
 // Sobe fotos e documentos do item, um por vez. Cada um que sobe sai do item guardado no celular,
 // e leva um código único (upload_id) para o servidor não gravar o mesmo arquivo duas vezes.
 // Devolve quantos arquivos ficaram faltando.
+const _arqProg = { feitos: 0, total: 0 };
 async function _enviarArquivosFila(item, resultado) {
   const fotos = (item.fotos || []).map((f, i) => ({ ...f, _up: f._up || `${item.id}-f${i}` }));
   const docs = (item.docs || []).map((d, i) => ({ ...d, _up: d._up || `${item.id}-d${i}` }));
@@ -261,14 +272,11 @@ async function _enviarArquivosFila(item, resultado) {
   if (!pastaId) return fotos.length + docs.length;
   await filaAtualizar(item.id, { fotos, docs });
   const restoF = [...fotos], restoD = [...docs];
-  const total = fotos.length + docs.length;
-  let feitos = 0;
-  const progresso = () => mostrarToast(`Enviando arquivos ${++feitos} de ${total}…`, 'info');
+  const progresso = () => { if (++_arqProg.feitos < _arqProg.total) mostrarToast(`Arquivos enviados: ${_arqProg.feitos} de ${_arqProg.total}…`, 'info'); };
 
-  for (const foto of fotos) {
+  const enviarFoto = async foto => {
     try {
-      progresso();
-      await uploadArquivo({
+      await uploadNaVez({
         upload_id: foto._up,
         pasta_id: pastaId, nome_arquivo: foto.nome,
         tipo_mime: 'image/jpeg', base64: foto.base64,
@@ -280,15 +288,18 @@ async function _enviarArquivosFila(item, resultado) {
       });
       restoF.splice(restoF.indexOf(foto), 1);
       await filaAtualizar(item.id, { fotos: restoF });
+      progresso();
     } catch (e) {
       console.warn('Erro ao enviar foto:', e);
     }
-  }
+  };
+  // Fotos do bem: várias juntas. Retirada e desincorporação guardam a lista numa célula só: uma por vez
+  if (['DESINCORPORACAO', 'FOTO_RETIRADA'].includes(item.action)) for (const foto of fotos) await enviarFoto(foto);
+  else await Promise.all(fotos.map(enviarFoto));
 
   for (const doc of docs) {
     try {
-      progresso();
-      await uploadArquivo({
+      await uploadNaVez({
         upload_id: doc._up,
         pasta_id: pastaId, nome_arquivo: doc.nome,
         tipo_mime: 'application/pdf', base64: doc.base64,
@@ -299,6 +310,7 @@ async function _enviarArquivosFila(item, resultado) {
       });
       restoD.splice(restoD.indexOf(doc), 1);
       await filaAtualizar(item.id, { docs: restoD });
+      progresso();
     } catch (e) {
       console.warn('Erro ao enviar doc:', e);
     }

@@ -193,6 +193,7 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const { action, token, data } = body;
+    _APP_ORGANIZA = body.organiza === true;
 
     // Termo pelo link do WhatsApp: público, só com o código único do link
     if (action === 'verTermo')       return resposta(verTermo(data || {}));
@@ -258,6 +259,7 @@ function doPost(e) {
       case 'configurarBackup':   return resposta({ ok: true, backup: configurarBackup(data.ativo === true) });
 
       // ── Upload de arquivo para Drive ──
+      case 'organizarPlanilha':  return resposta(organizarPlanilha());
       case 'uploadArquivo':      return resposta(uploadArquivo(data, quem));
       case 'baixarArquivo':      return resposta(baixarArquivo(data));
 
@@ -387,7 +389,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15c',
+    versao_backend: '2026-12-15d',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -631,7 +633,8 @@ function processarFila(itens, email) {
       }
     }
     // Setor, local, grupo e subgrupo por nome já na hora (a ordem por setor vem logo depois, em segundo plano)
-    try { _atualizarVisaoInterno(mexidos.filter(Boolean)); } catch (e) { Logger.log('Visão no envio: ' + e.message); }
+    // App novo: ele mesmo chama organizarPlanilha em seguida, então a resposta sai antes
+    if (!_APP_ORGANIZA) try { _atualizarVisaoInterno(mexidos.filter(Boolean)); } catch (e) { Logger.log('Visão no envio: ' + e.message); }
   } finally {
     lock.releaseLock();
   }
@@ -2176,10 +2179,16 @@ function _salvarFotoBaixa(desId, b64, nome, uploadId, aba) {
   }
   const arq = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', nomeArq));
   arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  let ids = [];
-  try { ids = JSON.parse(des.fotos || '[]'); } catch (e) {}
-  ids.push(arq.getId());
-  atualizarLinhaPorId(aba, desId, { fotos: JSON.stringify(ids) });
+  // a lista é uma célula só: lê e grava com trava, para duas fotos juntas não apagarem uma à outra
+  const lock = LockService.getScriptLock();
+  lock.waitLock(45000);
+  try {
+    let ids = [];
+    try { ids = JSON.parse((lerLinhaPorId(aba, desId) || {}).fotos || '[]'); } catch (e) {}
+    ids.push(arq.getId());
+    atualizarLinhaPorId(aba, desId, { fotos: JSON.stringify(ids) });
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
   return { ok: true, link: arq.getUrl() };
 }
 
@@ -2382,6 +2391,29 @@ function criarTermoDesincorporacao(dados, quem) {
 
 // ─── UPLOAD DE ARQUIVO ────────────────────────────────────────────────────────
 
+// Subpasta do bem: guarda o id por 6 h (procurar no Drive a cada foto custa caro)
+function _subpastaBem(pastaId, nome) {
+  if (!nome) return DriveApp.getFolderById(pastaId);
+  const cache = CacheService.getScriptCache(), k = 'sub_' + nome + '_' + pastaId, ja = cache.get(k);
+  if (ja) try { const p = DriveApp.getFolderById(ja); if (!p.isTrashed()) return p; } catch (e) {}
+  const p = obterOuCriarPasta(nome, DriveApp.getFolderById(pastaId));
+  cache.put(k, p.getId(), 21600);
+  return p;
+}
+
+// Procura só na coluna upload_id, sem ler a aba inteira
+function _arquivoRecebido(nomeAba, uploadId) {
+  const aba = _abaSS(nomeAba), n = aba.getLastRow();
+  if (n <= 1) return null;
+  const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0], c = h.indexOf('upload_id') + 1;
+  if (!c) return null;
+  const i = aba.getRange(2, c, n - 1, 1).getValues().findIndex(r => r[0] === uploadId);
+  if (i < 0) return null;
+  const v = aba.getRange(i + 2, 1, 1, h.length).getValues()[0], o = {};
+  h.forEach((k, j) => o[k] = v[j]);
+  return o;
+}
+
 function uploadArquivo(dados, email) {
   const { pasta_id, nome_arquivo, tipo_mime, base64, bem_id, tipo_doc } = dados;
 
@@ -2391,26 +2423,20 @@ function uploadArquivo(dados, email) {
 
   if (tipo_doc === 'documento_baixa') return _salvarDocumentoBaixa(bem_id, dados, email);
 
-  let pasta;
-  try {
-    pasta = DriveApp.getFolderById(pasta_id);
-  } catch (e) {
-    return { ok: false, erro: 'Pasta não encontrada no Drive' };
-  }
-
   // Arquivo já recebido antes (reenvio depois de queda de internet): não grava de novo
   if (dados.upload_id) {
     const abaUp = tipo_doc === 'foto' ? 'Fotos' : tipo_doc === 'documento' ? 'Documentos' : '';
     if (abaUp) {
       garantirColunas(abaUp, ['upload_id']);
-      const ja = _lerObjs(abaUp).find(x => x.upload_id === dados.upload_id);
+      const ja = _arquivoRecebido(abaUp, dados.upload_id);
       if (ja) return { ok: true, repetido: true, link: ja.link_original || ja.link || '' };
     }
   }
 
   // Dentro da pasta do bem: fotos/ e documentos/
-  if (tipo_doc === 'foto') pasta = obterOuCriarPasta('fotos', pasta);
-  else if (tipo_doc === 'documento') pasta = obterOuCriarPasta('documentos', pasta);
+  let pasta;
+  try { pasta = _subpastaBem(pasta_id, { foto: 'fotos', documento: 'documentos' }[tipo_doc]); }
+  catch (e) { return { ok: false, erro: 'Pasta não encontrada no Drive' }; }
 
   const criar = (b64, nome, mime) => {
     const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime || tipo_mime, nome);
@@ -2692,8 +2718,14 @@ function registrarMovimentacao(dados, email) {
 
 function criarPastaBem(nomePasta) {
   try {
-    const raiz = obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER);
-    const pasta = obterOuCriarPasta('Bens', raiz);
+    // a pasta "Bens" é sempre a mesma: guarda o id em vez de procurar duas pastas por cadastro
+    const cache = CacheService.getScriptCache(), id = cache.get('pasta_bens');
+    let pasta = null;
+    if (id) try { pasta = DriveApp.getFolderById(id); if (pasta.isTrashed()) pasta = null; } catch (e) { pasta = null; }
+    if (!pasta) {
+      pasta = obterOuCriarPasta('Bens', obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER));
+      cache.put('pasta_bens', pasta.getId(), 21600);
+    }
     const pastaBem = pasta.createFolder(nomePasta);
     pastaBem.createFolder('fotos');
     pastaBem.createFolder('documentos');
@@ -2868,8 +2900,9 @@ function atualizarVisaoPlanilha(bemIds) {
     _atualizarVisaoInterno(bemIds);
     if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
     _ordenarBensPorSetor(!bemIds);
+    SpreadsheetApp.flush(); // mostra a aba Bens já pronta, sem esperar as outras
+    try { _porSetorAtualizar(false); SpreadsheetApp.flush(); } catch (e) { Logger.log('Por setor: ' + e.message); }
     try { _consultaAtualizar(); } catch (e) { Logger.log('Consulta: ' + e.message); }
-    try { _porSetorAtualizar(false); } catch (e) { Logger.log('Por setor: ' + e.message); }
   } finally {
     lock.releaseLock();
   }
@@ -2965,12 +2998,31 @@ function _atualizarVisaoInterno(bemIds) {
   });
 }
 
+// O app avisa que vai chamar organizarPlanilha logo depois: só anota, sem esperar o agendador do Google (1 min ou mais)
+let _APP_ORGANIZA = false;
+
+// Nomes, links das fotos, ordem, Por setor e Consulta na hora, para o que ficou anotado
+function organizarPlanilha() {
+  const props = PropertiesService.getScriptProperties();
+  const visao = Object.keys(props.getProperties()).filter(k => k.startsWith('pend_visao_'));
+  if (!visao.length) return { ok: true, nada: true };
+  visao.forEach(k => props.deleteProperty(k));
+  try {
+    atualizarVisaoPlanilha(visao.includes('pend_visao_ALL') ? null : visao.map(k => k.slice('pend_visao_'.length)));
+  } catch (e) {
+    const volta = {}; visao.forEach(k => volta[k] = '1'); props.setProperties(volta); // não perde a anotação
+    throw e;
+  }
+  return { ok: true };
+}
+
 function _atualizarVisaoSeguro(bemIds) {
   // Não segura o usuário: anota e faz em segundo plano (alguns segundos depois)
   try {
     const props = PropertiesService.getScriptProperties();
     if (!bemIds) props.setProperty('pend_visao_ALL', '1');
     else { const o = {}; bemIds.filter(Boolean).forEach(id => o['pend_visao_' + id] = '1'); if (!Object.keys(o).length) return; props.setProperties(o); }
+    if (_APP_ORGANIZA) return;
     if (!_agendarPendentes()) atualizarVisaoPlanilha(bemIds);
   } catch (e) { Logger.log('Visão: ' + e.message); }
 }
