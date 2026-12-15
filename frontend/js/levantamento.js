@@ -119,7 +119,7 @@ async function _htmlLevScan() {
         <button class="btn-subgrupo-rapido btn-subgrupo-outro" onclick="_levSubgrupoOutro()">Outro...</button>
       </div>
       <div id="lev-form-extra" style="margin-top:12px">
-        <input type="text" id="lev-descricao" class="campo-input" placeholder="Breve descrição (opcional)">
+        <input type="text" id="lev-descricao" class="campo-input" placeholder="Breve descrição (opcional)" oninput="_levAtualizarSalvarBtn()">
       </div>
     `)}
 
@@ -138,19 +138,19 @@ async function _htmlLevScan() {
 function _levAtualizarBemAtual() {
   const div = document.getElementById('lev-bem-atual');
   if (!div) return;
-  if (_levAtual.patrimonio || _levAtual.fotos.length) {
+  if (_levAtual.patrimonio || _levAtual.fotos.length || _levAtual.subgrupoId) {
     const f = _levAtual.fotos[_levAtual.fotos.length - 1];
     div.innerHTML = `<div class="lev-atual">
       ${f ? `<img src="${f.url_editada || f.url_local}" class="lev-atual-foto">` : `<span class="lev-atual-foto c-azul">${ic('caixa')}</span>`}
       <div class="bem-mini-txt">
-        <div class="lev-atual-num">${escHTML(_levAtual.patrimonio || 'Sem número')}</div>
+        <div class="lev-atual-num">${escHTML(_levAtual.patrimonio || 'Sem placa')}</div>
         ${_levAtual.subgrupoNome ? `<div class="bem-mini-desc">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
         ${_levAtual.fotos.length ? `<div class="bem-mini-desc">${_levAtual.fotos.length} foto(s)</div>` : ''}
       </div>
       <button onclick="_levLimparAtual()" class="bem-mini-x" title="Descartar">${ic('fechar')}</button>
     </div>`;
   } else {
-    div.innerHTML = `<div class="form-vazio" style="margin-bottom:0">Escaneie uma plaqueta ou tire uma foto</div>`;
+    div.innerHTML = `<div class="form-vazio" style="margin-bottom:0">Escaneie a plaqueta. Sem placa? Tire uma foto ou escolha o tipo e salve</div>`;
   }
 }
 
@@ -161,9 +161,15 @@ function _levLimparAtual() {
   _levAtualizarSalvarBtn();
 }
 
+// O número não é obrigatório (bem sem placa): basta foto, tipo ou descrição
+function _levTemDados() {
+  return !!(_levAtual.patrimonio || _levAtual.fotos.length || _levAtual.subgrupoId ||
+    document.getElementById('lev-descricao')?.value.trim());
+}
+
 function _levAtualizarSalvarBtn() {
   const btn = document.getElementById('lev-btn-salvar');
-  if (btn) btn.disabled = !_levAtual.patrimonio && !_levAtual.fotos.length;
+  if (btn) btn.disabled = !_levTemDados();
 }
 
 // Fotos do bem atual (câmera nativa, melhor qualidade)
@@ -281,7 +287,7 @@ function _levToggleExtra() {
 
 // Salvar rascunho
 async function _levSalvar() {
-  if (!_levAtual.patrimonio && !_levAtual.fotos.length) { mostrarToast('Nenhum dado para salvar', 'erro'); return; }
+  if (!_levTemDados()) { mostrarToast('Nenhum dado para salvar', 'erro'); return; }
   const dados = {
     id: crypto.randomUUID(),
     patrimonio: _levAtual.patrimonio || '',
@@ -309,12 +315,12 @@ async function _levSalvar() {
     lista.innerHTML = _lev.bens.slice().reverse().map(b =>
       `<div class="lev-reg">
         <span class="lev-reg-ic">${ic('check')}</span>
-        <span class="bem-mini-num">${escHTML(b.patrimonio || 'Sem número')}</span>
+        <span class="bem-mini-num">${escHTML(b.patrimonio || 'Sem placa')}</span>
         <span class="bem-mini-desc lev-reg-sub">${escHTML(b.subgrupo || '')}</span>
       </div>`
     ).join('');
   }
-  mostrarToast('Rascunho salvo ✓', 'ok');
+  mostrarToast(dados.patrimonio ? 'Rascunho salvo ✓' : 'Salvo sem placa ✓ · coloque o número depois em Rascunhos', 'ok');
 }
 
 // ── Tela de Rascunhos ────────────────────────────────────────────
@@ -352,7 +358,7 @@ async function _htmlRascunhos() {
     return formCard(escHTML(titulo), 'local', 'azul', lista.map(r => `
       <button class="rasc-item" onclick="${r.abrir}">
         <span class="bem-mini-txt">
-          <span class="bem-mini-num">${escHTML(r.d.patrimonio || 'Sem número')}</span>
+          <span class="bem-mini-num">${escHTML(r.d.patrimonio || 'Sem placa')}</span>
           <span class="bem-mini-desc">${escHTML(r.d.descricao || r.d.subgrupo_nome || nomeSub(r.d.subgrupo_id) || 'Sem descrição')}${dataTxt(r.quando)}${r.enviado ? '' : ' · no celular'}</span>
         </span>
         ${ic('seguir')}

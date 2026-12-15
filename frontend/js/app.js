@@ -838,7 +838,7 @@ async function salvarRascunhoForm() {
   const dados = { ..._lerFormInc(), status: 'RASCUNHO' };
   if (dados.erro) { mostrarToast(dados.erro, 'erro'); return; }
   if (dados.patrimonio && !/^\d{6}$/.test(dados.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos', 'erro'); return; }
-  if (!dados.patrimonio && obterFotosForm().length === 0 && !_incServ) { mostrarToast('Rascunho precisa de número ou foto', 'erro'); return; }
+  if (!dados.patrimonio && !dados.descricao && !dados.subgrupo_id && obterFotosForm().length === 0 && !_incServ) { mostrarToast('Informe o número, uma foto, o subgrupo ou a descrição', 'erro'); return; }
   if (_incServ) {
     await enfileirar('RASCUNHO', dados, { fotos: obterFotosForm(), docs: obterDocsForm() });
     const id = _incServ.id; _incServ = null; abrirBem(id); return;
