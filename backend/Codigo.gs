@@ -387,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15a',
+    versao_backend: '2026-12-15b',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -494,6 +494,24 @@ function menuConverterMaiusculas() {
   ui.alert(`Pronto: ${total} textos passaram para MAIÚSCULAS. Abra o app e puxe para atualizar.`);
 }
 
+// Elo obrigatório: todo local é de um setor, todo subgrupo é de um grupo
+const PAI_CADASTRO = {
+  Locais: { campo: 'setor_id', aba: 'Setores', rotulo: 'setor', filho: 'local', noBem: 'local_id' },
+  Subgrupos: { campo: 'grupo_id', aba: 'Grupos', rotulo: 'grupo', filho: 'subgrupo', noBem: 'subgrupo_id' },
+};
+
+// O local mudou de setor (ou o subgrupo de grupo): os bens dele acompanham
+function _bensSeguemPai(nomeAba, id, paiId) {
+  const p = PAI_CADASTRO[nomeAba], aba = _planilha().getSheetByName('Bens');
+  if (!aba || aba.getLastRow() <= 1) return 0;
+  const vals = aba.getDataRange().getValues(), h = vals[0];
+  const iF = h.indexOf(p.noBem), iP = h.indexOf(p.campo);
+  let n = 0;
+  const col = vals.slice(1).map(r => { if (r[iF] === id && r[iP] !== paiId) { n++; return [paiId]; } return [r[iP]]; });
+  if (n) aba.getRange(2, iP + 1, col.length, 1).setValues(col);
+  return n;
+}
+
 function salvarCadastroItem(nomeAba, dados, email) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -508,11 +526,27 @@ function salvarCadastroItem(nomeAba, dados, email) {
     const desativando = dados.ativo === false;
     // Pessoas: o mesmo nome pode existir em empresas diferentes
     const iEmp = nomeAba === 'Pessoas' ? header.indexOf('empresa_id') : -1;
+    // Local e subgrupo: pai obrigatório, e o nome só não pode repetir dentro do mesmo pai
+    const pai = PAI_CADASTRO[nomeAba], iPai = pai ? header.indexOf(pai.campo) : -1;
+    if (pai && !desativando) {
+      const atual = valores.find((r, k) => k > 0 && r[iId] === dados.id);
+      if (dados[pai.campo] === undefined && atual) dados[pai.campo] = atual[iPai];
+      const dono = dados[pai.campo] && lerLinhaPorId(pai.aba, dados[pai.campo]);
+      if (!dono) return { ok: false, erro: `Escolha o ${pai.rotulo} deste ${pai.filho}` };
+      if (!ativo(dono.ativo)) return { ok: false, erro: `O ${pai.rotulo} "${dono.nome}" está desativado` };
+    }
+    const filhos = Object.keys(PAI_CADASTRO).find(k => PAI_CADASTRO[k].aba === nomeAba);
+    if (filhos && desativando) {
+      const f = PAI_CADASTRO[filhos];
+      const n = _lerObjs(filhos).filter(o => o[f.campo] === dados.id && ativo(o.ativo)).length;
+      if (n) return { ok: false, erro: `"${nome}" ainda tem ${n} ${f.filho}(s) ativo(s): mude ou desative antes` };
+    }
+    const outroPai = r => iPai >= 0 && valores[r][iPai] && valores[r][iPai] !== dados[pai.campo];
     const outraEmpresa = r => iEmp >= 0 && dados.empresa_id && valores[r][iEmp] && valores[r][iEmp] !== dados.empresa_id;
 
     if (!desativando) {
       for (let r = 1; r < valores.length; r++) {
-        if (valores[r][iId] !== dados.id && !outraEmpresa(r) && ativo(valores[r][iAtivo]) && _normNome(valores[r][iNome]) === _normNome(nome)) {
+        if (valores[r][iId] !== dados.id && !outraEmpresa(r) && !outroPai(r) && ativo(valores[r][iAtivo]) && _normNome(valores[r][iNome]) === _normNome(nome)) {
           return { ok: false, erro: `Já existe "${valores[r][iNome]}" com esse nome` };
         }
       }
@@ -524,6 +558,7 @@ function salvarCadastroItem(nomeAba, dados, email) {
           const c = header.indexOf(k);
           if (c >= 0 && dados[k] !== undefined) aba.getRange(r + 1, c + 1).setValue(k === 'nome' ? nome : dados[k]);
         });
+        if (pai && !desativando) _bensSeguemPai(nomeAba, dados.id, dados[pai.campo]);
         if (dados.ativo !== undefined) { try { _organizarInativos(aba); } catch (e) {} }
         if (['Setores', 'Locais', 'Grupos', 'Subgrupos'].includes(nomeAba)) _atualizarVisaoSeguro();
         return { ok: true, id: dados.id, atualizado: true };
@@ -635,10 +670,12 @@ function _validarObrigatorios(d) {
   if (!d.grupo_id || !lerLinhaPorId('Grupos', d.grupo_id)) return 'Grupo inválido ou não informado';
   const sg = d.subgrupo_id && lerLinhaPorId('Subgrupos', d.subgrupo_id);
   if (!sg) return 'Subgrupo inválido ou não informado';
-  if (sg.grupo_id && sg.grupo_id !== d.grupo_id) return 'O subgrupo não pertence ao grupo escolhido';
+  if (!sg.grupo_id) return `O subgrupo "${sg.nome}" está sem grupo: vincule em Cadastros`;
+  if (sg.grupo_id !== d.grupo_id) return 'O subgrupo não pertence ao grupo escolhido';
   const loc = d.local_id && lerLinhaPorId('Locais', d.local_id);
   if (!loc) return 'Local inválido ou não informado';
-  if (loc.setor_id && d.setor_id !== loc.setor_id) return 'O local não pertence ao setor escolhido';
+  if (!loc.setor_id) return `O local "${loc.nome}" está sem setor: vincule em Cadastros`;
+  if (d.setor_id !== loc.setor_id) return 'O local não pertence ao setor escolhido';
   if (!ESTADOS_OK.includes(d.estado_conservacao)) return 'Estado de conservação inválido';
   return null;
 }
@@ -748,7 +785,8 @@ function salvarAlteracao(dados, email) {
   if (muda('grupo_id') || muda('subgrupo_id')) {
     const sg = lerLinhaPorId('Subgrupos', sNovo);
     if (!lerLinhaPorId('Grupos', gNovo) || !sg) return { ok: false, erro: 'Grupo ou subgrupo inválido' };
-    if (sg.grupo_id && sg.grupo_id !== gNovo) return { ok: false, erro: 'O subgrupo não pertence ao grupo escolhido' };
+    if (!sg.grupo_id) return { ok: false, erro: `O subgrupo "${sg.nome}" está sem grupo: vincule em Cadastros` };
+    if (sg.grupo_id !== gNovo) return { ok: false, erro: 'O subgrupo não pertence ao grupo escolhido' };
   }
   const alteracoes = {};
   const camposEditaveis = [
@@ -798,7 +836,8 @@ function salvarTransferencia(dados, email) {
   if (bem.local_id === dados.local_destino_id) return { ok: false, erro: 'Bem já está neste local' };
   const locDest = dados.local_destino_id && lerLinhaPorId('Locais', dados.local_destino_id);
   if (!locDest) return { ok: false, erro: 'Local de destino inválido' };
-  if (locDest.setor_id) dados.setor_destino_id = locDest.setor_id;
+  if (!locDest.setor_id) return { ok: false, erro: `O local "${locDest.nome}" está sem setor: vincule em Cadastros` };
+  dados.setor_destino_id = locDest.setor_id;
 
   const header = abaBens.getRange(1, 1, 1, abaBens.getLastColumn()).getValues()[0];
   const colSetor = header.indexOf('setor_id') + 1;

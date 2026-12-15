@@ -191,13 +191,19 @@ async function _htmlFormTransferencia(bemInicial) {
 
     ${formCard('Destino', 'local', 'roxo', `
     <div class="campo-grupo">
+      <label class="campo-label">Setor *</label>
+      <input type="text" id="trf-setor-dest" class="campo-input" placeholder="Buscar setor..." autocomplete="off"
+        oninput="buscaCadastroGenerico('setor',this.value,'trf-setor-lista',_trfSetor)">
+      <input type="hidden" id="trf-setor-id">
+      <div id="trf-setor-lista" class="lista-sugestoes"></div>
+    </div>
+    <div class="campo-grupo">
       <label class="campo-label">Local *</label>
       <input type="text" id="trf-local-dest" class="campo-input" placeholder="Buscar local..." autocomplete="off"
-        oninput="buscaCadastroGenerico('local',this.value,'trf-local-lista',(id,nome,item)=>{document.getElementById('trf-local-id').value=id;document.getElementById('trf-local-dest').value=nome;document.getElementById('trf-setor-id').value=item?.setor_id||'';document.getElementById('trf-local-lista').innerHTML=''})">
+        oninput="buscaCadastroGenerico('local',this.value,'trf-local-lista',_trfLocal)">
       <input type="hidden" id="trf-local-id">
-      <input type="hidden" id="trf-setor-id">
       <div id="trf-local-lista" class="lista-sugestoes"></div>
-      <p class="form-dica">O setor vem junto com o local.</p>
+      <p class="form-dica">Escolhido o setor, aparecem só os locais dele.</p>
     </div>`)}
 
     ${formCard('Detalhes', 'lapis', 'azul', `
@@ -216,6 +222,18 @@ async function _htmlFormTransferencia(bemInicial) {
     </button>
     <div style="height:20px"></div>
   `;
+}
+
+function _trfSetor(id, nome) {
+  const el = k => document.getElementById(k);
+  if (el('trf-setor-id').value !== id) { el('trf-local-id').value = ''; el('trf-local-dest').value = ''; }
+  el('trf-setor-id').value = id; el('trf-setor-dest').value = nome; el('trf-setor-lista').innerHTML = '';
+}
+function _trfLocal(id, nome, item) {
+  if (item?.setor_id) _trfSetor(item.setor_id, item._setorNome || '');
+  document.getElementById('trf-local-id').value = id;
+  document.getElementById('trf-local-dest').value = nome;
+  document.getElementById('trf-local-lista').innerHTML = '';
 }
 
 // Cartãozinho de um bem escolhido (formulários)
@@ -256,9 +274,10 @@ async function _salvarTransferencia() {
   if (!bemId) { mostrarToast('Selecione o bem a transferir', 'erro'); return; }
   if (!localDestId) { mostrarToast('Selecione o local de destino', 'erro'); return; }
 
+  const destino = ((await cacheLer('locais')) || []).find(l => l.id === localDestId);
   await enfileirar('TRANSFERENCIA', {
     bem_id: bemId,
-    setor_destino_id: document.getElementById('trf-setor-id')?.value || '',
+    setor_destino_id: destino?.setor_id || document.getElementById('trf-setor-id')?.value || '',
     local_destino_id: localDestId,
     motivo: document.getElementById('trf-motivo')?.value.trim() || '',
     data: document.getElementById('trf-data')?.value || diaLocal(),

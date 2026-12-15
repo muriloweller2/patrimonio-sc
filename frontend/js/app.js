@@ -885,6 +885,10 @@ async function _salvarIncorporacao(fazerOutra) {
   if (!d.setor_id)           { mostrarToast('Selecione o setor', 'erro'); return; }
   if (!d.local_id)           { mostrarToast('Selecione o local', 'erro'); return; }
   if (!d.estado_conservacao) { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
+  for (const [tipo, id, paiId] of [['subgrupo', d.subgrupo_id, d.grupo_id], ['local', d.local_id, d.setor_id]]) {
+    const x = ((await cacheLer(_CAD_CHAVE[tipo])) || []).find(i => i.id === id);
+    if (x && x[_CAD_PAI[tipo].campo] !== paiId) { mostrarToast(`O ${tipo} "${x.nome}" não é deste ${_CAD_PAI[tipo].tipo}: escolha de novo`, 'erro'); return; }
+  }
   const fotos = obterFotosForm();
   if (d.sem_numero && !fotos.length) {
     // rascunho já enviado: vale a foto que está no Drive
@@ -960,11 +964,6 @@ function selecionarCadastro(tipo, id, nome) {
   if (inp) inp.value = nome;
   if (hid) hid.value = id;
   if (lst) lst.innerHTML = '';
-}
-
-async function criarCadastro(tipo, nome) {
-  const item = await salvarNovoCadastro(tipo, nome);
-  if (item) selecionarCadastro(tipo, item.id, item.nome);
 }
 
 // abrirCameraIncorporacao, abrirCamera, fecharCamera → camera.js

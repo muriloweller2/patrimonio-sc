@@ -127,6 +127,7 @@ Vale para **Setor, Local, Grupo, Subgrupo, Empresa de manutenção, Responsável
 
 **Regras:**
 - **Aviso de parecido:** se tentar criar `Cadeiras` e já existir `Cadeira`, perguntar "Já existe Cadeira, quer usar esse?" **antes** de criar.
+- **Elo obrigatório (decisão do usuário, 15/12/2026):** todo subgrupo pertence a um grupo e todo local a um setor; não se salva sem o pai. Com o grupo/setor escolhido, a lista do filho mostra **só o que é dele**. Os soltos não aparecem nas buscas e são vinculados em Cadastros. O mesmo nome pode existir em pais diferentes. Mudou o pai, os bens acompanham.
 - **Subgrupo sem grupo escolhido:** a busca procura em **todos os grupos**. Ao tocar em `Cadeira · Móveis`, **preenche grupo e subgrupo juntos**. O mesmo vale para **Local → Setor**.
 - Funciona **sem internet**: a lista fica no celular, e o que for criado sobe depois.
 - Uma tela separada de **Cadastros** permite renomear, juntar duplicados e desativar. **Não se apaga** item em uso por algum bem.

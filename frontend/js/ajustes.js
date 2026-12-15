@@ -262,9 +262,16 @@ function _ajSetor(id, nome) {
   salvarAjuste('setor_id', id); salvarAjuste('setor_nome', nome);
   document.getElementById('aj-setor').value = nome;
   document.getElementById('aj-setor-lista').innerHTML = '';
+  // o local padrão era de outro setor: escolher de novo
+  cacheLer('locais').then(ls => {
+    if (!ajuste('local_id') || (ls || []).find(l => l.id === ajuste('local_id'))?.setor_id === id) return;
+    salvarAjuste('local_id', ''); salvarAjuste('local_nome', '');
+    const el = document.getElementById('aj-local'); if (el) el.value = '';
+  });
 }
 
-function _ajLocal(id, nome) {
+function _ajLocal(id, nome, item) {
+  if (item?.setor_id) { salvarAjuste('setor_id', item.setor_id); salvarAjuste('setor_nome', item._setorNome || ''); }
   salvarAjuste('local_id', id); salvarAjuste('local_nome', nome);
   document.getElementById('aj-local').value = nome;
   document.getElementById('aj-local-lista').innerHTML = '';

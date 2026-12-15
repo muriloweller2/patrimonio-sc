@@ -27,7 +27,7 @@ async function _htmlLevEscolhaLocal() {
     <p class="form-intro">Escolha uma vez onde você está. Tudo o que registrar depois fica neste local.</p>
     ${formCard('Onde você está', 'local', 'azul', `
       <div class="campo-grupo">
-        <label>Setor</label>
+        <label>Setor *</label>
         <input type="text" id="lev-setor" class="campo-input" placeholder="Buscar setor..." autocomplete="off"
           oninput="buscaCadastroGenerico('setor',this.value,'lev-setor-lista',_levSelecionarSetor)">
         <input type="hidden" id="lev-setor-id">
@@ -45,13 +45,16 @@ async function _htmlLevEscolhaLocal() {
 }
 
 function _levSelecionarSetor(id, nome) {
+  // trocou o setor: o local era de outro
+  if (_lev.setorId !== id && document.getElementById('lev-local-id')?.value) _levSelecionarLocal('', '');
   _lev.setorId = id; _lev.setorNome = nome;
   document.getElementById('lev-setor').value = nome;
   document.getElementById('lev-setor-id').value = id;
   document.getElementById('lev-setor-lista').innerHTML = '';
 }
 
-function _levSelecionarLocal(id, nome) {
+function _levSelecionarLocal(id, nome, item) {
+  if (item?.setor_id) _levSelecionarSetor(item.setor_id, item._setorNome || '');
   _lev.localId = id; _lev.localNome = nome;
   document.getElementById('lev-local').value = nome;
   document.getElementById('lev-local-id').value = id;
@@ -78,10 +81,11 @@ async function _htmlLevScan() {
   const subgrupos = (await cacheLer('subgrupos')) || [];
   const grupos = (await cacheLer('grupos')) || [];
   const favIds = _lev.subgruposFav.slice(0, 8);
-  const favSubs = favIds.map(id => subgrupos.find(s => s.id === id)).filter(Boolean);
+  const ligado = s => s && _cadAtivo(s) && grupos.some(g => g.id === s.grupo_id && _cadAtivo(g)); // só subgrupo com grupo
+  const favSubs = favIds.map(id => subgrupos.find(s => s.id === id)).filter(ligado);
   if (favSubs.length < 6) {
     const extra = subgrupos
-      .filter(s => !favIds.includes(s.id) && s.ativo !== false)
+      .filter(s => !favIds.includes(s.id) && ligado(s))
       .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
       .slice(0, 6 - favSubs.length);
     favSubs.push(...extra);

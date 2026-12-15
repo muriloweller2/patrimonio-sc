@@ -70,21 +70,10 @@ async function _renderCadTab() {
     return;
   }
 
-  // Para subgrupos e locais, buscar o pai
-  const grupos = _cadTab === 'subgrupos' ? (await cacheLer('grupos')) || [] : [];
-  const setores = _cadTab === 'locais' ? (await cacheLer('setores')) || [] : [];
-
   const icTab = { setores: 'hospital', locais: 'local', grupos: 'pastas', subgrupos: 'pasta', empresas: 'caixa', transportadoras: 'caminhao', responsaveisFinanceiro: 'usuario' }[_cadTab] || 'pasta';
-  lista.innerHTML = `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-azul">${ic(icTab)}</span><span>${_cadNomes[_cadTab] || ''}</span><span class="form-card-sub">${filtrados.length}</span></div>` + filtrados.map(item => {
+  const cartao = (titulo, icone, cor, itens, botao = '') => `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-${cor}">${ic(icone)}</span><span>${escHTML(titulo)}</span><span class="form-card-sub">${itens.length}</span>${botao}</div>${itens.map(linha).join('')}</section>`;
+  const linha = item => {
     let extra = '';
-    if (_cadTab === 'subgrupos' && item.grupo_id) {
-      const g = grupos.find(g => g.id === item.grupo_id);
-      if (g) extra = `<div class="cad-sub">${escHTML(g.nome)}</div>`;
-    }
-    if (_cadTab === 'locais' && item.setor_id) {
-      const s = setores.find(s => s.id === item.setor_id);
-      if (s) extra = `<div class="cad-sub">${escHTML(s.nome)}</div>`;
-    }
     const comGente = tab === 'empresas' || tab === 'transportadoras';
     if (comGente) {
       const gente = _cadGente(pessoas, item.id, tab);
@@ -101,27 +90,51 @@ async function _renderCadTab() {
         <button onclick="_cadDesativar('${item.id}','${escHTML(item.nome).replace(/'/g,"\\'")}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
       </div>
     `;
-  }).join('') + '</section>';
+  };
+  const tipo = _cadTipos[tab], pai = _CAD_PAI[tipo];
+  if (!pai) { lista.innerHTML = cartao(_cadNomes[tab] || '', icTab, 'azul', filtrados); return; }
+
+  // Subgrupos dentro do seu grupo, locais dentro do seu setor; os soltos primeiro, para vincular
+  const pais = await _cadPais(tipo);
+  if (tab !== _cadTab) return;
+  const soltos = filtrados.filter(i => _cadSemPai(tipo, i, pais));
+  let html = '';
+  if (soltos.length) {
+    const ops = await _cadOpcoesPai(tipo, '');
+    html = `<section class="form-card cad-card"><div class="form-card-tit"><span class="form-card-ic c-laranja">${ic('alerta')}</span><span>Sem ${pai.tipo}: escolha</span><span class="form-card-sub">${soltos.length}</span></div>
+      <p class="form-dica" style="margin:0 0 6px">Enquanto não tiver ${pai.tipo}, não aparece nas buscas dos formulários.</p>
+      ${soltos.map(i => `<div class="cad-item" style="flex-wrap:wrap"><div class="cad-item-txt"><div class="cad-nome">${escHTML(i.nome)}</div></div>
+        <button onclick="_cadDesativar('${i.id}')" class="btn-icone cad-desativar" title="Desativar">${ic('lixeira')}</button>
+        <select class="campo-input" style="width:100%" onchange="_cadVincular('${i.id}', this)">${ops}</select></div>`).join('')}</section>`;
+  }
+  const porPai = {};
+  filtrados.forEach(i => { if (!_cadSemPai(tipo, i, pais)) (porPai[i[pai.campo]] = porPai[i[pai.campo]] || []).push(i); });
+  html += Object.keys(porPai).sort((a, b) => normalizar(pais[a].nome).localeCompare(normalizar(pais[b].nome)))
+    .map(id => cartao(pais[id].nome, icTab, 'azul', porPai[id], `<button class="btn-icone" style="margin-left:8px" title="Novo em ${escHTML(pais[id].nome)}" onclick="_cadNovo('${id}')">${ic('mais')}</button>`)).join('');
+  lista.innerHTML = html;
 }
 
-function _cadNovo() {
+async function _cadVincular(id, sel) {
+  const tipo = _cadTipos[_cadTab], paiId = sel.value;
+  const item = ((await cacheLer(_cadChaves[_cadTab])) || []).find(i => i.id === id);
+  if (!item || !paiId) return;
+  const dup = await cadastroDuplicado(tipo, item.nome, id, undefined, paiId);
+  if (dup && dup[_CAD_PAI[tipo].campo] === paiId) { sel.value = ''; mostrarToast(`Já existe "${dup.nome}" nesse ${_CAD_PAI[tipo].tipo}`, 'erro'); return; }
+  sel.disabled = true;
+  try { await _cadGravarPai(tipo, item, item.nome, paiId); }
+  catch (e) { sel.disabled = false; sel.value = ''; mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
+  mostrarToast(`"${item.nome}" vinculado ✓`, 'ok');
+  _renderCadTab();
+}
+
+async function _cadNovo(paiId = '') {
   if (_cadTipos[_cadTab] === 'pessoa') { _pessoaForm('', _cadTab === 'pessoas' ? VINC_HOSPITAL : ''); return; }
   const nomeTipo = _cadTipos[_cadTab] || 'item';
   const nomeLabel = _cadNomes[_cadTab] || 'Item';
-  const extraHtml = _cadTab === 'locais' ? `
+  const extraHtml = _CAD_PAI[nomeTipo] ? `
     <div class="campo-grupo">
-      <label class="campo-label">Setor (opcional)</label>
-      <input id="cad-novo-setor" type="text" class="campo-input" placeholder="Buscar setor..."
-        oninput="buscaCadastroGenerico('setor',this.value,'cad-setor-lista',(id,nome)=>{document.getElementById('cad-novo-setor').value=nome;document.getElementById('cad-novo-setor-id').value=id;document.getElementById('cad-setor-lista').innerHTML=''})">
-      <input type="hidden" id="cad-novo-setor-id">
-      <div id="cad-setor-lista" class="lista-sugestoes"></div>
-    </div>` : _cadTab === 'subgrupos' ? `
-    <div class="campo-grupo">
-      <label class="campo-label">Grupo (opcional)</label>
-      <input id="cad-novo-grupo" type="text" class="campo-input" placeholder="Buscar grupo..."
-        oninput="buscaCadastroGenerico('grupo',this.value,'cad-grupo-lista',(id,nome)=>{document.getElementById('cad-novo-grupo').value=nome;document.getElementById('cad-novo-grupo-id').value=id;document.getElementById('cad-grupo-lista').innerHTML=''})">
-      <input type="hidden" id="cad-novo-grupo-id">
-      <div id="cad-grupo-lista" class="lista-sugestoes"></div>
+      <label class="campo-label">${_cadPaiRot(nomeTipo)} *</label>
+      <select id="cad-novo-pai" class="campo-input">${await _cadOpcoesPai(nomeTipo, paiId)}</select>
     </div>` : '';
 
   abrirModal(`
@@ -146,23 +159,29 @@ function _cadNovo() {
 async function _cadSalvarNovo() {
   const tipo = _cadTipos[_cadTab];
   const nome = document.getElementById('cad-novo-nome')?.value;
-  const pai = document.getElementById('cad-novo-setor-id')?.value || document.getElementById('cad-novo-grupo-id')?.value || '';
+  const pai = document.getElementById('cad-novo-pai')?.value || '';
   const item = await salvarNovoCadastro(tipo, nome, pai);
   if (!item || item._existente) return;
   fecharModal();
   _renderCadTab();
 }
 
-function _cadRenomear(id, nomeAtual) {
+async function _cadRenomear(id, nomeAtual) {
+  const tipo = _cadTipos[_cadTab], pai = _CAD_PAI[tipo];
+  const item = ((await cacheLer(_cadChaves[_cadTab])) || []).find(i => i.id === id) || {};
+  const campoPai = pai ? `<div class="campo-grupo"><label class="campo-label">${_cadPaiRot(tipo)} *</label>
+      <select id="cad-ren-pai" class="campo-input">${await _cadOpcoesPai(tipo, item[pai.campo])}</select>
+      <p class="form-dica">Se mudar, os bens deste ${_CAD_ROTULO[tipo]} acompanham.</p></div>` : '';
   abrirModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-      <h3>Renomear</h3>
+      <h3>${pai ? 'Editar ' + _CAD_ROTULO[tipo] : 'Renomear'}</h3>
       <button onclick="fecharModal()" class="btn-icone">${ic('fechar')}</button>
     </div>
     <div class="campo-grupo">
       <input id="cad-ren-nome" type="text" class="campo-input" value="${escHTML(nomeAtual)}"
         onkeydown="if(event.key==='Enter')_cadSalvarRenome('${id}')">
     </div>
+    ${campoPai}
     <div style="display:flex;gap:8px">
       <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
       <button class="btn-primario btn-incorporar" style="flex:1" onclick="_cadSalvarRenome('${id}')">Salvar</button>
@@ -179,8 +198,17 @@ async function _cadSalvarRenome(id) {
   const itens = (await cacheLer(chave)) || [];
   const item = itens.find(i => i.id === id);
   if (!item) { mostrarToast('Item não encontrado', 'erro'); return; }
-  const dup = await cadastroDuplicado(_cadTipos[_cadTab], nome, id);
+  const tipo = _cadTipos[_cadTab], pai = _CAD_PAI[tipo];
+  const paiId = document.getElementById('cad-ren-pai')?.value || '';
+  if (pai && !paiId) { mostrarToast(`Escolha o ${pai.tipo}`, 'erro'); return; }
+  const dup = await cadastroDuplicado(tipo, nome, id, undefined, paiId);
   if (dup) { mostrarToast(`Já existe "${dup.nome}"`, 'erro'); return; }
+  if (pai) {
+    try { await _cadGravarPai(tipo, item, nome, paiId); }
+    catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
+    fecharModal(); mostrarToast(`"${nome}" salvo ✓`, 'ok'); _renderCadTab();
+    return;
+  }
   try { await salvarCadastro(_cadTipos[_cadTab], { ...item, nome }); }
   catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
   item.nome = nome;
@@ -196,6 +224,11 @@ async function _cadDesativar(id, nome) {
   const item = itens.find(i => i.id === id);
   if (!item) return;
   nome = item.nome;
+  const tipoFilho = { setores: 'local', grupos: 'subgrupo' }[_cadTab];
+  if (tipoFilho) {
+    const n = ((await cacheLer(_CAD_CHAVE[tipoFilho])) || []).filter(x => _cadAtivo(x) && x[_CAD_PAI[tipoFilho].campo] === id).length;
+    if (n) { mostrarToast(`"${nome}" tem ${n} ${tipoFilho === 'local' ? (n > 1 ? 'locais' : 'local') : 'subgrupo' + (n > 1 ? 's' : '')}: mude ou desative antes`, 'erro'); return; }
+  }
   if (!confirm(`Desativar "${nome}"? O item não aparecerá mais nas buscas.`)) return;
   try { await salvarCadastro(_cadTipos[_cadTab], { ...item, ativo: false }); }
   catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
@@ -371,12 +404,57 @@ const _cadNovoRot = (tipo, maiusc) => `${maiusc ? 'N' : 'n'}ov${_CAD_FEM.has(tip
 // cadastro "pai": subgrupo pertence a um grupo, local pertence a um setor
 const _CAD_PAI = { subgrupo: { tipo: 'grupo', campo: 'grupo_id' }, local: { tipo: 'setor', campo: 'setor_id' } };
 
+// Campo do formulário que guarda o pai já escolhido: a lista do filho só mostra o que é dele
+const _valCampo = id => () => document.getElementById(id)?.value || '';
+const _CAD_PAI_ESCOLHIDO = {
+  'inc-subgrupo-lista': _valCampo('inc-grupo-id'), 'inc-local-lista': _valCampo('inc-setor-id'),
+  'alt-subgrupo-lista': _valCampo('alt-grupo-id'), 'lev-local-lista': _valCampo('lev-setor-id'),
+  'trf-local-lista': _valCampo('trf-setor-id'), 'aj-local-lista': () => ajuste('setor_id') || '',
+};
+// Pais ativos por id
+async function _cadPais(tipo) {
+  const m = {};
+  if (_CAD_PAI[tipo]) ((await cacheLer(_CAD_CHAVE[_CAD_PAI[tipo].tipo])) || []).filter(_cadAtivo).forEach(p => { m[p.id] = p; });
+  return m;
+}
+const _cadSemPai = (tipo, item, pais) => !!_CAD_PAI[tipo] && !pais[item[_CAD_PAI[tipo].campo]];
+// Item com o nome do pai junto (os formulários preenchem os dois campos)
+async function _cadComPai(tipo, item) {
+  if (!_CAD_PAI[tipo]) return item;
+  const nome = (await _cadPais(tipo))[item[_CAD_PAI[tipo].campo]]?.nome || '';
+  return { ...item, [tipo === 'subgrupo' ? '_grupoNome' : '_setorNome']: nome };
+}
+async function _cadOpcoesPai(tipo, atual) {
+  return '<option value="">Escolha...</option>' + Object.values(await _cadPais(tipo))
+    .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)))
+    .map(p => `<option value="${p.id}" ${p.id === atual ? 'selected' : ''}>${escHTML(p.nome)}</option>`).join('');
+}
+const _cadPaiRot = tipo => _CAD_PAI[tipo].tipo === 'grupo' ? 'Grupo' : 'Setor';
+
+// Liga um subgrupo a um grupo, ou um local a um setor. Os bens dele acompanham (o servidor faz o mesmo).
+async function _cadGravarPai(tipo, item, nome, paiId) {
+  const campo = _CAD_PAI[tipo].campo, bens = (await cacheLer('bens')) || [];
+  const dele = bens.filter(b => b[tipo + '_id'] === item.id && b[campo] !== paiId);
+  if (item[campo] !== paiId && !_servidorTem('2026-12-15b')) throw new Error('atualize o Codigo.gs e toque em Sincronizar');
+  await salvarCadastro(tipo, { ...item, nome, [campo]: paiId });
+  const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
+  const i = itens.findIndex(x => x.id === item.id);
+  if (i >= 0) itens[i] = { ...itens[i], nome, [campo]: paiId };
+  await cacheSalvar(_CAD_CHAVE[tipo], itens);
+  if (dele.length) { dele.forEach(b => { b[campo] = paiId; }); await cacheSalvar('bens', bens); }
+  if (typeof carregarCacheBusca === 'function') carregarCacheBusca();
+  return { ...item, nome, [campo]: paiId };
+}
+
 // Já existe item ativo com o mesmo nome (ignora maiúsculas e acentos)?
 // Pessoas: o mesmo nome pode existir em empresas diferentes (João da Vivamed, João da ClinicalMed)
-async function cadastroDuplicado(tipo, nome, ignorarId, empresaId) {
+// Subgrupo e local: o nome só não pode repetir dentro do mesmo grupo/setor (RECEPÇÃO pode existir em vários setores)
+async function cadastroDuplicado(tipo, nome, ignorarId, empresaId, paiId) {
   const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
   const n = normalizar(nome).replace(/\s+/g, ' ').trim();
+  const campo = _CAD_PAI[tipo]?.campo;
   return itens.find(i => i.ativo !== false && i.ativo !== 'FALSE' && i.id !== ignorarId &&
+    !(campo && paiId && i[campo] && i[campo] !== paiId) &&
     !(tipo === 'pessoa' && empresaId && i.empresa_id && i.empresa_id !== empresaId) &&
     normalizar(i.nome).replace(/\s+/g, ' ').trim() === n) || null;
 }
@@ -386,7 +464,8 @@ let _cadUltimoErro = '';
 async function salvarNovoCadastro(tipo, nome, paiId) {
   nome = String(nome || '').trim().replace(/\s+/g, ' ');
   if (!nome) { mostrarToast('Informe o nome', 'erro'); return null; }
-  const dup = await cadastroDuplicado(tipo, nome);
+  if (_CAD_PAI[tipo] && !paiId) { mostrarToast(`Escolha o ${_CAD_PAI[tipo].tipo}`, 'erro'); return null; }
+  const dup = await cadastroDuplicado(tipo, nome, undefined, undefined, paiId);
   if (dup) { mostrarToast(`Já existe ${_CAD_ROTULO[tipo]} "${dup.nome}"`, 'erro'); return { ...dup, _existente: true }; }
   const dados = { id: crypto.randomUUID(), nome, ativo: true };
   if (_CAD_PAI[tipo] && paiId) dados[_CAD_PAI[tipo].campo] = paiId;
@@ -396,7 +475,7 @@ async function salvarNovoCadastro(tipo, nome, paiId) {
     // a planilha já tinha (salvo em outro aparelho, ou a resposta anterior se perdeu): usa o que está lá
     if (/^Já existe/.test(e.message)) {
       await carregarTudo().catch(() => {});
-      const la = await cadastroDuplicado(tipo, nome);
+      const la = await cadastroDuplicado(tipo, nome, undefined, undefined, paiId);
       if (la) { mostrarToast(`"${la.nome}" já estava cadastrado ✓`, 'ok'); return la; }
     }
     mostrarToast('Erro ao salvar: ' + e.message, 'erro');
@@ -417,13 +496,9 @@ async function abrirNovoCadastro(tipo, nomeInicial = '', onCriado) {
   const pai = _CAD_PAI[tipo];
   let opcoesPai = '';
   if (pai) {
-    const itens = ((await cacheLer(_CAD_CHAVE[pai.tipo])) || []).filter(i => i.ativo !== false)
-      .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
     opcoesPai = `<div class="campo-grupo">
-      <label class="campo-label">${pai.tipo === 'grupo' ? 'Grupo' : 'Setor'} (opcional)</label>
-      <select id="novo-cad-pai" class="campo-input"><option value="">—</option>
-        ${itens.map(i => `<option value="${i.id}">${escHTML(i.nome)}</option>`).join('')}
-      </select></div>`;
+      <label class="campo-label">${_cadPaiRot(tipo)} *</label>
+      <select id="novo-cad-pai" class="campo-input" onchange="_novoCadAviso('${tipo}')">${await _cadOpcoesPai(tipo, '')}</select></div>`;
   }
   window._novoCadCb = onCriado;
   abrirModal(`
@@ -450,8 +525,8 @@ async function _novoCadAviso(tipo) {
   const nome = document.getElementById('novo-cad-nome')?.value || '';
   const el = document.getElementById('novo-cad-aviso');
   if (!el) return;
-  const dup = nome.trim() ? await cadastroDuplicado(tipo, nome) : null;
-  el.textContent = dup ? `⚠️ Já existe "${dup.nome}" — não é possível repetir o nome` : '';
+  const dup = nome.trim() ? await cadastroDuplicado(tipo, nome, undefined, undefined, document.getElementById('novo-cad-pai')?.value) : null;
+  el.textContent = dup ? `⚠️ Já existe "${dup.nome}" — não é possível repetir o nome${_CAD_PAI[tipo] ? ` no mesmo ${_CAD_PAI[tipo].tipo}` : ''}` : '';
 }
 
 async function _novoCadSalvar(tipo) {
@@ -477,11 +552,11 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
   _buscaTipos[listaId] = tipo;
 
   const itens = (await cacheLer(_CAD_CHAVE[tipo])) || [];
-  const grupos = tipo === 'subgrupo' ? (await cacheLer('grupos')) || [] : [];
-  const setores = tipo === 'local' ? (await cacheLer('setores')) || [] : [];
+  // Subgrupo e local: só os do grupo/setor escolhido; sem escolha, todos (o pai vem junto). Os soltos não aparecem.
+  const pai = _CAD_PAI[tipo], pais = await _cadPais(tipo), paiId = pai ? (_CAD_PAI_ESCOLHIDO[listaId]?.() || '') : '';
   const norm = normalizar(texto.trim());
   const encontrados = itens
-    .filter(i => i.ativo !== false && (!norm || normalizar(i.nome).includes(norm)))
+    .filter(i => _cadAtivo(i) && !_cadSemPai(tipo, i, pais) && (!paiId || i[pai.campo] === paiId) && (!norm || normalizar(i.nome).includes(norm)))
     .sort((a, b) => {
       // começa com o texto primeiro, depois alfabético
       const ia = normalizar(a.nome).startsWith(norm) ? 0 : 1, ib = normalizar(b.nome).startsWith(norm) ? 0 : 1;
@@ -490,9 +565,7 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
     .slice(0, norm ? 30 : 100);
 
   _buscaItens[listaId] = encontrados.map(i => {
-    if (tipo === 'subgrupo' && i.grupo_id) return { ...i, _grupoNome: grupos.find(g => g.id === i.grupo_id)?.nome || '' };
-    if (tipo === 'local' && i.setor_id) return { ...i, _setorNome: setores.find(s => s.id === i.setor_id)?.nome || '' };
-    return i;
+    return pai ? { ...i, [tipo === 'subgrupo' ? '_grupoNome' : '_setorNome']: pais[i[pai.campo]].nome } : i;
   });
   const exato = texto.trim() && encontrados.some(i => normalizar(i.nome).trim() === norm);
   const rot = _CAD_ROTULO[tipo] || tipo;
@@ -500,10 +573,10 @@ async function buscaCadastroGenerico(tipo, texto, listaId, onSelect) {
 
   lista.innerHTML = botaoNovo + _buscaItens[listaId].map((item, idx) => {
     let extra = '';
-    if (item._grupoNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._grupoNome)}</span>`;
-    if (item._setorNome) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._setorNome)}</span>`;
+    if (item._grupoNome && !paiId) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._grupoNome)}</span>`;
+    if (item._setorNome && !paiId) extra = ` · <span style="opacity:.5;font-size:calc(12px * var(--ft, 1))">${escHTML(item._setorNome)}</span>`;
     return `<div class="sugestao-item" onclick="_buscaCbIdx('${listaId}',${idx})">${escHTML(item.nome)}${extra}</div>`;
-  }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">${_CAD_FEM.has(tipo) ? 'Nenhuma' : 'Nenhum'} ${rot} ${_CAD_FEM.has(tipo) ? 'encontrada' : 'encontrado'}</div>` : '');
+  }).join('') + (encontrados.length === 0 ? `<div class="sugestao-item" style="opacity:.6;cursor:default">${_CAD_FEM.has(tipo) ? 'Nenhuma' : 'Nenhum'} ${rot} ${_CAD_FEM.has(tipo) ? 'encontrada' : 'encontrado'}${paiId && pais[paiId] ? ` em ${escHTML(pais[paiId].nome)}` : ''}</div>` : '');
 }
 
 function _buscaCbIdx(listaId, idx) {
@@ -524,11 +597,8 @@ async function _buscaNovoInline(listaId) {
   const pai = _CAD_PAI[tipo];
   let selPai = '';
   if (pai) {
-    const itens = ((await cacheLer(_CAD_CHAVE[pai.tipo])) || []).filter(i => i.ativo !== false)
-      .sort((a, b) => normalizar(a.nome).localeCompare(normalizar(b.nome)));
-    selPai = `<select id="${listaId}-novo-pai" class="campo-input" style="margin-top:6px">
-      <option value="">${pai.tipo === 'grupo' ? 'Grupo' : 'Setor'} (opcional)</option>
-      ${itens.map(i => `<option value="${i.id}">${escHTML(i.nome)}</option>`).join('')}</select>`;
+    selPai = `<label class="campo-label" style="display:block;margin-top:8px">${_cadPaiRot(tipo)} *</label>
+      <select id="${listaId}-novo-pai" class="campo-input" onchange="_buscaNovoAviso('${listaId}')">${await _cadOpcoesPai(tipo, _CAD_PAI_ESCOLHIDO[listaId]?.() || '')}</select>`;
   }
   lista.innerHTML = `<div class="sugestao-novo-form" onclick="event.stopPropagation()">
     <div style="font-weight:600;margin-bottom:6px">${_cadNovoRot(tipo, true)}</div>
@@ -546,13 +616,22 @@ async function _buscaNovoInline(listaId) {
 async function _buscaNovoAviso(listaId) {
   const nome = document.getElementById(`${listaId}-novo-nome`)?.value || '';
   const el = document.getElementById(`${listaId}-novo-aviso`);
-  const dup = nome.trim() ? await cadastroDuplicado(_buscaTipos[listaId], nome) : null;
+  const dup = nome.trim() ? await cadastroDuplicado(_buscaTipos[listaId], nome, undefined, undefined, document.getElementById(`${listaId}-novo-pai`)?.value) : null;
   if (el) el.innerHTML = dup ? `⚠️ Já existe "${escHTML(dup.nome)}" — <a href="#" onclick="event.preventDefault();_buscaUsarExistente('${listaId}','${dup.id}')">usar este</a>` : '';
 }
 
 async function _buscaUsarExistente(listaId, id) {
-  const item = ((await cacheLer(_CAD_CHAVE[_buscaTipos[listaId]])) || []).find(i => i.id === id);
+  const tipo = _buscaTipos[listaId];
+  let item = ((await cacheLer(_CAD_CHAVE[tipo])) || []).find(i => i.id === id);
   const lista = document.getElementById(listaId);
+  // estava solto: passa a ser do grupo/setor escolhido
+  if (item && _cadSemPai(tipo, item, await _cadPais(tipo))) {
+    const paiId = document.getElementById(`${listaId}-novo-pai`)?.value || '';
+    if (!paiId) { mostrarToast(`Escolha o ${_CAD_PAI[tipo].tipo}`, 'erro'); return; }
+    try { item = await _cadGravarPai(tipo, item, item.nome, paiId); }
+    catch (e) { mostrarToast('Erro ao salvar: ' + e.message, 'erro'); return; }
+  }
+  if (item) item = await _cadComPai(tipo, item);
   if (lista) lista.innerHTML = '';
   if (item) _buscaCallbacks[listaId]?.(item.id, item.nome, item);
 }
@@ -579,18 +658,7 @@ async function _buscaNovoSalvar(listaId) {
   }
   if (!lista.isConnected) return; // saiu da tela: o cadastro já está na lista
   lista.innerHTML = '';
-  cb?.(item.id, item.nome, item);
-  return;
-  _buscaCallbacks[listaId]?.(item.id, item.nome, item);
-}
-
-// compatibilidade
-async function criarCadastroGenerico(tipo, nome, listaId) {
-  const item = await salvarNovoCadastro(tipo, nome);
-  if (!item) return;
-  const lista = document.getElementById(listaId);
-  if (lista) lista.innerHTML = '';
-  _buscaCallbacks[listaId]?.(item.id, item.nome, item);
+  cb?.(item.id, item.nome, await _cadComPai(tipo, item));
 }
 
 // Mudou o texto à mão: a escolha anterior deixa de valer (senão salvava o item antigo sem avisar)
