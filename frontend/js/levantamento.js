@@ -143,14 +143,14 @@ function _levAtualizarBemAtual() {
     div.innerHTML = `<div class="lev-atual">
       ${f ? `<img src="${f.url_editada || f.url_local}" class="lev-atual-foto">` : `<span class="lev-atual-foto c-azul">${ic('caixa')}</span>`}
       <div class="bem-mini-txt">
-        <div class="lev-atual-num">${escHTML(_levAtual.patrimonio || 'Sem placa')}</div>
+        <div class="lev-atual-num">${escHTML(_levAtual.patrimonio || SEM_NUM)}</div>
         ${_levAtual.subgrupoNome ? `<div class="bem-mini-desc">${escHTML(_levAtual.subgrupoNome)}</div>` : ''}
         ${_levAtual.fotos.length ? `<div class="bem-mini-desc">${_levAtual.fotos.length} foto(s)</div>` : ''}
       </div>
       <button onclick="_levLimparAtual()" class="bem-mini-x" title="Descartar">${ic('fechar')}</button>
     </div>`;
   } else {
-    div.innerHTML = `<div class="form-vazio" style="margin-bottom:0">Escaneie a plaqueta. Sem placa? Tire uma foto ou escolha o tipo e salve</div>`;
+    div.innerHTML = `<div class="form-vazio" style="margin-bottom:0">Escaneie a plaqueta. Sem Nº de Patrimônio? Tire uma foto ou escolha o tipo e salve</div>`;
   }
 }
 
@@ -161,7 +161,7 @@ function _levLimparAtual() {
   _levAtualizarSalvarBtn();
 }
 
-// O número não é obrigatório (bem sem placa): basta foto, tipo ou descrição
+// O número não é obrigatório (bem sem Nº de Patrimônio): basta foto, tipo ou descrição
 function _levTemDados() {
   return !!(_levAtual.patrimonio || _levAtual.fotos.length || _levAtual.subgrupoId ||
     document.getElementById('lev-descricao')?.value.trim());
@@ -315,12 +315,12 @@ async function _levSalvar() {
     lista.innerHTML = _lev.bens.slice().reverse().map(b =>
       `<div class="lev-reg">
         <span class="lev-reg-ic">${ic('check')}</span>
-        <span class="bem-mini-num">${escHTML(b.patrimonio || 'Sem placa')}</span>
+        <span class="bem-mini-num">${escHTML(b.patrimonio || SEM_NUM)}</span>
         <span class="bem-mini-desc lev-reg-sub">${escHTML(b.subgrupo || '')}</span>
       </div>`
     ).join('');
   }
-  mostrarToast(dados.patrimonio ? 'Rascunho salvo ✓' : 'Salvo sem placa ✓ · coloque o número depois em Rascunhos', 'ok');
+  mostrarToast(dados.patrimonio ? 'Rascunho salvo ✓' : 'Salvo Sem Nº de Patrimônio ✓', 'ok');
 }
 
 // ── Tela de Rascunhos ────────────────────────────────────────────
@@ -358,7 +358,7 @@ async function _htmlRascunhos() {
     return formCard(escHTML(titulo), 'local', 'azul', lista.map(r => `
       <button class="rasc-item" onclick="${r.abrir}">
         <span class="bem-mini-txt">
-          <span class="bem-mini-num">${escHTML(r.d.patrimonio || 'Sem placa')}</span>
+          <span class="bem-mini-num">${escHTML(r.d.patrimonio || SEM_NUM)}</span>
           <span class="bem-mini-desc">${escHTML(r.d.descricao || r.d.subgrupo_nome || nomeSub(r.d.subgrupo_id) || 'Sem descrição')}${dataTxt(r.quando)}${r.enviado ? '' : ' · no celular'}</span>
         </span>
         ${ic('seguir')}
@@ -379,11 +379,11 @@ async function procurarPatrimonioRepetido(num, ignorarFilaId) {
     return st ? `${st.nome} · ${l.nome}` : l.nome;
   };
   const fila = (await filaListar()) || [];
-  const item = fila.find(i => i.id !== ignorarFilaId && ['RASCUNHO', 'INCORPORACAO'].includes(i.action) &&
+  const item = fila.find(i => i.id !== ignorarFilaId && ['RASCUNHO', 'INCORPORACAO', 'ALTERACAO'].includes(i.action) &&
     i.data && mesmoPat(i.data, num));
   if (item) return {
     onde: 'fila', item, quando: item.quando,
-    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (ainda não enviado)' : 'Incorporação aguardando envio',
+    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (ainda não enviado)' : item.action === 'ALTERACAO' ? 'Colocado em outro bem, aguardando envio' : 'Incorporação aguardando envio',
     descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
   };
   const bens = (await cacheLer('bens')) || [];

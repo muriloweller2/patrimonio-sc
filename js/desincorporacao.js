@@ -98,6 +98,7 @@ async function _desCandidatos() {
 function _desBloqueio(bem) {
   if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Este bem já está baixado (ou com baixa aguardando envio)';
   if (bem.status === 'FORA DO HOSPITAL') return 'Este bem está fora do hospital: registre o retorno antes de desincorporar';
+  if (!bem.patrimonio) return 'Este bem está Sem Nº de Patrimônio: coloque o número antes de desincorporar';
   if (!bem._naPlanilha) return 'Este bem ainda não está na planilha: envie as pendências antes de desincorporar';
   return '';
 }
@@ -168,9 +169,9 @@ async function _desBuscar(txt) {
     const bloq = _desBloqueio(b);
     const ja = _des.bens.find(x => x.id === b.id);
     const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
-    const obs = bloq ? (b.status === 'BAIXADO' || b._baixaPendente ? ' · já baixado' : b.status === 'FORA DO HOSPITAL' ? ' · fora do hospital: registre o retorno' : ' · ainda não enviado') : ja ? ' · já adicionado' : '';
+    const obs = bloq ? (b.status === 'BAIXADO' || b._baixaPendente ? ' · já baixado' : b.status === 'FORA DO HOSPITAL' ? ' · fora do hospital: registre o retorno' : !b.patrimonio ? ' · coloque o número antes' : ' · ainda não enviado') : ja ? ' · já adicionado' : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_desEscolher(${i})">
-      <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
+      <strong>${destacar(numOuSem(b.patrimonio), /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
       <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${obs}</div>
     </div>`;
   }).join('');

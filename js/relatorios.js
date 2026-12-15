@@ -41,7 +41,7 @@ function _relBens(d) {
   const ordemEst = ['ÓTIMO', 'BOM', 'REGULAR', 'RUIM', 'PÉSSIMO'];
   const nomes = Object.keys(grupos).sort(r.agrupar === 'estado' ? (a, b) => (ordemEst.indexOf(a) + 9) % 9 - (ordemEst.indexOf(b) + 9) % 9 : _relCmp);
   const colunas = [{ t: 'Patrimônio', l: 1.5, n: true }, { t: 'Descrição', l: 4 }, { t: 'Grupo', l: 2.6 }, { t: 'Setor / Local', l: 3.4 }, { t: 'Marca / Modelo', l: 2.2 }, { t: 'Estado', l: 1.4 }, { t: 'Situação', l: 1.6 }];
-  const lin = b => [numPat(b.patrimonio), b.descricao || '', [d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id)].filter(Boolean).join(' / '), lugar(b), [b.marca, b.modelo].filter(Boolean).join(' '), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status];
+  const lin = b => [numOuSem(b.patrimonio), b.descricao || '', [d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id)].filter(Boolean).join(' / '), lugar(b), [b.marca, b.modelo].filter(Boolean).join(' '), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status];
   const filtros = [REL_STATUS[r.status], r.setor && 'Setor: ' + d.nome('setores', r.setor), r.local && 'Local: ' + d.nome('locais', r.local),
     r.grupo && 'Grupo: ' + d.nome('grupos', r.grupo), r.subgrupo && 'Subgrupo: ' + d.nome('subgrupos', r.subgrupo), r.estado && 'Estado: ' + r.estado].filter(Boolean);
   return {
@@ -52,7 +52,7 @@ function _relBens(d) {
     secoes: nomes.map(n => ({ titulo: n, colunas, linhas: grupos[n].map(lin) })),
     planilha: [
       { nome: 'Bens', colunas: ['Patrimônio', 'Placa antiga', 'Descrição', 'Grupo', 'Subgrupo', 'Setor', 'Local', 'Estado', 'Situação', 'Marca', 'Modelo', 'Nº de série', 'Origem', 'Empresa de origem', 'Observações', 'Cadastrado em'].map(t => ({ t })),
-        linhas: nomes.flatMap(n => grupos[n]).map(b => [numPat(b.patrimonio), numPat(b.patrimonio_alternativo), b.descricao || '', d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id), d.nome('setores', b.setor_id), d.nome('locais', b.local_id), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status, b.marca || '', b.modelo || '', String(b.numero_serie ?? ''), AQUISICAO_NOMES[b.aquisicao] || '', d.nome('empresas', b.aquisicao_empresa_id), b.observacoes || '', diaBR(b.criado_em)]) },
+        linhas: nomes.flatMap(n => grupos[n]).map(b => [numOuSem(b.patrimonio), numPat(b.patrimonio_alternativo), b.descricao || '', d.nome('grupos', b.grupo_id), d.nome('subgrupos', b.subgrupo_id), d.nome('setores', b.setor_id), d.nome('locais', b.local_id), b.estado_conservacao || '', REL_STATUS_NOME[b.status] || b.status, b.marca || '', b.modelo || '', String(b.numero_serie ?? ''), AQUISICAO_NOMES[b.aquisicao] || '', d.nome('empresas', b.aquisicao_empresa_id), b.observacoes || '', diaBR(b.criado_em)]) },
       ...(r.agrupar ? [{ nome: 'Por ' + REL_AGRUPAR[r.agrupar], colunas: [{ t: REL_AGRUPAR[r.agrupar] }, { t: 'Quantidade' }], linhas: nomes.map(n => [n, grupos[n].length]) }] : []),
     ],
   };
@@ -68,7 +68,7 @@ function _relMovs(d) {
     titulo: 'Movimentações', sub: _relPer() + (_rel.mov ? ' · ' + _TIPO_MOV[_rel.mov] : ''), paisagem: true, arquivo: 'movimentacoes', total: itens.length,
     resumo: tipos.map(t => [_TIPO_MOV[t] || t, itens.filter(x => x.m.tipo === t).length]),
     porGrupo: tipos.map(t => [_TIPO_MOV[t] || t, itens.filter(x => x.m.tipo === t).length]),
-    secoes: [{ titulo: 'Movimentações', colunas, linhas: itens.map(x => [diaBR(x.dia), _TIPO_MOV[x.m.tipo] || x.m.tipo, numPat(x.b.patrimonio), x.b.descricao || '', _textoMov(x.m, d), soNome(x.m.criado_por)]) }],
+    secoes: [{ titulo: 'Movimentações', colunas, linhas: itens.map(x => [diaBR(x.dia), _TIPO_MOV[x.m.tipo] || x.m.tipo, numOuSem(x.b.patrimonio), x.b.descricao || '', _textoMov(x.m, d), soNome(x.m.criado_por)]) }],
   };
 }
 
@@ -84,7 +84,7 @@ function _relRetiradas(d) {
   return {
     titulo: 'Retiradas', sub: REL_RET[_rel.ret] + ' · ' + _relPer(), paisagem: true, arquivo: 'retiradas', total: itens.length,
     resumo: [['Total', itens.length], ['Fora do hospital', itens.filter(x => !x.volta).length], ['Atrasados', itens.filter(x => x.atraso).length], ['Retornaram', itens.filter(x => x.volta).length]], porGrupo: [],
-    secoes: [{ titulo: 'Retiradas', colunas, linhas: itens.map(x => [x.r.codigo, diaBR(x.dia), numPat(x.b.patrimonio), x.b.descricao || '', d.nome('empresas', x.r.destino_empresa_id), x.r.motivo || '', diaBR(x.prev) || 'Sem previsão',
+    secoes: [{ titulo: 'Retiradas', colunas, linhas: itens.map(x => [x.r.codigo, diaBR(x.dia), numOuSem(x.b.patrimonio), x.b.descricao || '', d.nome('empresas', x.r.destino_empresa_id), x.r.motivo || '', diaBR(x.prev) || 'Sem previsão',
       x.volta ? 'Voltou em ' + diaBR(x.volta) : x.atraso ? `Atrasado ${x.atraso} dia${x.atraso > 1 ? 's' : ''}` : 'Fora']) }],
   };
 }
@@ -100,7 +100,7 @@ function _relBaixas(d) {
     titulo: 'Desincorporações', sub: _relPer(), paisagem: true, arquivo: 'desincorporacoes', total: itens.length,
     resumo: [['Bens desincorporados', val.length], ['Estornados', itens.length - val.length]],
     porGrupo: motivos.map(m => [m, val.filter(x => (x.d.motivo || 'Sem motivo') === m).length]),
-    secoes: [{ titulo: 'Desincorporações', colunas, linhas: itens.map(x => [x.d.codigo, diaBR(x.dia), numPat(x.b.patrimonio), x.b.descricao || '', x.d.motivo || '', x.d.destino || '', x.i.estornado_em ? 'Estornado' : 'Baixado']) }],
+    secoes: [{ titulo: 'Desincorporações', colunas, linhas: itens.map(x => [x.d.codigo, diaBR(x.dia), numOuSem(x.b.patrimonio), x.b.descricao || '', x.d.motivo || '', x.d.destino || '', x.i.estornado_em ? 'Estornado' : 'Baixado']) }],
   };
 }
 
@@ -228,7 +228,7 @@ async function _invMostrarComparacao(invId) {
   const c = _invComparacao(at, an), bens = Object.fromEntries(((await cacheLer('bens')) || []).map(b => [b.id, b]));
   if (!div.isConnected) return;
   const lista = (t, l, cls) => `<div class="rel-grupo"><span class="${cls}">${t}</span><b>${l.length}</b></div>` +
-    l.slice(0, 20).map(x => `<div class="inv-sub" style="padding:2px 0 2px 8px">${escHTML(x.patrimonio_lido)} · ${escHTML(bens[x.bem_id]?.descricao || '')}</div>`).join('') +
+    l.slice(0, 20).map(x => `<div class="inv-sub" style="padding:2px 0 2px 8px">${escHTML(numOuSem(x.patrimonio_lido))} · ${escHTML(bens[x.bem_id]?.descricao || '')}</div>`).join('') +
     (l.length > 20 ? `<div class="inv-sub" style="padding-left:8px">e mais ${l.length - 20} (veja no PDF)</div>` : '');
   div.innerHTML = `<table class="rel-comp"><tr><th></th><th>${_invData(ant.fim || ant.inicio)}</th><th>Este</th></tr>
       ${c.linhas.map(l => `<tr><td>${l[0]}</td><td>${l[1]}</td><td><b>${l[2]}</b></td></tr>`).join('')}</table>
@@ -244,14 +244,14 @@ async function _invExportar(invId, tipo) {
   const desc = l => bens[l.bem_id]?.descricao || '', P = { t: 'Patrimônio', l: 1.4, n: true }, D = { t: 'Descrição', l: 4 };
   const t = r.totais, esp = Number(t.esperados || 0), conf = Number(t.conferidos || 0);
   const secoes = [
-    { titulo: r.concluido ? 'Não encontrados' : 'Ainda não conferidos', colunas: [P, D, { t: 'Local esperado', l: 3 }, { t: 'Motivo', l: 2.6 }], linhas: r.ne.map(l => [l.patrimonio_lido, desc(l), lug(l.local_esperado_id), l.observacao || (r.concluido ? 'pendente de investigação' : '')]) },
-    { titulo: 'Fora do lugar', colunas: [P, D, { t: 'Local cadastrado', l: 2.8 }, { t: 'Encontrado em', l: 2.8 }, { t: 'Providência', l: 2.2 }], linhas: r.fora.map(l => [l.patrimonio_lido, desc(l), lug(l.local_esperado_id), lug(l.local_encontrado_id), l.observacao || 'a decidir']) },
-    { titulo: 'Não cadastrados', colunas: [P, { t: 'Lido em', l: 4 }, { t: 'Providência', l: 3 }], linhas: r.naoCad.map(l => [l.patrimonio_lido, lug(l.local_encontrado_id), l.observacao || 'a decidir']) },
-    ...(r.baix.length ? [{ titulo: 'Encontrados, mas constam como desincorporados', colunas: [P, D, { t: 'Lido em', l: 4 }], linhas: r.baix.map(l => [l.patrimonio_lido, desc(l), lug(l.local_encontrado_id)]) }] : []),
-    { titulo: 'Conferidos', colunas: [P, D, { t: 'Local', l: 3 }, { t: 'Lido em', l: 1.8 }, { t: 'Quem', l: 1.8 }], linhas: r.conf.map(l => [l.patrimonio_lido, desc(l), lug(l.local_encontrado_id), diaBR(l.data_hora), soNome(l.usuario || l.criado_por)]) },
+    { titulo: r.concluido ? 'Não encontrados' : 'Ainda não conferidos', colunas: [P, D, { t: 'Local esperado', l: 3 }, { t: 'Motivo', l: 2.6 }], linhas: r.ne.map(l => [numOuSem(l.patrimonio_lido), desc(l), lug(l.local_esperado_id), l.observacao || (r.concluido ? 'pendente de investigação' : '')]) },
+    { titulo: 'Fora do lugar', colunas: [P, D, { t: 'Local cadastrado', l: 2.8 }, { t: 'Encontrado em', l: 2.8 }, { t: 'Providência', l: 2.2 }], linhas: r.fora.map(l => [numOuSem(l.patrimonio_lido), desc(l), lug(l.local_esperado_id), lug(l.local_encontrado_id), l.observacao || 'a decidir']) },
+    { titulo: 'Não cadastrados', colunas: [P, { t: 'Lido em', l: 4 }, { t: 'Providência', l: 3 }], linhas: r.naoCad.map(l => [numOuSem(l.patrimonio_lido), lug(l.local_encontrado_id), l.observacao || 'a decidir']) },
+    ...(r.baix.length ? [{ titulo: 'Encontrados, mas constam como desincorporados', colunas: [P, D, { t: 'Lido em', l: 4 }], linhas: r.baix.map(l => [numOuSem(l.patrimonio_lido), desc(l), lug(l.local_encontrado_id)]) }] : []),
+    { titulo: 'Conferidos', colunas: [P, D, { t: 'Local', l: 3 }, { t: 'Lido em', l: 1.8 }, { t: 'Quem', l: 1.8 }], linhas: r.conf.map(l => [numOuSem(l.patrimonio_lido), desc(l), lug(l.local_encontrado_id), diaBR(l.data_hora), soNome(l.usuario || l.criado_por)]) },
   ];
   if (ant) {
-    const c = _invComparacao(r, await _invDadosRel(ant)), q = _invData(ant.fim || ant.inicio), lin = l => [l.patrimonio_lido, desc(l)];
+    const c = _invComparacao(r, await _invDadosRel(ant)), q = _invData(ant.fim || ant.inicio), lin = l => [numOuSem(l.patrimonio_lido), desc(l)];
     secoes.push({ titulo: 'Comparação com ' + q.replace(/\//g, '-'), colunas: [{ t: 'Resultado', l: 3 }, { t: q, l: 1 }, { t: 'Este inventário', l: 1 }, { t: 'Diferença', l: 1 }], linhas: c.linhas.map(l => [...l, (l[2] > l[1] ? '+' : '') + (l[2] - l[1])]) },
       { titulo: 'Deixaram de ser encontrados', colunas: [P, D], linhas: c.novos.map(lin) },
       { titulo: 'Continuam não encontrados', colunas: [P, D], linhas: c.continuam.map(lin) },

@@ -62,13 +62,14 @@ function _executarBusca(texto) {
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
   const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
+  const filtroSemNum = document.getElementById('filtro-sem-num')?.checked || false;
 
-  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem].filter(Boolean).length;
+  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum].filter(Boolean).length;
   document.getElementById('filtros-ativos')?.classList.toggle('oculto', !nFiltros);
 
   // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
   const porNumero = /^\d+$/.test(texto);
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem });
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
   resultados = texto ? ordenarPorBusca(resultados, texto)
     : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
 
@@ -92,13 +93,14 @@ function _executarBusca(texto) {
   }
 }
 
-function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem }) {
+function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum }) {
   return bens.filter(b => {
     if (filtroStatus && b.status !== filtroStatus) return false;
     if (filtroSetor  && b.setor_id !== filtroSetor) return false;
     if (filtroGrupo  && b.grupo_id !== filtroGrupo) return false;
     if (filtroEstado && b.estado_conservacao !== filtroEstado) return false;
     if (filtroOrigem && (b.aquisicao || 'SEM') !== filtroOrigem) return false;
+    if (filtroSemNum && numPat(b.patrimonio)) return false;
     if (filtroWare   && !_lancPendBens.has(b.id)) return false;
     return true;
   });
@@ -188,7 +190,7 @@ function normalizar(str) {
 function cardBemHTML(bem, textoBusca) {
   const foto = _fotoParaBem(bem.id);
   const local = _nomeLocal(bem.local_id, bem.setor_id);
-  const numFormatado = destacar(String(bem.patrimonio || ''), textoBusca);
+  const numFormatado = bem.patrimonio ? destacar(String(bem.patrimonio), textoBusca) : SEM_NUM;
   const alt = bem.patrimonio_alternativo && /^\d+$/.test(textoBusca || '') && String(bem.patrimonio_alternativo).includes(textoBusca)
     ? ` <span class="item-bem-alt">alt. ${destacar(String(bem.patrimonio_alternativo), textoBusca)}</span>` : '';
   const st = bem.status || 'ATIVO';
@@ -228,7 +230,7 @@ async function abrirMenuBem(bemId) {
   document.activeElement?.blur?.();
   abrirModal(`
     <div class="menu-bem-cab">
-      <div><span class="texto-suave">Patrimônio ${escHTML(bem.patrimonio || '—')}</span><h3>${escHTML(bem.descricao || 'Sem descrição')}</h3></div>
+      <div><span class="texto-suave">${bem.patrimonio ? 'Patrimônio ' + escHTML(bem.patrimonio) : SEM_NUM}</span><h3>${escHTML(bem.descricao || 'Sem descrição')}</h3></div>
       <button onclick="fecharModal()" class="btn-quadrado" title="Fechar">${ic('fechar')}</button>
     </div>
     <div class="menu-bem-lista">${acoes}</div>`);
@@ -306,6 +308,9 @@ function numPat(v) {
   const s = String(v ?? '').trim();
   return /^\d{1,6}$/.test(s) ? s.padStart(6, '0') : s;
 }
+// Bem sem número: mostra o aviso no lugar do número
+const SEM_NUM = 'Sem Nº de Patrimônio';
+function numOuSem(v) { return numPat(v) || SEM_NUM; }
 function mesmoPat(b, num) {
   const n = numPat(num);
   return !!n && (numPat(b.patrimonio) === n || numPat(b.patrimonio_alternativo) === n);
@@ -329,8 +334,9 @@ function carregarMaisResultados(textoEnc, offset) {
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
   const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
+  const filtroSemNum = document.getElementById('filtro-sem-num')?.checked || false;
   const porNumero = /^\d+$/.test(texto.trim());
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem });
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
   resultados = texto.trim() ? ordenarPorBusca(resultados, normalizar(texto))
     : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
   const container = document.getElementById('resultados-busca');

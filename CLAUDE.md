@@ -313,7 +313,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
    4. Toca em **Salvar e próximo**.
 3. O rascunho é salvo **na fila de Pendências** (ver 3.3) e vai para a planilha quando o usuário enviar.
 
-**Mínimo para salvar um rascunho:** **número, foto, subgrupo OU descrição** (o número não é exigido: bem sem placa fica como "Sem placa" em Rascunhos e recebe o número depois; só é obrigatório ao finalizar). Nunca perder o que foi visto.
+**Mínimo para salvar um rascunho:** **número, foto, subgrupo OU descrição** (o número não é exigido: bem sem placa fica como "Sem Nº de Patrimônio" em Rascunhos e recebe o número depois; ao finalizar, informar o número ou marcar "Sem Nº de Patrimônio", com ao menos uma foto). **Bem ativo Sem Nº de Patrimônio:** a célula fica vazia na planilha; o número entra depois em Alterar; não pode ser desincorporado sem número; no inventário é conferido pelo botão "Encontrei". Nunca perder o que foi visto.
 
 **Completar depois ("Rascunhos"):**
 1. Tela **Rascunhos** lista por local, com contagem. Ex.: `Triagem · 7 rascunhos`.

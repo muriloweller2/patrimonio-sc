@@ -387,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-14l',
+    versao_backend: '2026-12-15a',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -660,7 +660,8 @@ function salvarIncorporacao(dados, email) {
   if (erroObr) return { ok: false, erro: erroObr };
 
   // Validações
-  const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.id) || _validarAlternativo(dados, dados.id);
+  const erroNum = (dados.patrimonio ? validarNumeroPatrimonio(dados.patrimonio, dados.id) : dados.sem_numero ? null : ERRO_SEM_NUM)
+    || _validarAlternativo(dados, dados.id);
   if (erroNum) return { ok: false, erro: erroNum };
 
   const agora = new Date().toISOString();
@@ -673,12 +674,12 @@ function salvarIncorporacao(dados, email) {
   }
 
   // Criar pasta no Drive
-  const nomePasta = `${dados.patrimonio} - ${dados.descricao}`;
+  const nomePasta = `${dados.patrimonio || 'SEM NUMERO'} - ${dados.descricao}`;
   const pastaId = criarPastaBem(nomePasta);
 
   const bem = {
     id,
-    patrimonio: dados.patrimonio,
+    patrimonio: dados.patrimonio || '',
     patrimonio_alternativo: dados.patrimonio_alternativo || '',
     descricao: dados.descricao,
     grupo_id: dados.grupo_id,
@@ -734,7 +735,8 @@ function salvarAlteracao(dados, email) {
   // Número: valida ANTES de gravar qualquer coisa (nada fica pela metade)
   const mudaNumero = dados.patrimonio && _pat(dados.patrimonio) !== _pat(bem.patrimonio);
   if (mudaNumero) {
-    if (!String(dados.justificativa_numero || '').trim()) return { ok: false, erro: 'Alterar o número de patrimônio exige justificativa' };
+    // colocar o número em um bem que não tinha não precisa de justificativa
+    if (_pat(bem.patrimonio) && !String(dados.justificativa_numero || '').trim()) return { ok: false, erro: 'Alterar o número de patrimônio exige justificativa' };
     const erroNum = validarNumeroPatrimonio(dados.patrimonio, dados.bem_id);
     if (erroNum) return { ok: false, erro: erroNum };
   }
@@ -765,10 +767,11 @@ function salvarAlteracao(dados, email) {
 
   // Número de patrimônio (já validado acima)
   if (mudaNumero) {
-    alteracoes.justificativa_numero = String(dados.justificativa_numero).slice(0, 300);
+    if (dados.justificativa_numero) alteracoes.justificativa_numero = String(dados.justificativa_numero).slice(0, 300);
     alteracoes.patrimonio = { antes: bem.patrimonio, depois: dados.patrimonio };
     const col = header.indexOf('patrimonio') + 1;
     abaBens.getRange(rowIndex, col).setValue(_celPat('patrimonio', dados.patrimonio));
+    if (!_pat(bem.patrimonio)) _renomearPastaBem(bem.pasta_drive, dados.patrimonio, dados.descricao || bem.descricao);
   }
 
   if (!Object.keys(alteracoes).length) return { ok: true, id: dados.bem_id, sem_mudanca: true };
@@ -845,9 +848,9 @@ function salvarRetirada(dados, email) {
   for (const bemId of dados.bens_ids) {
     const { bem } = encontrarBem(bemId);
     if (!bem) return { ok: false, erro: 'Bem não encontrado na planilha' };
-    if (bem.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} foi desincorporado: não pode ser retirado` };
-    if (bem.status === 'FORA DO HOSPITAL') return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} já está fora do hospital` };
-    if (bem.status === 'RASCUNHO') return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} ainda é rascunho: finalize o cadastro antes` };
+    if (bem.status === 'BAIXADO') return { ok: false, erro: `${_refBem(bem)} foi desincorporado: não pode ser retirado` };
+    if (bem.status === 'FORA DO HOSPITAL') return { ok: false, erro: `${_refBem(bem)} já está fora do hospital` };
+    if (bem.status === 'RASCUNHO') return { ok: false, erro: `${_refBem(bem)} ainda é rascunho: finalize o cadastro antes` };
   }
 
   // Retirada enviada pela fila (sem internet) chega sem código: o servidor gera
@@ -933,7 +936,7 @@ function salvarRetorno(dados, email) {
     // reenvio de um retorno que já entrou: não repete
     if (bem.status !== 'FORA DO HOSPITAL') {
       if (bem.status === 'ATIVO') continue;
-      return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)} não está fora do hospital (${bem.status})` };
+      return { ok: false, erro: `${_refBem(bem)} não está fora do hospital (${bem.status})` };
     }
     // item em aberto desse bem (a retirada informada ou a mais recente)
     const rows = abaItens.getDataRange().getValues();
@@ -941,7 +944,7 @@ function salvarRetorno(dados, email) {
     for (let i = rows.length - 1; i >= 1; i--) {
       if (rows[i][cBem] === bemId && !rows[i][cVolta] && (!dados.retirada_id || rows[i][cRet] === dados.retirada_id)) { linha = i; break; }
     }
-    if (linha < 0) return { ok: false, erro: `Patrimônio ${_pat(bem.patrimonio)}: retirada em aberto não encontrada` };
+    if (linha < 0) return { ok: false, erro: `${_refBem(bem)}: retirada em aberto não encontrada` };
     const retiradaId = rows[linha][cRet];
     abaItens.getRange(linha + 1, cVolta + 1).setValue(dados.data || agora);
     abaBens.getRange(rowIndex, headerBens.indexOf('status') + 1).setValue('ATIVO');
@@ -1019,7 +1022,7 @@ function salvarRascunho(dados, email) {
     if (dados.status === 'ATIVO') {
       const final = {};
       header.forEach(k => { final[k] = dados[k] !== undefined ? dados[k] : bemExistente[k]; });
-      if (!/^\d{6}$/.test(_pat(final.patrimonio))) return { ok: false, erro: 'Para finalizar, o bem precisa do número de patrimônio (6 dígitos)' };
+      if (!/^\d{6}$/.test(_pat(final.patrimonio)) && !(dados.sem_numero && !_pat(final.patrimonio))) return { ok: false, erro: ERRO_SEM_NUM };
       const erroObr = _validarObrigatorios(final);
       if (erroObr) return { ok: false, erro: erroObr };
     }
@@ -1030,6 +1033,7 @@ function salvarRascunho(dados, email) {
         if (col > 0) abaBens.getRange(rowIndex, col).setValue(_celPat(campo, dados[campo]));
       }
     }
+    if (dados.patrimonio && !_pat(bemExistente.patrimonio)) _renomearPastaBem(bemExistente.pasta_drive, dados.patrimonio, dados.descricao || bemExistente.descricao);
     if (dados.status === 'ATIVO') {
       registrarMovimentacao({ bem_id: id, tipo: 'INCORPORACAO', detalhes: JSON.stringify({ origem: 'rascunho' }), data_hora: agora }, email);
     }
@@ -1044,7 +1048,7 @@ function salvarRascunho(dados, email) {
   if (erroAlt) return { ok: false, erro: erroAlt };
   // rascunho novo nasce sempre RASCUNHO; se vier "ATIVO", exige o cadastro completo
   if (dados.status === 'ATIVO') {
-    if (!dados.patrimonio) return { ok: false, erro: 'Para finalizar, o bem precisa do número de patrimônio (6 dígitos)' };
+    if (!dados.patrimonio && !dados.sem_numero) return { ok: false, erro: ERRO_SEM_NUM };
     const erroObr = _validarObrigatorios(dados);
     if (erroObr) return { ok: false, erro: erroObr };
   }
@@ -1332,8 +1336,8 @@ function criarTermoRetirada(dados, quem) {
     for (const id of dados.retirada.bens_ids || []) {
       const b = bens.find(x => x.id === id);
       if (!b) return { ok: false, erro: 'Bem não encontrado na planilha' };
-      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está fora do hospital` };
-      if (b.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} foi desincorporado: não pode ser retirado` };
+      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `${_refBem(b)} já está fora do hospital` };
+      if (b.status === 'BAIXADO') return { ok: false, erro: `${_refBem(b)} foi desincorporado: não pode ser retirado` };
     }
     codigo = gerarCodigoRetirada(quem).codigo;
     const r = salvarRetirada({ ...dados.retirada, codigo }, quem);
@@ -1474,7 +1478,7 @@ function _statusTermo(dados) {
   let destino = '';
   if (info.tipo === 'RETIRADA') { const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id); destino = empresa ? empresa.nome : ''; }
   else destino = ret.destino || '';
-  const bens = _bensDoTermo(info).map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao }));
+  const bens = _bensDoTermo(info).map(b => ({ patrimonio: _numTxt(b.patrimonio), descricao: b.descricao }));
   return {
     ok: true, id: ret.id, tipo: info.tipo, codigo: ret.codigo, motivo: ret.motivo, destino,
     titulo: info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada',
@@ -1635,7 +1639,7 @@ function _verTermo(dados) {
   const expirado = !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < new Date();
   const cancelado = _termoCancelado(info);
   const resumo = dados.so_resumo ? {
-    bens: _bensDoTermo(info).map(b => ({ patrimonio: _pat(b.patrimonio), descricao: b.descricao })),
+    bens: _bensDoTermo(info).map(b => ({ patrimonio: _numTxt(b.patrimonio), descricao: b.descricao })),
     motivo: ret.motivo || '',
     destino: info.tipo === 'RETIRADA' ? ((lerLinhaPorId('Empresas', ret.destino_empresa_id) || {}).nome || '') : (ret.destino || ''),
   } : null;
@@ -1911,7 +1915,7 @@ function _htmlTermo(ret, paraPdf) {
 
   const linhasBens = bens.map(b => `<tr>
     <td>${_esc(b.descricao)}</td><td>${_esc([b.marca, b.modelo].filter(Boolean).join(' / '))}</td>
-    <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td><b>${_esc(_pat(b.patrimonio))}</b></td></tr>`).join('');
+    <td>${_esc(b.numero_serie)}</td><td>${_esc(setores[b.setor_id] || '')}</td><td><b>${_esc(_numTxt(b.patrimonio))}</b></td></tr>`).join('');
 
   const { linhasAss, blocoAprov } = _blocosAssinatura(lista);
   const transp = ret.transportadora_id ? (lerLinhaPorId('Transportadoras', ret.transportadora_id) || {}).nome : '';
@@ -2061,7 +2065,7 @@ function _htmlTermoBaixa(des, paraPdf) {
   const assinantes = _assinaturasDoTermo(des.id).filter(a => PAPEIS_TERMO[a.papel]);
   const motivoTxt = [des.motivo, des.observacoes].filter(Boolean).join(' · ');
   const linhasBens = bens.map(b => `<tr>
-    <td class="c"><b>${_esc(_pat(b.patrimonio))}</b></td>
+    <td class="c"><b>${_esc(_numTxt(b.patrimonio))}</b></td>
     <td>${_esc(String(b.descricao || '').toUpperCase())}
       <div>MARCA: ${_esc(b.marca || '- - -')} &nbsp; MODELO: ${_esc(b.modelo || '- - -')}</div>
       <div>S/N: ${_esc(b.numero_serie || '- - -')}</div>
@@ -2235,9 +2239,10 @@ function salvarDesincorporacao(dados, email) {
     for (const id of ids) {
       const b = bens.find(x => x.id === id);
       if (!b) return { ok: false, erro: 'Bem não encontrado na planilha: só é possível desincorporar bem já cadastrado' };
-      if (b.status === 'BAIXADO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} já está baixado` };
-      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio)} está fora do hospital: registre o retorno antes de desincorporar` };
-      if (b.status === 'RASCUNHO') return { ok: false, erro: `Patrimônio ${_pat(b.patrimonio) || '(sem número)'} ainda é rascunho: complete o cadastro antes` };
+      if (b.status === 'BAIXADO') return { ok: false, erro: `${_refBem(b)} já está baixado` };
+      if (b.status === 'FORA DO HOSPITAL') return { ok: false, erro: `${_refBem(b)} está fora do hospital: registre o retorno antes de desincorporar` };
+      if (b.status === 'RASCUNHO') return { ok: false, erro: `${_refBem(b)} ainda é rascunho: complete o cadastro antes` };
+      if (!_pat(b.patrimonio)) return { ok: false, erro: `${_refBem(b)}: coloque o número antes de desincorporar` };
     }
     if (!String(dados.motivo || '').trim()) return { ok: false, erro: 'Informe o motivo' };
     const id = dados.id || Utilities.getUuid();
@@ -2504,7 +2509,7 @@ function prepararAnexo(dados, email) {
     try { DriveApp.getFolderById(pastaId); } catch (e) { pastaId = ''; }
   }
   if (!pastaId) {
-    pastaId = criarPastaBem(`${bem.patrimonio} - ${bem.descricao}`);
+    pastaId = criarPastaBem(`${bem.patrimonio || 'SEM NUMERO'} - ${bem.descricao}`);
     if (!pastaId) return { ok: false, erro: 'Não foi possível criar a pasta do bem' };
     const aba = _planilha().getSheetByName('Bens');
     const header = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
@@ -2536,6 +2541,16 @@ function encontrarBem(bemId) {
 function _pat(v) {
   const s = String(v === null || v === undefined ? '' : v).trim();
   return /^\d{1,6}$/.test(s) ? ('000000' + s).slice(-6) : s;
+}
+// Bem sem número: a célula fica vazia na planilha e o texto aparece nos termos, buscas e avisos
+const SEM_NUM = 'Sem Nº de Patrimônio';
+function _numTxt(v) { return _pat(v) || SEM_NUM; }
+function _refBem(b) { return _pat(b.patrimonio) ? 'Patrimônio ' + _pat(b.patrimonio) : `${SEM_NUM} (${b.descricao || 'sem descrição'})`; }
+const ERRO_SEM_NUM = 'Informe o número de patrimônio ou marque "Sem Nº de Patrimônio"';
+// O número chegou depois: acerta o nome da pasta do bem no Drive
+function _renomearPastaBem(pastaId, num, descricao) {
+  if (!pastaId) return;
+  try { DriveApp.getFolderById(pastaId).setName(`${_pat(num)} - ${descricao || ''}`); } catch (e) {}
 }
 const COLS_PAT = ['patrimonio', 'patrimonio_alternativo', 'patrimonio_lido'];
 // O apóstrofo faz o Sheets guardar como texto e não comer os zeros
@@ -3078,7 +3093,10 @@ function irParaBemBusca(num) {
   const h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
   const c = h.indexOf('patrimonio') + 1;
   if (!c || aba.getLastRow() < 2) return false;
-  const cel = aba.getRange(2, c, aba.getLastRow() - 1, 1).createTextFinder(String(num)).matchEntireCell(true).findNext();
+  // bem sem número: o painel manda o id
+  const linhaId = /^\d{1,6}$/.test(String(num)) ? 0 : encontrarBem(num).rowIndex;
+  const cel = linhaId > 0 ? aba.getRange(linhaId, c)
+    : aba.getRange(2, c, aba.getLastRow() - 1, 1).createTextFinder(String(num)).matchEntireCell(true).findNext();
   if (!cel) return false;
   if (aba.isRowHiddenByFilter(cel.getRow()) || aba.isRowHiddenByUser(cel.getRow())) { try { aba.showRows(cel.getRow()); } catch (e) {} }
   aba.activate();
@@ -3201,7 +3219,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       r = r.map(function (b) { b._r = rankNum(b, qRaw); return b; }).filter(function (b) { return b._r < 9; });
     } else if (palavras.length) {
       r = r.filter(function (b) {
-        var alvo = b._t || (b._t = sa([b.n, b.alt, b.d, b.se, b.lo, b.gr, b.sg, b.ma, b.mo, b.ns, b.ob, b.e, b.st, b.aq, b.em].join(' ')));
+        var alvo = b._t || (b._t = sa([b.n || 'Sem Nº de Patrimônio', b.alt, b.d, b.se, b.lo, b.gr, b.sg, b.ma, b.mo, b.ns, b.ob, b.e, b.st, b.aq, b.em].join(' ')));
         return palavras.every(function (p) { return alvo.indexOf(p) >= 0; });
       });
     }
@@ -3230,7 +3248,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       var det = aberto[b.id] ? detalhe(b) : '';
       return '<div class="bem ' + (CLS[b.st] || '') + '" data-i="' + i + '">' +
         (b.f ? '<img loading="lazy" src="https://drive.google.com/thumbnail?id=' + b.f + '&sz=w120">' : '') +
-        '<div class="corpo"><span class="n">' + marcar(b.n, qn) + '</span>' +
+        '<div class="corpo"><span class="n">' + (b.n ? marcar(b.n, qn) : 'Sem Nº de Patrimônio') + '</span>' +
         (b.alt ? ' <span class="s">(antigo ' + marcar(b.alt, qn) + ')</span>' : '') +
         '<span class="tag t-' + (TAG[b.st] || 'ATIVO') + '">' + esc(b.st) + '</span>' +
         '<div class="d">' + esc(b.d) + '</div>' +
@@ -3251,11 +3269,11 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
     return '<div class="det">' + linha('Grupo', [b.gr, b.sg].filter(Boolean).join(' · ')) + linha('Marca/modelo', [b.ma, b.mo].filter(Boolean).join(' · ')) +
       linha('Nº de série', b.ns) + linha('Origem', [b.aq, b.em].filter(Boolean).join(' · ')) + linha('Observações', b.ob) +
       linha('Wareline', b.wl ? 'lançado' : 'pendente') +
-      '<div class="acoes" style="margin-top:5px"><a data-ir="' + esc(b.n) + '">Ir para a linha na aba Bens</a></div>' + hist + '</div>';
+      '<div class="acoes" style="margin-top:5px"><a data-ir="' + esc(b.n || b.id) + '">Ir para a linha na aba Bens</a></div>' + hist + '</div>';
   }
   $('res').addEventListener('click', function (ev) {
     var ir = ev.target.getAttribute && ev.target.getAttribute('data-ir');
-    if (ir) { ev.stopPropagation(); google.script.run.withSuccessHandler(function (ok) { if (!ok) alert('Não achei o nº ' + ir + ' na aba Bens.'); }).irParaBemBusca(ir); return; }
+    if (ir) { ev.stopPropagation(); google.script.run.withSuccessHandler(function (ok) { if (!ok) alert('Não achei este bem na aba Bens.'); }).irParaBemBusca(ir); return; }
     var el = ev.target.closest ? ev.target.closest('.bem') : null;
     if (!el || (ev.target.closest('.det'))) return;
     var b = lista[+el.getAttribute('data-i')];
@@ -3335,11 +3353,11 @@ function _consultaAtualizar(aba) {
     (todos(setor) || b.SETOR === setor) && (todos(local) || b.LOCAL === local) && (todos(grupo) || b.GRUPO === grupo) &&
     (todos(estado) || b.estado_conservacao === estado) && (todos(situacao) || b.status === situacao) &&
     (todos(origem) || String(b.aquisicao || '') === origemCod) &&
-    (!palavras.length || (txt => palavras.every(p => txt.includes(p)))(_semAcento(CONSULTA_BUSCA_EM.map(k => b[k]).join(' ')))))
+    (!palavras.length || (txt => palavras.every(p => txt.includes(p)))(_semAcento(CONSULTA_BUSCA_EM.map(k => k === 'patrimonio' ? (b[k] || SEM_NUM) : b[k]).join(' ')))))
     .sort((a, b) => (a.SETOR ? 0 : 1) - (b.SETOR ? 0 : 1) || String(a.SETOR).localeCompare(String(b.SETOR), 'pt-BR') ||
       String(a.LOCAL).localeCompare(String(b.LOCAL), 'pt-BR') || String(a.patrimonio).localeCompare(String(b.patrimonio)))
     .map(b => CONSULTA_COLS.map(([k]) => k === 'aquisicao' ? (AQ_NOME_PLAN[b[k]] || '')
-      : (b[k] == null || b[k] === '') ? '' : COLS_PAT.includes(k) ? _pat(b[k]) : String(b[k])));
+      : (b[k] == null || b[k] === '') ? (k === 'patrimonio' ? SEM_NUM : '') : COLS_PAT.includes(k) ? _pat(b[k]) : String(b[k])));
   const ult = Math.max(aba.getLastRow(), 9);
   aba.getRange(9, 1, ult - 8, CONSULTA_COLS.length).clearContent();
   aba.getRange('A6').setValue('Encontrados: ' + lin.length).setFontWeight('bold');
@@ -3667,7 +3685,7 @@ function excluirSelecionados() {
 
   // ── BENS: apaga também fotos, documentos e a pasta no Drive ──
   if (nome === 'Bens') {
-    const lista = itens.slice(0, 8).map(i => `• ${i.o.patrimonio || '(sem nº)'} - ${i.o.descricao || ''}`).join('\n');
+    const lista = itens.slice(0, 8).map(i => `• ${i.o.patrimonio || SEM_NUM} - ${i.o.descricao || ''}`).join('\n');
     const resp = ui.alert('Excluir ' + itens.length + ' bem(ns)?',
       lista + (itens.length > 8 ? `\n… e mais ${itens.length - 8}` : '') +
       '\n\nVai apagar também as fotos, documentos, componentes, etiquetas e o histórico de movimentações.' +

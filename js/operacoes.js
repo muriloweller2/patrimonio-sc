@@ -20,8 +20,19 @@ async function _htmlFormAlteracao(bem) {
   return `
     <div class="pagina-cabecalho">
       <button onclick="abrirBem('${bem.id}')" class="btn-icone">←</button>
-      <h2>Alterar bem ${escHTML(bem.patrimonio)}</h2>
+      <h2>Alterar bem ${escHTML(bem.patrimonio || '')}</h2>
     </div>
+
+    ${bem.patrimonio ? '' : `<div class="campo-grupo">
+      <label class="campo-label">Nº de Patrimônio</label>
+      <div class="form-campo-linha">
+        <input type="text" id="alt-patrimonio" class="campo-input campo-numero" placeholder="000000" maxlength="6" inputmode="numeric"
+          oninput="validarPatrimonioInput(this)">
+        <button class="btn-quadrado form-btn-cam" title="Escanear"
+          onclick="abrirCamera({modo:'plaqueta',onLeitura:n=>{document.getElementById('alt-patrimonio').value=n}})">${ic('camera')}</button>
+      </div>
+      <p class="form-dica">Este bem está Sem Nº de Patrimônio. Preencha quando a placa for colocada, ou deixe vazio.</p>
+    </div>`}
 
     <div class="campo-grupo">
       <label class="campo-label">Descrição *</label>
@@ -120,9 +131,17 @@ async function _salvarAlteracao(bemId) {
   if (!estado) { mostrarToast('Selecione o estado', 'erro'); return; }
   const aq = lerAquisicao('alt');
   if (aq.erro) { mostrarToast(aq.erro, 'erro'); return; }
+  const num = document.getElementById('alt-patrimonio')?.value || ''; // só existe em bem sem número
+  if (num) {
+    if (!/^\d{6}$/.test(num)) { mostrarToast('Patrimônio deve ter 6 dígitos', 'erro'); return; }
+    const rep = await procurarPatrimonioRepetido(num);
+    const meu = rep && (rep.bem?.id === bemId || rep.item?.data?.bem_id === bemId);
+    if (rep && !meu) { mostrarToast(`${num} já existe: ${[rep.texto, rep.descricao].filter(Boolean).join(' · ')}`, 'erro'); return; }
+  }
 
   await enfileirar('ALTERACAO', {
     bem_id: bemId,
+    ...(num ? { patrimonio: num } : {}),
     descricao,
     grupo_id: grupoId,
     subgrupo_id: document.getElementById('alt-subgrupo-id')?.value || '',
@@ -161,7 +180,7 @@ async function _htmlFormTransferencia(bemInicial) {
     <div class="campo-grupo">
       <div class="form-campo-linha">
         <input type="text" id="trf-bem-busca" class="campo-input campo-numero" placeholder="000000"
-          value="${bemInicial ? escHTML(bemInicial.patrimonio) : ''}" maxlength="6" inputmode="numeric"
+          value="${bemInicial ? escHTML(bemInicial.patrimonio || '') : ''}" maxlength="6" inputmode="numeric"
           oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6);_trfBuscarBem(this.value)">
         <button class="btn-quadrado form-btn-cam" title="Escanear"
           onclick="abrirCamera({modo:'plaqueta',onLeitura:(n)=>{document.getElementById('trf-bem-busca').value=n;_trfBuscarBem(n)}})">${ic('camera')}</button>
@@ -204,7 +223,7 @@ function _bemMini(b, linha2, removerJs) {
   return `<div class="bem-mini">
     <span class="bem-mini-ic c-roxo">${ic('caixa')}</span>
     <div class="bem-mini-txt">
-      <div class="bem-mini-num">${escHTML(b.patrimonio || '—')}</div>
+      <div class="bem-mini-num">${escHTML(numOuSem(b.patrimonio))}</div>
       <div class="bem-mini-desc">${escHTML(b.descricao || '—')}</div>
       ${linha2 ? `<div class="bem-mini-desc">${linha2}</div>` : ''}
     </div>

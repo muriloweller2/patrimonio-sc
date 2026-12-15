@@ -116,7 +116,7 @@ function _lancItem(x, c) {
   return `<div class="lanc-item ${x.lancado ? 'lanc-ok' : ''}">
     <button class="lanc-check" onclick="_lancMarcar('${escHTML(x.m.id)}',this)" title="Lançado no Wareline" aria-label="Lançado no Wareline" aria-pressed="${x.lancado}">${ic('check')}</button>
     <div class="bem-mini-txt" onclick="abrirBem('${escHTML(x.bem.id)}')">
-      <div><span class="bem-mini-num">${escHTML(numPat(x.bem.patrimonio))}</span> <span class="lanc-desc">${escHTML(x.bem.descricao || '')}</span></div>
+      <div><span class="bem-mini-num">${escHTML(numOuSem(x.bem.patrimonio))}</span> <span class="lanc-desc">${escHTML(x.bem.descricao || '')}</span></div>
       ${det ? `<div class="lanc-det">${escHTML(det)}</div>` : ''}
       <div class="inv-sub">${diaBR(x.dia)}${reg && reg !== x.dia ? ` · registrado em ${diaBR(reg)}` : ''}${x.m.criado_por ? ' · ' + escHTML(soNome(x.m.criado_por)) : ''}</div>
     </div></div>`;
@@ -193,7 +193,7 @@ async function _lancExportar(tipo) {
   const per = de || ate ? (de === ate ? diaBR(de) : `${diaBR(de) || 'início'} a ${diaBR(ate) || 'hoje'}`) : 'Qualquer data';
   const sit = { pend: 'Pendentes de lançar', ok: 'Já lançados', todos: 'Todos' }[_lanc.sit];
   const colunas = [{ t: 'Data', l: 1.5 }, { t: 'Patrimônio', l: 1.5, n: true }, { t: 'Descrição', l: 3.5 }, { t: 'Detalhes', l: 6 }, { t: 'Quem', l: 1.8 }, { t: 'Lançado', l: 1.2 }];
-  const lin = x => [diaBR(x.dia), numPat(x.bem.patrimonio), x.bem.descricao || '', lancDetalhe(x, c), soNome(x.m.criado_por), x.lancado ? 'Sim' : 'Não'];
+  const lin = x => [diaBR(x.dia), numOuSem(x.bem.patrimonio), x.bem.descricao || '', lancDetalhe(x, c), soNome(x.m.criado_por), x.lancado ? 'Sim' : 'Não'];
   const grupos = LANC_TIPOS.map(([t, n]) => ({ n, l: _lancVisiveis.filter(x => x.m.tipo === t) })).filter(g => g.l.length);
   exportarRelatorio({
     titulo: 'Lançamentos para o Wareline', sub: `${per} · ${sit}`, paisagem: true, arquivo: 'lancamentos',

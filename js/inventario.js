@@ -331,7 +331,7 @@ function _invProgresso(esp, conf, falt) {
 function _invLinhaBem(b, nomes, extra = '') {
   return `<button class="rasc-item" onclick="abrirBem('${b.id}')">
     <span class="bem-mini-txt">
-      <span class="bem-mini-num">${escHTML(b.patrimonio || '(sem número)')}</span>
+      <span class="bem-mini-num">${escHTML(numOuSem(b.patrimonio))}</span>
       <span class="bem-mini-desc">${escHTML(b.descricao || '—')}</span>
       <span class="inv-sub">${escHTML(nomes.local(b.local_id))}${extra}</span>
     </span>
@@ -348,7 +348,7 @@ function _invHtmlAba(c, nomes) {
   switch (_inv.aba) {
     case 'faltam': {
       const f = normalizar(_inv.filtro || '');
-      const lista = c.faltam.filter(b => !f || normalizar(`${b.patrimonio} ${b.descricao} ${nomes.local(b.local_id)}`).includes(f));
+      const lista = c.faltam.filter(b => !f || normalizar(`${numOuSem(b.patrimonio)} ${b.descricao} ${nomes.local(b.local_id)}`).includes(f));
       return `<input type="text" class="campo-input" style="margin-bottom:10px" placeholder="Filtrar os que faltam..."
           value="${escHTML(_inv.filtro || '')}" oninput="_inv.filtro=this.value;_invFiltrar()">
         <div id="inv-faltam">${_invHtmlFaltam(lista, nomes)}</div>`;
@@ -358,7 +358,7 @@ function _invHtmlAba(c, nomes) {
         const ok = l.resultado === 'CONFERIDO';
         return `<div class="inv-linha"><span class="inv-linha-ic ${ok ? 'c-verde' : 'c-laranja'}">${ic(ok ? 'check' : 'alerta')}</span>
           <span class="bem-mini-txt">
-            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)} <span class="inv-tag ${ok ? 'inv-ok' : 'inv-alerta'}">${INV_ROTULO[l.resultado] || l.resultado}</span></span>
+            <span class="bem-mini-num">${escHTML(numOuSem(l.patrimonio_lido))} <span class="inv-tag ${ok ? 'inv-ok' : 'inv-alerta'}">${INV_ROTULO[l.resultado] || l.resultado}</span></span>
             <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
             <span class="inv-sub">${hora(l.data_hora)} · lido em ${escHTML(nomes.local(l.local_encontrado_id))}</span>
           </span></div>`;
@@ -372,7 +372,7 @@ function _invHtmlAba(c, nomes) {
           : `<button class="btn-secundario inv-acao" onclick="_invTransferir('${l.id}')">${ic('transferir')} Transferir</button>`;
         return `<div class="inv-linha inv-linha-acao"><span class="inv-linha-ic c-laranja">${ic('mover')}</span>
           <span class="bem-mini-txt">
-            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+            <span class="bem-mini-num">${escHTML(numOuSem(l.patrimonio_lido))}</span>
             <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
             <span class="inv-sub">${escHTML(nomes.local(l.local_esperado_id))} → achado em ${escHTML(nomes.local(l.local_encontrado_id))}</span>
           </span>${acao}</div>`;
@@ -382,7 +382,7 @@ function _invHtmlAba(c, nomes) {
         const feito = /rascunho/.test(l.observacao || '');
         return `<div class="inv-linha inv-linha-acao"><span class="inv-linha-ic c-vermelho">${ic('alerta')}</span>
           <span class="bem-mini-txt">
-            <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+            <span class="bem-mini-num">${escHTML(numOuSem(l.patrimonio_lido))}</span>
             <span class="inv-sub">Lido em ${escHTML(nomes.local(l.local_encontrado_id))} · ${hora(l.data_hora)}</span>
           </span>${feito ? `<span class="inv-tag inv-ok">${ic('check')} Rascunho criado</span>`
           : `<button class="btn-secundario inv-acao" onclick="_invCriarRascunho('${l.id}')">${ic('lapis')} Criar rascunho</button>`}</div>`;
@@ -398,7 +398,10 @@ function _invHtmlAba(c, nomes) {
 function _invHtmlFaltam(lista, nomes) {
   if (!lista.length) return '<div class="form-vazio">Nada faltando aqui 👏</div>';
   const max = 200;
-  return lista.slice(0, max).map(b => _invLinhaBem(b, nomes)).join('') +
+  // Sem número não dá para escanear: confere pelo botão
+  return lista.slice(0, max).map(b => numPat(b.patrimonio) ? _invLinhaBem(b, nomes)
+    : `<div class="inv-sem-num">${_invLinhaBem(b, nomes)}
+        <button class="btn-secundario inv-acao" onclick="_invConferirSemNum('${b.id}')">${ic('check')} Encontrei</button></div>`).join('') +
     (lista.length > max ? `<p class="form-dica" style="padding:6px 0">… e mais ${lista.length - max}. Use o filtro.</p>` : '');
 }
 
@@ -410,7 +413,7 @@ function _invFiltrar() {
     const [esperados, leituras, nomes] = await Promise.all([_invEsperados(inv), _invLeituras(inv.id), _invNomes()]);
     const c = _invCalcular(esperados, leituras);
     const f = normalizar(_inv.filtro || '');
-    const lista = c.faltam.filter(b => !f || normalizar(`${b.patrimonio} ${b.descricao} ${nomes.local(b.local_id)}`).includes(f));
+    const lista = c.faltam.filter(b => !f || normalizar(`${numOuSem(b.patrimonio)} ${b.descricao} ${nomes.local(b.local_id)}`).includes(f));
     const div = document.getElementById('inv-faltam');
     if (div) div.innerHTML = _invHtmlFaltam(lista, nomes);
   }, 200);
@@ -480,6 +483,23 @@ async function _invLer(num) {
   return msg;
 }
 
+// Bem Sem Nº de Patrimônio: confirmado no olho, no local onde o usuário está
+async function _invConferirSemNum(bemId) {
+  const inv = await _invObter(_inv.id);
+  if (!inv || inv.status === 'CONCLUÍDO') return;
+  const localId = _invLocalAtual();
+  if (!localId) { mostrarToast('Escolha onde você está antes de conferir', 'erro'); return; }
+  const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId);
+  if (!bem || _invCalcular([bem], await _invLeituras(inv.id)).achado[bemId]) return;
+  const noLugar = bem.local_id === localId;
+  await _invGravarLeitura(inv, {
+    bem_id: bem.id, resultado: noLugar ? 'CONFERIDO' : 'FORA_DO_LUGAR',
+    local_esperado_id: bem.local_id || '', local_encontrado_id: localId, observacao: 'conferido sem número',
+  });
+  mostrarToast(noLugar ? 'Conferido ✓' : 'Encontrado FORA DO LUGAR', noLugar ? 'ok' : 'info');
+  await _invRender();
+}
+
 // ── Ações sobre leituras ─────────────────────────────────────────
 
 async function _invTransferir(leituraId) {
@@ -491,7 +511,7 @@ async function _invTransferir(leituraId) {
   const nomes = await _invNomes();
   const dest = nomes.localObj(l.local_encontrado_id);
   if (!bem || !dest) { mostrarToast('Bem ou local não encontrado', 'erro'); return; }
-  if (!confirm(`Transferir ${bem.patrimonio} para ${dest.nome}?`)) return;
+  if (!confirm(`Transferir ${bem.patrimonio || bem.descricao || SEM_NUM} para ${dest.nome}?`)) return;
 
   await enfileirar('TRANSFERENCIA', {
     bem_id: bem.id, setor_destino_id: dest.setor_id || '', local_destino_id: dest.id,
@@ -544,7 +564,7 @@ async function _invEncerrar() {
       const sel = INV_MOTIVOS.includes(ant) ? ant : (ant && ant !== 'pendente de investigação' ? 'outro' : '');
       return `<div class="inv-motivo-item">
         <span class="bem-mini-txt">
-          <span class="bem-mini-num">${escHTML(b.patrimonio)}</span>
+          <span class="bem-mini-num">${escHTML(numOuSem(b.patrimonio))}</span>
           <span class="bem-mini-desc">${escHTML(b.descricao || '—')}</span>
           <span class="inv-sub">${escHTML(nomes.local(b.local_id))}</span>
         </span>
@@ -608,7 +628,7 @@ async function _invRenderConcluido(inv) {
     lista.map(linha).join('') || '<div class="form-vazio" style="margin:0">Nenhum</div>', `${lista.length}`);
   const linha = extra => l => `<div class="inv-linha">
     <span class="bem-mini-txt">
-      <span class="bem-mini-num">${escHTML(l.patrimonio_lido)}</span>
+      <span class="bem-mini-num">${escHTML(numOuSem(l.patrimonio_lido))}</span>
       <span class="bem-mini-desc">${escHTML(bens[l.bem_id]?.descricao || '')}</span>
       <span class="inv-sub">${extra(l)}</span>
     </span></div>`;

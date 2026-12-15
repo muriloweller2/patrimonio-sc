@@ -207,7 +207,7 @@ async function _retBuscar(txt) {
     const ja = _ret.bens.find(x => x.id === b.id);
     const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_retEscolher(${i})">
-      <strong>${destacar(numPat(b.patrimonio) || '(sem nº)', /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
+      <strong>${destacar(numOuSem(b.patrimonio), /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
       <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${b._naFila ? ' · aguardando envio' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
     </div>`;
   }).join('');
@@ -347,7 +347,7 @@ async function _htmlForaHospital() {
   const htmlVoltaram = !voltaram.length ? '' : `<h3 class="secao-titulo" style="margin-top:6px">Já devolvidos, com termo pendente <span class="badge-contador">${voltaram.length}</span></h3>` +
     voltaram.map(r => {
       const nomes = retItens.filter(i => i.retirada_id === r.id).map(i => bens.find(b => b.id === i.bem_id)).filter(Boolean)
-        .map(b => `${b.patrimonio} ${b.descricao || ''}`).join(' · ');
+        .map(b => `${numOuSem(b.patrimonio)} ${b.descricao || ''}`).join(' · ');
       return `<div style="padding:14px;border-radius:12px;border:1px solid var(--cor-borda);margin-bottom:10px;display:flex;gap:10px;align-items:flex-start">
         <div style="flex:1;min-width:0"><b>${escHTML(r.codigo || '')}</b>
           <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(nomes)}</div>
@@ -412,7 +412,7 @@ async function _htmlForaHospital() {
               style="width:64px;height:64px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#eee;cursor:pointer"
               onerror="this.style.display='none'">` : `<div style="width:64px;height:64px;border-radius:8px;flex-shrink:0;background:var(--cor-borda);display:flex;align-items:center;justify-content:center;font-size:24px">📦</div>`}
             <div style="flex:1;min-width:0">
-              <div style="font-weight:700;font-size:calc(16px * var(--ft, 1))">${escHTML(b.patrimonio)}</div>
+              <div style="font-weight:700;font-size:calc(16px * var(--ft, 1))">${escHTML(numOuSem(b.patrimonio))}</div>
               <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(b.descricao || '—')}</div>
               <div style="font-size:calc(12px * var(--ft, 1));opacity:.6;margin-top:2px">${escHTML(s?.nome || '')} · ${escHTML(l?.nome || '')}</div>
               ${r ? `<div style="font-size:calc(12px * var(--ft, 1));margin-top:2px"><b>${escHTML(r.codigo || '')}</b> · ${escHTML(r.motivo || '')} · ${termoTxt}</div>` : ''}
@@ -444,7 +444,7 @@ async function registrarRetorno(id, paraBaixa = false) {
       <button onclick="fecharModal()" class="btn-icone">✕</button>
     </div>
     <div style="padding:12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:16px">
-      <div style="font-weight:700">${escHTML(bem.patrimonio)}</div>
+      <div style="font-weight:700">${escHTML(numOuSem(bem.patrimonio))}</div>
       <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(bem.descricao || '—')}</div>
     </div>
     <div class="campo-grupo">

@@ -398,7 +398,7 @@ async function _htmlFichaBem(bem) {
     <button onclick="voltarTela('busca')" class="btn-quadrado" title="Voltar">${ic('voltar')}</button>
     <div class="ficha-cab-txt">
       <span class="texto-suave">Patrimônio</span>
-      <h2>${escHTML(bem.patrimonio || '—')}</h2>
+      <h2>${escHTML(numOuSem(bem.patrimonio))}</h2>
     </div>
     <span class="pill ${pillSt[1]}">${pillSt[0]}</span>
   </div>
@@ -411,9 +411,10 @@ async function _htmlFichaBem(bem) {
       <span class="alerta-banner-ic">${ic('proibido')}</span>
       <span class="alerta-banner-txt"><b>Bem desincorporado</b><br>
       <small>${d ? `${escHTML(d.codigo)} · ${_dataMov(d.data || d.criado_em)}` : mb ? _dataMov(mb.data_hora) : ''}${d?.motivo ? ' · ' + escHTML(d.motivo) : ''}</small><br>
-      <small>Só consulta. O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem.</small></span>
+      <small>Só consulta. ${bem.patrimonio ? `O número ${escHTML(bem.patrimonio)} nunca poderá ser usado em outro bem.` : ''}</small></span>
     </div>`; })() : ''}
   ${avisoRet}
+  ${!bem.patrimonio && st !== 'BAIXADO' && st !== 'RASCUNHO' ? `<button class="btn-secundario w100" style="margin-bottom:12px" onclick="editarBem('${bem.id}')">${ic('lapis')} Colocar o Nº de Patrimônio</button>` : ''}
 
   <div class="ficha-fotos">
     ${fotos.map(f => { const l = f.link_editada || f.link_original; return `<figure class="ficha-foto"><img src="${escHTML(linkImagemDrive(l, 1000))}" alt="${escHTML(f.legenda||'')}" onclick="abrirFotoBem('${f.id}')">${f.legenda ? `<figcaption>${escHTML(f.legenda)}</figcaption>` : ''}</figure>`; }).join('')}
@@ -573,8 +574,19 @@ function copiaUsarSerie() {
   if (el && _incCopia) el.value = _incCopia.serie;
 }
 
+// Bem que não tem placa: o número deixa de ser exigido e a foto passa a ser
+function marcarSemNumero(sim) {
+  const chk = document.getElementById('inc-sem-num');
+  if (!chk) return;
+  chk.checked = sim;
+  document.getElementById('inc-sem-num-dica')?.classList.toggle('oculto', !sim);
+  const inp = document.getElementById('inc-patrimonio');
+  if (sim && inp) { inp.value = ''; verificarNumeroInc(); }
+}
+
 // Aviso na hora: o número digitado ou lido já existe (inclusive em bem desincorporado)
 async function verificarNumeroInc() {
+  if (document.getElementById('inc-patrimonio')?.value) marcarSemNumero(false);
   for (const alvo of ['inc-patrimonio', 'inc-patrimonio-alt']) {
     const inp = document.getElementById(alvo), aviso = document.getElementById(alvo + '-erro');
     if (!inp || !aviso) continue;
@@ -634,6 +646,7 @@ async function abrirItemFila(filaId) {
 
 async function _preencherFormInc(d) {
   if (d.patrimonio) { const el = document.getElementById('inc-patrimonio'); if (el) el.value = d.patrimonio; }
+  if (d.sem_numero && !d.patrimonio) marcarSemNumero(true);
   if (d.descricao)  { const el = document.getElementById('inc-descricao'); if (el) el.value = d.descricao; }
   const campos = { 'inc-patrimonio-alt': d.patrimonio_alternativo, 'inc-marca': d.marca, 'inc-modelo': d.modelo,
     'inc-serie': d.numero_serie, 'inc-observacoes': d.observacoes, 'inc-data': d.data };
@@ -683,7 +696,7 @@ function _htmlFormIncorporacao() {
   return `
   ${cabForm(voltar, titulo, rasc ? 'Rascunho do levantamento' : 'Novo cadastro')}
   ${rasc ? `<p class="form-intro">Preencha o que faltar e toque em <b>Finalizar cadastro</b>, ou salve para continuar depois.</p>` : ''}
-  ${_incCopia ? `<p class="form-intro">${_incCopia.feitos ? `<b>${_incCopia.feitos} ${_incCopia.feitos === 1 ? 'cópia salva' : 'cópias salvas'}.</b> ` : ''}Copiado do bem <b>${escHTML(_incCopia.patrimonio || '')}</b>. Informe o novo número.</p>` : ''}
+  ${_incCopia ? `<p class="form-intro">${_incCopia.feitos ? `<b>${_incCopia.feitos} ${_incCopia.feitos === 1 ? 'cópia salva' : 'cópias salvas'}.</b> ` : ''}Copiado do bem <b>${escHTML(numOuSem(_incCopia.patrimonio))}</b>. Informe o novo número.</p>` : ''}
 
   ${formCard('Identificação', 'caixa', 'verde', `
   <div class="campo-grupo">
@@ -696,6 +709,10 @@ function _htmlFormIncorporacao() {
     </div>
     <span id="inc-patrimonio-erro" class="campo-erro oculto"></span>
     <div id="inc-patrimonio-sugestao" style="font-size:calc(13px * var(--ft, 1));margin-top:4px"></div>
+    <label class="filtro-check" style="margin-top:8px">
+      <input type="checkbox" id="inc-sem-num" onchange="marcarSemNumero(this.checked)"> Sem Nº de Patrimônio
+    </label>
+    <p id="inc-sem-num-dica" class="form-dica oculto">Uma foto é obrigatória. Informe também o nº de série, se o bem tiver. O número pode ser colocado depois.</p>
   </div>
   <div class="campo-grupo">
     <label>Patrimônio alternativo <span class="form-opc">placa antiga</span></label>
@@ -810,6 +827,7 @@ function _lerFormInc() {
   return {
     id: _incServ?.id || _incFila?.data?.id || _incFila?.bem_id || crypto.randomUUID(),
     patrimonio: v('inc-patrimonio'),
+    sem_numero: !v('inc-patrimonio') && !!document.getElementById('inc-sem-num')?.checked,
     patrimonio_alternativo: v('inc-patrimonio-alt'),
     descricao: v('inc-descricao'),
     grupo_id: v('inc-grupo-id'), subgrupo_id: v('inc-subgrupo-id'),
@@ -857,7 +875,8 @@ async function salvarIncorporacao(fazerOutra) {
 async function _salvarIncorporacao(fazerOutra) {
   const d = _lerFormInc();
   if (d.erro) { mostrarToast(d.erro, 'erro'); return; }
-  if (!/^\d{6}$/.test(d.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return; }
+  if (!d.patrimonio && !d.sem_numero) { mostrarToast('Informe o patrimônio ou marque "Sem Nº de Patrimônio"', 'erro'); return; }
+  if (d.patrimonio && !/^\d{6}$/.test(d.patrimonio)) { mostrarToast('Patrimônio deve ter 6 dígitos numéricos', 'erro'); return; }
   if (d.patrimonio_alternativo && !/^\d{6}$/.test(d.patrimonio_alternativo)) { mostrarToast('Patrimônio alternativo deve ter 6 dígitos', 'erro'); return; }
   if (d.patrimonio_alternativo && d.patrimonio_alternativo === d.patrimonio) { mostrarToast('O alternativo não pode ser igual ao patrimônio', 'erro'); return; }
   if (!d.descricao)          { mostrarToast('Informe a descrição', 'erro'); return; }
@@ -867,6 +886,11 @@ async function _salvarIncorporacao(fazerOutra) {
   if (!d.local_id)           { mostrarToast('Selecione o local', 'erro'); return; }
   if (!d.estado_conservacao) { mostrarToast('Selecione o estado de conservação', 'erro'); return; }
   const fotos = obterFotosForm();
+  if (d.sem_numero && !fotos.length) {
+    // rascunho já enviado: vale a foto que está no Drive
+    const noDrive = ((await cacheLer('fotos')) || []).some(x => x.bem_id === d.id);
+    if (!noDrive) { mostrarToast('Adicione ao menos uma foto do bem', 'erro'); return; }
+  }
 
   // Número repetido (ignora o próprio item da fila que está sendo completado)
   for (const num of [d.patrimonio, d.patrimonio_alternativo].filter(Boolean)) {
@@ -1173,7 +1197,7 @@ async function _checarAtrasos() {
       const k = b.id + '|' + prev;
       if (ja[k]) continue;
       ja[k] = 1;
-      registrarNotificacao(`⏰ Retorno atrasado: ${b.patrimonio} ${b.descricao || ''} (previsto ${new Date(prev + 'T00:00:00').toLocaleDateString('pt-BR')}, ${r.codigo})`, 'aviso', { bem: b.id });
+      registrarNotificacao(`⏰ Retorno atrasado: ${numOuSem(b.patrimonio)} ${b.descricao || ''} (previsto ${new Date(prev + 'T00:00:00').toLocaleDateString('pt-BR')}, ${r.codigo})`, 'aviso', { bem: b.id });
     }
     localStorage.setItem('atrasos_avisados', JSON.stringify(ja));
   } catch (e) {}

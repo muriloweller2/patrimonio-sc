@@ -369,7 +369,7 @@ function _trParticipante(id, papel, nome, p = {}) {
 // Guarda o termo no celular, abre a tela na hora (já dá para assinar) e manda para a planilha por trás
 async function _termoCriarNaHora({ action, id, tipo, bens, motivo, destino, participantes, dados, pessoas }) {
   await cacheSalvar('termo:' + id, { id, tipo, codigo: '', motivo, destino, termo_status: 'AGUARDANDO', link_termo: '', participantes,
-    bens: bens.map(b => ({ patrimonio: b.patrimonio, descricao: b.descricao })) });
+    bens: bens.map(b => ({ patrimonio: numOuSem(b.patrimonio), descricao: b.descricao })) });
   await saidaAdicionar(action, id, { ...dados, rapido: true, base_url: new URL('termo.html', location.href).href });
   await saidaAdicionar('lembrarPessoas', id, { pessoas, termo_id: id });
   // o bem já aparece fora/baixado nas listas (a sincronização confirma depois)
@@ -558,7 +558,7 @@ function _trResumoLink(p) {
   const t = _termo.atual, corta = (s, n) => String(s || '').slice(0, n);
   // dados do bem, para o documento já aparecer enquanto o oficial chega
   const extra = b => {
-    const x = _bensCached.find(y => String(y.patrimonio) === String(b.patrimonio));
+    const x = /^\d+$/.test(b.patrimonio) && _bensCached.find(y => String(y.patrimonio) === String(b.patrimonio));
     if (!x) return [];
     return [corta([x.marca, x.modelo].filter(Boolean).join(' / '), 40), corta(x.numero_serie, 25), corta((_setoresCached.find(s => s.id === x.setor_id) || {}).nome, 30), x.estado_conservacao || ''];
   };
