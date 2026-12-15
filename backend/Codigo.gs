@@ -387,7 +387,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15b',
+    versao_backend: '2026-12-15c',
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
     backup: _backupInfo(),
@@ -2868,7 +2868,8 @@ function atualizarVisaoPlanilha(bemIds) {
     _atualizarVisaoInterno(bemIds);
     if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
     _ordenarBensPorSetor(!bemIds);
-    try { _consultaAtualizar(); _porSetorAtualizar(false); } catch (e) { Logger.log('Consulta: ' + e.message); }
+    try { _consultaAtualizar(); } catch (e) { Logger.log('Consulta: ' + e.message); }
+    try { _porSetorAtualizar(false); } catch (e) { Logger.log('Por setor: ' + e.message); }
   } finally {
     lock.releaseLock();
   }
@@ -3038,7 +3039,7 @@ function menuAtivarAtualizacaoAutomatica() {
 
 // ─── ABAS DE CONSULTA NA PLANILHA (só fórmulas: se atualizam sozinhas) ───────────
 // Consulta: os mesmos filtros do app (setor, local, grupo, estado, origem, situação) e busca por palavras
-// em qualquer ordem, sem diferenciar maiúsculas nem acentos. Por setor: contagem por setor e por local.
+// em qualquer ordem, sem diferenciar maiúsculas nem acentos. Por setor: bens em cascata, setor → local → bem.
 const CONSULTA_COLS = [['patrimonio', 'PATRIMÔNIO'], ['patrimonio_alternativo', 'PLACA ANTIGA'], ['descricao', 'DESCRIÇÃO'],
   ['SETOR', 'SETOR'], ['LOCAL', 'LOCAL'], ['GRUPO', 'GRUPO'], ['SUBGRUPO', 'SUBGRUPO'], ['estado_conservacao', 'ESTADO'],
   ['status', 'SITUAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
@@ -3374,7 +3375,7 @@ function menuCriarConsulta() {
   _porSetorAtualizar(true);
   ss.setActiveSheet(aba);
   ui.alert('Pronto ✓', 'Consulta: preencha as células amarelas (busca e filtros, iguais aos do app).\n' +
-    'Por setor: contagem por setor e por local.\nA aba Bens fica sempre ordenada por setor → local → número.', ui.ButtonSet.OK);
+    'Por setor: bens em cascata, setor → local → bem.\nA aba Bens fica sempre ordenada por setor → local → número.', ui.ButtonSet.OK);
 }
 
 // Refaz a lista da Consulta com os filtros escolhidos
@@ -3401,35 +3402,129 @@ function _consultaAtualizar(aba) {
   aba.getRange(9, 1, ult - 8, CONSULTA_COLS.length).clearContent();
   aba.getRange('A6').setValue('Encontrados: ' + lin.length).setFontWeight('bold');
   if (!lin.length) { aba.getRange('A9').setValue('Nenhum bem encontrado'); return; }
+  _garantirLinhas(aba, lin.length + 8);
   aba.getRange(9, 1, lin.length, 2).setNumberFormat('@');
   aba.getRange(9, 1, lin.length, CONSULTA_COLS.length).setValues(lin);
 }
 
-// Aba "Por setor": contagem por setor e por local (ativos e fora do hospital)
+// Aba "Por setor": cascata setor → local → bens, com todas as colunas do bem (ativos e fora do hospital).
+// Setores e locais em ordem alfabética; dentro do local, por número (os sem número ficam no fim).
+const POR_SETOR_COLS = [ // [título, campo, largura]
+  ['SETOR', '', 190], ['LOCAL', '', 190], ['PATRIMÔNIO', 'patrimonio', 150], ['PATRIMÔNIO ALT.', 'patrimonio_alternativo', 135],
+  ['DESCRIÇÃO', 'descricao', 280], ['GRUPO', 'GRUPO', 160], ['SUBGRUPO', 'SUBGRUPO', 160], ['ESTADO', 'estado_conservacao', 90],
+  ['SITUAÇÃO', 'status', 140], ['MARCA', 'marca', 120], ['MODELO', 'modelo', 120], ['Nº SÉRIE', 'numero_serie', 130],
+  ['VALOR (R$)', 'valor', 100], ['ORIGEM', 'aquisicao', 100], ['EMPRESA DE ORIGEM', 'ORIGEM EMPRESA', 170],
+  ['WARELINE', 'lancado_wareline', 100], ['CADASTRADO EM', 'criado_em', 135], ['OBSERVAÇÕES', 'observacoes', 260],
+  ['FOTOS', 'FOTOS', 120], ['DOCUMENTOS', 'DOCUMENTOS', 150]];
+
+function _porSetorTexto(b, campo) {
+  const v = b[campo];
+  if (campo === 'patrimonio') return _numTxt(v);
+  if (campo === 'lancado_wareline') return _usado(v) ? 'LANÇADO' : 'PENDENTE';
+  if (v === null || v === undefined || v === '') return '';
+  if (campo === 'patrimonio_alternativo') return _pat(v);
+  if (campo === 'aquisicao') return (AQ_NOME_PLAN[v] || String(v)).toUpperCase();
+  if (campo === 'valor' && typeof v === 'number') return v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  if (v instanceof Date || (campo === 'criado_em' && String(v).length > 10)) {
+    const d = new Date(v);
+    return isNaN(d) ? String(v) : Utilities.formatDate(d, 'America/Sao_Paulo', 'dd/MM/yyyy');
+  }
+  if (campo === 'criado_em') return String(v).split('-').reverse().join('/');
+  return String(v);
+}
+
+// Monta as linhas da cascata: { tipo: 'setor' | 'local' | 'bem' | 'faixa', vals, bem }
+function _porSetorLinhas(bens) {
+  const nc = POR_SETOR_COLS.length, vazia = () => new Array(nc).fill('');
+  const ord = (a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+  const qtd = n => n + (n === 1 ? ' bem' : ' bens');
+  const arv = {};
+  bens.forEach(b => {
+    const s = String(b.SETOR || ''), l = String(b.LOCAL || '');
+    ((arv[s] = arv[s] || {})[l] = arv[s][l] || []).push(b);
+  });
+  const linhas = [];
+  Object.keys(arv).sort(ord).forEach((s, i) => {
+    if (i) linhas.push({ tipo: 'faixa', vals: vazia() });
+    const locais = Object.keys(arv[s]).sort(ord), cabS = vazia();
+    cabS[0] = s || '(SEM SETOR)';
+    cabS[2] = qtd(locais.reduce((t, l) => t + arv[s][l].length, 0));
+    linhas.push({ tipo: 'setor', vals: cabS });
+    locais.forEach(l => {
+      const cabL = vazia();
+      cabL[1] = l || '(SEM LOCAL)'; cabL[2] = qtd(arv[s][l].length);
+      linhas.push({ tipo: 'local', vals: cabL });
+      arv[s][l].sort((x, y) => ord(_pat(x.patrimonio), _pat(y.patrimonio)) || ord(String(x.descricao || ''), String(y.descricao || '')))
+        .forEach(b => linhas.push({ tipo: 'bem', bem: b, vals: POR_SETOR_COLS.map(([, k]) => k && k !== 'FOTOS' && k !== 'DOCUMENTOS' ? _porSetorTexto(b, k) : '') }));
+    });
+  });
+  return linhas;
+}
+
+function _garantirLinhas(aba, n) { if (aba.getMaxRows() < n) aba.insertRowsAfter(aba.getMaxRows(), n - aba.getMaxRows()); }
+
 function _porSetorAtualizar(criar) {
   const ss = _planilha();
   let aba = ss.getSheetByName('Por setor');
   if (!aba) { if (!criar) return; aba = ss.insertSheet('Por setor', 1); }
-  const porS = {}, porL = {};
-  _lerObjs('Bens').filter(b => b.id && (b.status === 'ATIVO' || b.status === 'FORA DO HOSPITAL')).forEach(b => {
-    const s = b.SETOR || '(sem setor)', l = b.LOCAL || '(sem local)';
-    porS[s] = (porS[s] || 0) + 1;
-    porL[s + '\u0001' + l] = (porL[s + '\u0001' + l] || 0) + 1;
-  });
-  const ord = (a, b) => a.localeCompare(b, 'pt-BR');
-  const linS = Object.keys(porS).sort(ord).map(k => [k, porS[k]]);
-  const linL = Object.keys(porL).sort(ord).map(k => k.split('\u0001').concat(porL[k]));
+
+  // Lê direto da aba Bens (os nomes de setor/local acabaram de ser gravados nela)
+  const abaB = ss.getSheetByName('Bens'), bens = [];
+  if (abaB.getLastRow() > 1) {
+    const area = abaB.getDataRange(), v = area.getValues(), h = v[0], n = v.length - 1;
+    const ricos = {};
+    ['FOTOS', 'DOCUMENTOS'].forEach(k => { const c = h.indexOf(k); ricos[k] = c < 0 ? [] : abaB.getRange(2, c + 1, n, 1).getRichTextValues(); });
+    for (let r = 1; r <= n; r++) {
+      const b = {}; h.forEach((k, j) => b[k] = v[r][j]);
+      if (!b.id || (b.status !== 'ATIVO' && b.status !== 'FORA DO HOSPITAL')) continue;
+      b._ricos = ['FOTOS', 'DOCUMENTOS'].map(k => { const x = (ricos[k][r - 1] || [])[0]; return x && x.getText() ? x : null; });
+      bens.push(b);
+    }
+  }
+  const linhas = _porSetorLinhas(bens), nc = POR_SETOR_COLS.length;
+
+  // Nada mudou desde a última vez: não mexe na aba (evita piscar para quem está com ela aberta)
+  const links = x => x ? x.getRuns().map(p => p.getText() + (p.getLinkUrl() || '')).join('') : '';
+  const sig = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
+    JSON.stringify([POR_SETOR_COLS, linhas.map(l => [l.tipo, l.vals, l.bem ? l.bem._ricos.map(links) : 0])]), Utilities.Charset.UTF_8));
+  const props = PropertiesService.getScriptProperties();
+  if (!criar && props.getProperty('sig_por_setor') === sig && aba.getLastRow() > 1) return;
+
+  _garantirLinhas(aba, linhas.length + 1);
+  if (aba.getMaxColumns() < nc) aba.insertColumnsAfter(aba.getMaxColumns(), nc - aba.getMaxColumns());
   aba.clear();
-  aba.getRange('A1').setValue('📊 BENS POR SETOR (ativos e fora do hospital; sem rascunhos e baixados)').setFontWeight('bold').setFontColor('#0F6E56');
-  aba.getRange('A3:B3').setValues([['SETOR', 'BENS']]);
-  aba.getRange('D3:F3').setValues([['SETOR', 'LOCAL', 'BENS']]);
-  ['A3:B3', 'D3:F3'].forEach(r => aba.getRange(r).setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF'));
-  if (linS.length) aba.getRange(4, 1, linS.length, 2).setValues(linS);
-  if (linL.length) aba.getRange(4, 4, linL.length, 3).setValues(linL);
-  const tot = linS.reduce((t, r) => t + r[1], 0);
-  aba.getRange(4 + linS.length, 1, 1, 2).setValues([['TOTAL', tot]]).setFontWeight('bold');
-  aba.setColumnWidth(1, 220); aba.setColumnWidths(4, 2, 200);
-  aba.setFrozenRows(3);
+  aba.setHiddenGridlines(true);
+  aba.getRange(1, 1, 1, nc).setValues([POR_SETOR_COLS.map(c => c[0])])
+    .setFontWeight('bold').setBackground('#263238').setFontColor('#FFFFFF').setHorizontalAlignment('center').setVerticalAlignment('middle');
+  aba.setFrozenRows(1);
+  aba.setRowHeight(1, 30);
+  POR_SETOR_COLS.forEach((c, i) => aba.setColumnWidth(i + 1, c[2]));
+  if (!linhas.length) { aba.getRange('A2').setValue('Nenhum bem cadastrado ainda'); props.setProperty('sig_por_setor', sig); return; }
+
+  const COR = { setor: ['#0F6E56', '#FFFFFF', 'bold'], local: ['#D5EAE2', '#0B4A3A', 'bold'], bem: ['#FFFFFF', '#202124', 'normal'], faixa: ['#B7B7B7', '#B7B7B7', 'normal'] };
+  const pinta = i => linhas.map(l => new Array(nc).fill(COR[l.tipo][i]));
+  const letra = pinta(1), cS = POR_SETOR_COLS.findIndex(c => c[1] === 'status');
+  linhas.forEach((l, i) => {
+    if (l.tipo !== 'bem') return;
+    if (l.bem.status === 'FORA DO HOSPITAL') letra[i][cS] = '#C2410C';
+    if (!_pat(l.bem.patrimonio)) letra[i][2] = '#B3261E';
+  });
+  const area = aba.getRange(2, 1, linhas.length, nc);
+  area.setNumberFormat('@').setValues(linhas.map(l => l.vals))
+    .setBackgrounds(pinta(0)).setFontColors(letra).setFontWeights(pinta(2)).setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, null, true, '#D0D7D4', SpreadsheetApp.BorderStyle.SOLID);
+  const vazio = SpreadsheetApp.newRichTextValue().setText('').build();
+  aba.getRange(2, nc - 1, linhas.length, 2).setRichTextValues(linhas.map(l => l.bem ? l.bem._ricos.map(x => x || vazio) : [vazio, vazio]));
+  if (!aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) aba.protect().setDescription('Lista automática Por setor').setWarningOnly(true);
+  props.setProperty('sig_por_setor', sig);
+}
+
+function menuPorSetor() {
+  atualizarVisaoPlanilha();
+  _porSetorAtualizar(true);
+  const ss = _planilha();
+  ss.setActiveSheet(ss.getSheetByName('Por setor'));
+  ss.toast('Aba Por setor atualizada ✓');
 }
 
 // ─── LANÇAMENTOS NO WARELINE ──────────────────────────────────────────────────
@@ -3914,6 +4009,7 @@ function onOpen() {
     .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
     .addItem('🔎 Criar abas Consulta e Por setor', 'menuCriarConsulta')
+    .addItem('📊 Atualizar aba Por setor', 'menuPorSetor')
     .addSeparator()
     .addItem('💾 Fazer cópia de segurança agora', 'menuBackupAgora')
     .addItem('💾 Ligar cópia de segurança diária', 'menuBackupDiario')
