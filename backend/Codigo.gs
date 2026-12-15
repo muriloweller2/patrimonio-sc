@@ -530,7 +530,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15f',
+    versao_backend: '2026-12-15g',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -3087,24 +3087,69 @@ function _richLinks(rotulo, links) {
   return b.build();
 }
 
-// bemIds: atualiza só essas linhas (sem: todas). Depois deixa a aba Bens ordenada por setor → local → número.
+function _textoLinks(rotulo, qtd) {
+  return Array.from({ length: qtd }, (_, i) => qtd > 1 ? `${rotulo} ${i + 1}` : rotulo).join('  ·  ');
+}
+
+// Links das fotos e dos documentos de cada bem. Durante uma organização, são lidos uma vez só
+let _LINKS = null;
+function _linksBens() {
+  if (_LINKS) return _LINKS;
+  const fotos = {}, docs = {};
+  _lerObjs('Fotos').sort((a, b) => (a.ordem || 0) - (b.ordem || 0)).forEach(f => {
+    const l = f.link_editada || f.link_original;
+    if (l) (fotos[f.bem_id] = fotos[f.bem_id] || []).push(l);
+  });
+  _lerObjs('Documentos').forEach(d => {
+    if (d.link && !d.substituido_por) (docs[d.bem_id] = docs[d.bem_id] || []).push(d.link);
+  });
+  return { fotos, docs };
+}
+
+// Junta índices vizinhos em trechos [início, quantidade]: grava só o que mudou, em poucas chamadas.
+// Com trechos demais, um único trecho do primeiro ao último sai mais rápido.
+function _trechos(idx, max) {
+  const t = [];
+  idx.forEach(i => { const u = t[t.length - 1]; if (u && u[0] + u[1] === i) u[1]++; else t.push([i, 1]); });
+  return max && t.length > max ? [[idx[0], idx[idx.length - 1] - idx[0] + 1]] : t;
+}
+
+// Comparar textos em português (um comparador só: criar um a cada comparação é lento)
+let _COLLATOR = null;
+function _cmpTexto(a, b) {
+  if (!_COLLATOR) _COLLATOR = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'accent' });
+  return _COLLATOR.compare(a, b);
+}
+
+// Tempo de cada etapa, só para o teste de velocidade
+let _ETAPAS = null;
+function _etapa(nome, fn) {
+  if (!_ETAPAS) return fn();
+  const t = Date.now();
+  try { return fn(); } finally { SpreadsheetApp.flush(); _ETAPAS.push(nome + ' ' + ((Date.now() - t) / 1000).toFixed(1).replace('.', ',')); }
+}
+
+// bemIds: atualiza só essas linhas (sem: confere todas e grava as diferentes; forcar: regrava todas). Depois deixa a aba Bens ordenada por setor → local → número.
 // Com trava: ordenar muda as linhas de lugar, então nada pode gravar na aba Bens ao mesmo tempo.
-function atualizarVisaoPlanilha(bemIds) {
+function atualizarVisaoPlanilha(bemIds, forcar) {
   if (!Array.isArray(bemIds)) bemIds = null; // o gatilho de hora em hora manda um evento, não uma lista
+  forcar = forcar === true;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) { // ocupado (um envio gravando): tenta de novo daqui a pouco
     try { PropertiesService.getScriptProperties().setProperty('pend_visao_ALL', '1'); _agendarPendentes(); } catch (e) {}
     return;
   }
   try {
-    _atualizarVisaoInterno(bemIds);
-    _ordenarBensPorSetor(!bemIds);
+    _LINKS = _linksBens();
+    _etapa('nomes e links', () => _atualizarVisaoInterno(bemIds, forcar));
+    _etapa('ordem', () => _ordenarBensPorSetor(forcar));
     SpreadsheetApp.flush(); // mostra a aba Bens já pronta, sem esperar as outras
-    try { _porSetorAtualizar(false); SpreadsheetApp.flush(); } catch (e) { Logger.log('Por setor: ' + e.message); }
-    try { _consultaAtualizar(); } catch (e) { Logger.log('Consulta: ' + e.message); }
-    if (bemIds) _normalizarNumerosBens(_abaSS('Bens'));
+    try { _etapa('Por setor', () => _porSetorAtualizar(false)); SpreadsheetApp.flush(); } catch (e) { Logger.log('Por setor: ' + e.message); if (_ETAPAS) _ETAPAS.push(e.message); }
+    try { _etapa('Consulta', () => _consultaAtualizar()); } catch (e) { Logger.log('Consulta: ' + e.message); if (_ETAPAS) _ETAPAS.push(e.message); }
+    if (bemIds) _etapa('números', () => _normalizarNumerosBens(_abaSS('Bens')));
     SpreadsheetApp.flush();
   } finally {
+    _LINKS = null;
     lock.releaseLock();
   }
 }
@@ -3117,26 +3162,28 @@ function _ordenarBensPorSetor(forcarCores) {
   const h = aba.getRange(1, 1, 1, ultC).getValues()[0];
   const cS = h.indexOf('SETOR'), cL = h.indexOf('LOCAL'), cP = h.indexOf('patrimonio');
   if (cS < 0 || cL < 0 || cP < 0) return;
-  const chave = r => [r[cS] === '' ? '\uffff' : String(r[cS]).toLowerCase(), String(r[cL]).toLowerCase(), String(r[cP])];
-  const cmp = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; };
+  // Vazio fica no fim, como a própria planilha ordena
+  const cmpV = (a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || _cmpTexto(a, b);
+  const cmp = (a, b) => cmpV(String(a[cS]), String(b[cS])) || cmpV(String(a[cL]), String(b[cL])) || cmpV(String(a[cP]), String(b[cP]));
   let vals = aba.getRange(2, 1, ult - 1, ultC).getValues();
   let fora = false;
-  for (let i = 1; i < vals.length && !fora; i++) if (cmp(chave(vals[i - 1]), chave(vals[i])) > 0) fora = true;
+  for (let i = 1; i < vals.length && !fora; i++) if (cmp(vals[i - 1], vals[i]) > 0) fora = true;
   if (fora) {
     aba.getRange(2, 1, ult - 1, ultC).sort([{ column: cS + 1, ascending: true }, { column: cL + 1, ascending: true }, { column: cP + 1, ascending: true }]);
-    vals = aba.getRange(2, 1, ult - 1, ultC).getValues();
-  } else if (!forcarCores) return;
-  // Faixas: cada setor numa cor (alternando), para separar visualmente
+    vals = aba.getRange(2, cS + 1, ult - 1, 1).getValues();
+  } else vals = vals.map(r => [r[cS]]);
+  // Faixas: cada setor numa cor (alternando), para separar visualmente. Pinta só as linhas com a cor errada
   let faixa = 0, ant = null;
-  const cores = vals.map(r => {
-    if (r[cS] !== ant) { faixa = 1 - faixa; ant = r[cS]; }
-    const cor = r[cS] === '' ? '#ffffff' : (faixa ? '#eef5f2' : '#ffffff');
-    return new Array(ultC).fill(cor);
+  const atual = aba.getRange(2, 1, ult - 1, 1).getBackgrounds(), mudar = { '#ffffff': [], '#eef5f2': [] };
+  vals.forEach(([setor], i) => {
+    if (setor !== ant) { faixa = 1 - faixa; ant = setor; }
+    const cor = setor !== '' && faixa ? '#eef5f2' : '#ffffff';
+    if (forcarCores || String(atual[i][0]).toLowerCase() !== cor) mudar[cor].push(i);
   });
-  aba.getRange(2, 1, ult - 1, ultC).setBackgrounds(cores);
+  Object.keys(mudar).forEach(cor => _trechos(mudar[cor]).forEach(([i, n]) => aba.getRange(i + 2, 1, n, ultC).setBackground(cor)));
 }
 
-function _atualizarVisaoInterno(bemIds) {
+function _atualizarVisaoInterno(bemIds, forcar) {
   const filtro = bemIds ? new Set(bemIds.filter(Boolean)) : null;
   if (filtro && !filtro.size) return;
 
@@ -3151,36 +3198,32 @@ function _atualizarVisaoInterno(bemIds) {
   if (abaBens.getLastRow() > 1) {
     const setores = _mapaNomes('Setores'), locais = _mapaNomes('Locais');
     const grupos = _mapaNomes('Grupos'), subgrupos = _mapaNomes('Subgrupos'), empresas = _mapaNomes('Empresas');
-    const fotos = {}, docs = {};
-    _lerObjs('Fotos').sort((a, b) => (a.ordem || 0) - (b.ordem || 0)).forEach(f => {
-      const l = f.link_editada || f.link_original;
-      if (l) (fotos[f.bem_id] = fotos[f.bem_id] || []).push(l);
-    });
-    _lerObjs('Documentos').forEach(d => {
-      if (d.link && !d.substituido_por) (docs[d.bem_id] = docs[d.bem_id] || []).push(d.link);
-    });
+    const { fotos, docs } = _linksBens();
 
     const valores = abaBens.getDataRange().getValues();
     const h = valores[0];
     const c = n => h.indexOf(n);
     const n = valores.length - 1;
-    const nomes = [], ricosF = [], ricosD = [], nomesEmp = [];
+    const cI = c('id'), cN = c('SETOR'), cE = c('ORIGEM EMPRESA'), cF = c('FOTOS'), cD = c('DOCUMENTOS');
+    const nomes = [], emp = [], mN = [], mE = [], mF = [], mD = [];
     for (let r = 1; r <= n; r++) {
-      const b = valores[r];
+      const b = valores[r], i = r - 1, id = b[cI];
       nomes.push([setores[b[c('setor_id')]] || '', locais[b[c('local_id')]] || '',
                   grupos[b[c('grupo_id')]] || '', subgrupos[b[c('subgrupo_id')]] || '']);
-      nomesEmp.push([empresas[b[c('aquisicao_empresa_id')]] || '']);
-      ricosF.push([_richLinks('FOTO', fotos[b[c('id')]] || [])]);
-      ricosD.push([_richLinks('DOCUMENTO', docs[b[c('id')]] || [])]);
+      emp.push([empresas[b[c('aquisicao_empresa_id')]] || '']);
+      if (filtro && !filtro.has(id)) continue;
+      const tudo = filtro || forcar;
+      if (tudo || nomes[i].some((v, k) => String(v) !== String(b[cN + k]))) mN.push(i);
+      if (tudo || String(emp[i][0]) !== String(b[cE])) mE.push(i);
+      if (tudo || _textoLinks('FOTO', (fotos[id] || []).length) !== String(b[cF])) mF.push(i);
+      if (tudo || _textoLinks('DOCUMENTO', (docs[id] || []).length) !== String(b[cD])) mD.push(i);
     }
-    const escrever = (r0, qtd) => {
-      abaBens.getRange(r0 + 2, c('SETOR') + 1, qtd, 4).setValues(nomes.slice(r0, r0 + qtd));
-      abaBens.getRange(r0 + 2, c('ORIGEM EMPRESA') + 1, qtd, 1).setValues(nomesEmp.slice(r0, r0 + qtd));
-      abaBens.getRange(r0 + 2, c('FOTOS') + 1, qtd, 1).setRichTextValues(ricosF.slice(r0, r0 + qtd));
-      abaBens.getRange(r0 + 2, c('DOCUMENTOS') + 1, qtd, 1).setRichTextValues(ricosD.slice(r0, r0 + qtd));
-    };
-    if (!filtro) escrever(0, n);
-    else for (let r = 1; r <= n; r++) if (filtro.has(valores[r][c('id')])) escrever(r - 1, 1);
+    const ricos = (rot, mapa) => (i, q) => Array.from({ length: q }, (_, k) => [_richLinks(rot, mapa[valores[i + k + 1][cI]] || [])]);
+    const ricosF = ricos('FOTO', fotos), ricosD = ricos('DOCUMENTO', docs);
+    _trechos(mN, 40).forEach(([i, q]) => abaBens.getRange(i + 2, cN + 1, q, 4).setValues(nomes.slice(i, i + q)));
+    _trechos(mE, 40).forEach(([i, q]) => abaBens.getRange(i + 2, cE + 1, q, 1).setValues(emp.slice(i, i + q)));
+    _trechos(mF, 40).forEach(([i, q]) => abaBens.getRange(i + 2, cF + 1, q, 1).setRichTextValues(ricosF(i, q)));
+    _trechos(mD, 40).forEach(([i, q]) => abaBens.getRange(i + 2, cD + 1, q, 1).setRichTextValues(ricosD(i, q)));
   }
   if (filtro) return;
 
@@ -3279,7 +3322,7 @@ function processarPendentes() {
 }
 
 function menuAtualizarVisao() {
-  atualizarVisaoPlanilha();
+  atualizarVisaoPlanilha(null, true);
   SpreadsheetApp.getUi().alert('Planilha atualizada: nomes, FOTOS e DOCUMENTOS.');
 }
 
@@ -3647,17 +3690,28 @@ function _consultaAtualizar(aba) {
     (todos(estado) || b.estado_conservacao === estado) && (todos(situacao) || b.status === situacao) &&
     (todos(origem) || String(b.aquisicao || '') === origemCod) &&
     (!palavras.length || (txt => palavras.every(p => txt.includes(p)))(_semAcento(CONSULTA_BUSCA_EM.map(k => k === 'patrimonio' ? (b[k] || SEM_NUM) : b[k]).join(' ')))))
-    .sort((a, b) => (a.SETOR ? 0 : 1) - (b.SETOR ? 0 : 1) || String(a.SETOR).localeCompare(String(b.SETOR), 'pt-BR') ||
-      String(a.LOCAL).localeCompare(String(b.LOCAL), 'pt-BR') || String(a.patrimonio).localeCompare(String(b.patrimonio)))
+    .sort((a, b) => (a.SETOR ? 0 : 1) - (b.SETOR ? 0 : 1) || _cmpTexto(String(a.SETOR), String(b.SETOR)) ||
+      _cmpTexto(String(a.LOCAL), String(b.LOCAL)) || _cmpTexto(String(a.patrimonio), String(b.patrimonio)))
     .map(b => CONSULTA_COLS.map(([k]) => k === 'aquisicao' ? (AQ_NOME_PLAN[b[k]] || '')
       : (b[k] == null || b[k] === '') ? (k === 'patrimonio' ? SEM_NUM : '') : COLS_PAT.includes(k) ? _pat(b[k]) : String(b[k])));
-  const ult = Math.max(aba.getLastRow(), 9);
-  aba.getRange(9, 1, ult - 8, CONSULTA_COLS.length).clearContent();
+  const nc = CONSULTA_COLS.length, antes = Math.max(aba.getLastRow() - 8, 0);
   aba.getRange('A6').setValue('Encontrados: ' + lin.length).setFontWeight('bold');
-  if (!lin.length) { aba.getRange('A9').setValue('Nenhum bem encontrado'); return; }
+  if (!lin.length) {
+    if (antes) aba.getRange(9, 1, antes, nc).clearContent();
+    aba.getRange('A9').setValue('Nenhum bem encontrado');
+    return;
+  }
+  // Grava só do primeiro ao último bem diferente do que já está na tela
+  const velho = antes ? aba.getRange(9, 1, antes, nc).getValues() : [];
+  const igual = (i, j) => velho[i] && velho[i].every((v, k) => String(v) === String(lin[j][k]));
+  let ini = 0, fim = lin.length;
+  while (ini < fim && igual(ini, ini)) ini++;
+  if (antes === lin.length) while (fim > ini && igual(fim - 1, fim - 1)) fim--;
+  if (antes > lin.length) aba.getRange(9 + lin.length, 1, antes - lin.length, nc).clearContent();
+  if (ini === fim) return;
   _garantirLinhas(aba, lin.length + 8);
-  aba.getRange(9, 1, lin.length, 2).setNumberFormat('@');
-  aba.getRange(9, 1, lin.length, CONSULTA_COLS.length).setValues(lin);
+  aba.getRange(9 + ini, 1, fim - ini, 2).setNumberFormat('@');
+  aba.getRange(9 + ini, 1, fim - ini, nc).setValues(lin.slice(ini, fim));
 }
 
 // Aba "Por setor": cascata setor → local → bens, com todas as colunas do bem (ativos e fora do hospital).
@@ -3680,16 +3734,17 @@ function _porSetorTexto(b, campo) {
   if (campo === 'valor' && typeof v === 'number') return v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   if (v instanceof Date || (campo === 'criado_em' && String(v).length > 10)) {
     const d = new Date(v);
-    return isNaN(d) ? String(v) : Utilities.formatDate(d, 'America/Sao_Paulo', 'dd/MM/yyyy');
+    // Horário de Brasília (UTC-3) na conta: chamar o Google a cada bem é lento
+    return isNaN(d) ? String(v) : new Date(d.getTime() - 10800000).toISOString().slice(0, 10).split('-').reverse().join('/');
   }
   if (campo === 'criado_em') return String(v).split('-').reverse().join('/');
   return String(v);
 }
 
-// Monta as linhas da cascata: { tipo: 'setor' | 'local' | 'bem' | 'faixa', vals, bem }
+// Monta as linhas da cascata: { tipo: 'setor' | 'local' | 'bem' | 'faixa', quem (identifica a linha), vals, bem }
 function _porSetorLinhas(bens) {
   const nc = POR_SETOR_COLS.length, vazia = () => new Array(nc).fill('');
-  const ord = (a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+  const ord = (a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || _cmpTexto(a, b);
   const qtd = n => n + (n === 1 ? ' bem' : ' bens');
   const arv = {};
   bens.forEach(b => {
@@ -3698,17 +3753,17 @@ function _porSetorLinhas(bens) {
   });
   const linhas = [];
   Object.keys(arv).sort(ord).forEach((s, i) => {
-    if (i) linhas.push({ tipo: 'faixa', vals: vazia() });
+    if (i) linhas.push({ tipo: 'faixa', quem: 'F:' + s, vals: vazia() });
     const locais = Object.keys(arv[s]).sort(ord), cabS = vazia();
     cabS[0] = s || '(SEM SETOR)';
     cabS[2] = qtd(locais.reduce((t, l) => t + arv[s][l].length, 0));
-    linhas.push({ tipo: 'setor', vals: cabS });
+    linhas.push({ tipo: 'setor', quem: 'S:' + s, vals: cabS });
     locais.forEach(l => {
       const cabL = vazia();
       cabL[1] = l || '(SEM LOCAL)'; cabL[2] = qtd(arv[s][l].length);
-      linhas.push({ tipo: 'local', vals: cabL });
+      linhas.push({ tipo: 'local', quem: 'L:' + s + '/' + l, vals: cabL });
       arv[s][l].sort((x, y) => ord(_pat(x.patrimonio), _pat(y.patrimonio)) || ord(String(x.descricao || ''), String(y.descricao || '')))
-        .forEach(b => linhas.push({ tipo: 'bem', bem: b, vals: POR_SETOR_COLS.map(([, k]) => k && k !== 'FOTOS' && k !== 'DOCUMENTOS' ? _porSetorTexto(b, k) : '') }));
+        .forEach(b => linhas.push({ tipo: 'bem', quem: 'B:' + b.id, bem: b, vals: POR_SETOR_COLS.map(([, k]) => k && k !== 'FOTOS' && k !== 'DOCUMENTOS' ? _porSetorTexto(b, k) : '') }));
     });
   });
   return linhas;
@@ -3716,64 +3771,112 @@ function _porSetorLinhas(bens) {
 
 function _garantirLinhas(aba, n) { if (aba.getMaxRows() < n) aba.insertRowsAfter(aba.getMaxRows(), n - aba.getMaxRows()); }
 
+// Resumo curto do conteúdo de uma linha (para saber se mudou)
+function _resumo(t) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+// Quais linhas já na aba podem ficar onde estão: a maior sequência na mesma ordem da lista nova.
+// velhas e novas: identificação de cada linha. Devolve { indiceVelho: indiceNovo }
+function _linhasQueFicam(velhas, novas) {
+  const pos = {}, visto = {}, pontas = [], antes = {};
+  novas.forEach((q, i) => pos[q] = i);
+  const p = velhas.map(q => { if (!q || pos[q] === undefined || visto[q]) return -1; visto[q] = 1; return pos[q]; });
+  p.forEach((v, i) => {
+    if (v < 0) return;
+    let a = 0, b = pontas.length;
+    while (a < b) { const m = (a + b) >> 1; if (p[pontas[m]] < v) a = m + 1; else b = m; }
+    antes[i] = a ? pontas[a - 1] : -1;
+    pontas[a] = i;
+  });
+  const fica = {};
+  for (let i = pontas.length ? pontas[pontas.length - 1] : -1; i >= 0; i = antes[i]) fica[i] = p[i];
+  return fica;
+}
+
+// A última coluna (oculta) guarda quem é cada linha e um resumo dela. Assim, um envio insere, apaga ou
+// regrava só as linhas que mudaram. A aba inteira só é refeita na primeira vez ou quando muda quase tudo.
 function _porSetorAtualizar(criar) {
   const ss = _planilha();
   let aba = ss.getSheetByName('Por setor');
   if (!aba) { if (!criar) return; aba = ss.insertSheet('Por setor', 1); }
 
-  // Lê direto da aba Bens (os nomes de setor/local acabaram de ser gravados nela)
-  const abaB = ss.getSheetByName('Bens'), bens = [];
-  if (abaB.getLastRow() > 1) {
-    const area = abaB.getDataRange(), v = area.getValues(), h = v[0], n = v.length - 1;
-    const ricos = {};
-    ['FOTOS', 'DOCUMENTOS'].forEach(k => { const c = h.indexOf(k); ricos[k] = c < 0 ? [] : abaB.getRange(2, c + 1, n, 1).getRichTextValues(); });
-    for (let r = 1; r <= n; r++) {
-      const b = {}; h.forEach((k, j) => b[k] = v[r][j]);
-      if (!b.id || (b.status !== 'ATIVO' && b.status !== 'FORA DO HOSPITAL')) continue;
-      b._ricos = ['FOTOS', 'DOCUMENTOS'].map(k => { const x = (ricos[k][r - 1] || [])[0]; return x && x.getText() ? x : null; });
-      bens.push(b);
+  const { fotos, docs } = _linksBens();
+  const bens = _lerObjs('Bens').filter(b => b.id && (b.status === 'ATIVO' || b.status === 'FORA DO HOSPITAL'));
+  const linhas = _porSetorLinhas(bens), nc = POR_SETOR_COLS.length;
+  linhas.forEach(l => {
+    l.links = l.bem ? [fotos[l.bem.id] || [], docs[l.bem.id] || []] : [[], []];
+    l.chave = l.quem + '#' + _resumo(JSON.stringify([l.vals, l.links]));
+  });
+
+  if (aba.getMaxColumns() < nc + 1) aba.insertColumnsAfter(aba.getMaxColumns(), nc + 1 - aba.getMaxColumns());
+  const titulos = POR_SETOR_COLS.map(c => c[0]).concat('chave');
+  const pronta = aba.getRange(1, 1, 1, nc + 1).getValues()[0].join('|') === titulos.join('|');
+
+  if (pronta && !criar && linhas.length && aba.getLastRow() > 1) {
+    const velhas = aba.getRange(2, nc + 1, aba.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+    const quem = velhas.map(k => k.slice(0, Math.max(k.lastIndexOf('#'), 0)));
+    const fica = _linhasQueFicam(quem, linhas.map(l => l.quem));
+    const chaveNova = {}; // linha nova → chave que já está na aba
+    Object.keys(fica).forEach(i => chaveNova[fica[i]] = velhas[i]);
+    const todas = linhas.map((l, i) => i);
+    const apagar = _trechos(velhas.map((k, i) => i).filter(i => fica[i] === undefined));
+    const inserir = _trechos(todas.filter(i => chaveNova[i] === undefined));
+    const gravar = _trechos(todas.filter(i => chaveNova[i] !== linhas[i].chave));
+    if (Object.keys(fica).length && apagar.length + inserir.length + gravar.length <= 80) {
+      apagar.reverse().forEach(([i, n]) => aba.deleteRows(i + 2, n));
+      inserir.forEach(([i, n]) => {
+        const max = aba.getMaxRows();
+        if (i + 2 > max) aba.insertRowsAfter(max, n); else aba.insertRowsBefore(i + 2, n);
+      });
+      gravar.forEach(([i, n]) => _porSetorGravar(aba, linhas, i, n));
+      return;
     }
   }
-  const linhas = _porSetorLinhas(bens), nc = POR_SETOR_COLS.length;
 
-  // Nada mudou desde a última vez: não mexe na aba (evita piscar para quem está com ela aberta)
-  const links = x => x ? x.getRuns().map(p => p.getText() + (p.getLinkUrl() || '')).join('') : '';
-  const sig = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
-    JSON.stringify([POR_SETOR_COLS, linhas.map(l => [l.tipo, l.vals, l.bem ? l.bem._ricos.map(links) : 0])]), Utilities.Charset.UTF_8));
-  const props = PropertiesService.getScriptProperties();
-  if (!criar && props.getProperty('sig_por_setor') === sig && aba.getLastRow() > 1) return;
-
-  _garantirLinhas(aba, linhas.length + 1);
-  if (aba.getMaxColumns() < nc) aba.insertColumnsAfter(aba.getMaxColumns(), nc - aba.getMaxColumns());
-  // Larguras e linha fixa só na primeira vez
-  const pronta = aba.getRange(1, 1, 1, nc).getValues()[0].join('|') === POR_SETOR_COLS.map(c => c[0]).join('|');
   aba.clear();
-  if (!pronta) aba.setHiddenGridlines(true);
-  aba.getRange(1, 1, 1, nc).setValues([POR_SETOR_COLS.map(c => c[0])])
+  aba.getRange(1, 1, 1, nc + 1).setValues([titulos])
     .setFontWeight('bold').setBackground('#263238').setFontColor('#FFFFFF').setHorizontalAlignment('center').setVerticalAlignment('middle');
-  if (!pronta || criar) {
+  if (!pronta || criar) { // larguras e linha fixa só na primeira vez
+    aba.setHiddenGridlines(true);
     aba.setFrozenRows(1);
     aba.setRowHeight(1, 30);
     POR_SETOR_COLS.forEach((c, i) => aba.setColumnWidth(i + 1, c[2]));
+    aba.hideColumns(nc + 1);
   }
-  if (!linhas.length) { aba.getRange('A2').setValue('Nenhum bem cadastrado ainda'); props.setProperty('sig_por_setor', sig); return; }
-
-  const COR = { setor: ['#0F6E56', '#FFFFFF', 'bold'], local: ['#D5EAE2', '#0B4A3A', 'bold'], bem: ['#FFFFFF', '#202124', 'normal'], faixa: ['#B7B7B7', '#B7B7B7', 'normal'] };
-  const pinta = i => linhas.map(l => new Array(nc).fill(COR[l.tipo][i]));
-  const letra = pinta(1), cS = POR_SETOR_COLS.findIndex(c => c[1] === 'status');
-  linhas.forEach((l, i) => {
-    if (l.tipo !== 'bem') return;
-    if (l.bem.status === 'FORA DO HOSPITAL') letra[i][cS] = '#C2410C';
-    if (!_pat(l.bem.patrimonio)) letra[i][2] = '#B3261E';
-  });
-  const area = aba.getRange(2, 1, linhas.length, nc);
-  area.setNumberFormat('@').setValues(linhas.map(l => l.vals))
-    .setBackgrounds(pinta(0)).setFontColors(letra).setFontWeights(pinta(2)).setVerticalAlignment('middle')
-    .setBorder(true, true, true, true, null, true, '#D0D7D4', SpreadsheetApp.BorderStyle.SOLID);
-  const vazio = SpreadsheetApp.newRichTextValue().setText('').build();
-  aba.getRange(2, nc - 1, linhas.length, 2).setRichTextValues(linhas.map(l => l.bem ? l.bem._ricos.map(x => x || vazio) : [vazio, vazio]));
   if (!aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) aba.protect().setDescription('Lista automática Por setor').setWarningOnly(true);
-  props.setProperty('sig_por_setor', sig);
+  if (!linhas.length) { aba.getRange('A2').setValue('Nenhum bem cadastrado ainda'); return; }
+  _garantirLinhas(aba, linhas.length + 1);
+  _porSetorGravar(aba, linhas, 0, linhas.length);
+}
+
+// Grava as linhas i até i+n (já existentes na aba), com cores e links
+function _porSetorGravar(aba, linhas, i, n) {
+  // Em partes: se o tempo do Google acabar no meio, a próxima vez continua de onde parou
+  if (n > 1500) { for (let k = 0; k < n; k += 1500) { _porSetorGravar(aba, linhas, i + k, Math.min(1500, n - k)); SpreadsheetApp.flush(); } return; }
+  const nc = POR_SETOR_COLS.length, parte = linhas.slice(i, i + n), l0 = i + 2;
+  aba.getRange(l0, 1, n, nc).setNumberFormat('@').setValues(parte.map(l => l.vals))
+    .setBackground('#FFFFFF').setFontColor('#202124').setFontWeight('normal').setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, null, true, '#D0D7D4', SpreadsheetApp.BorderStyle.SOLID);
+
+  const cS = POR_SETOR_COLS.findIndex(c => c[1] === 'status') + 1, ultima = String.fromCharCode(64 + nc);
+  const onde = teste => parte.map((l, k) => teste(l) ? l0 + k : 0).filter(Boolean);
+  const lista = (nums, a1, fn) => { if (nums.length) fn(aba.getRangeList(nums.map(a1))); };
+  const linha = r => `A${r}:${ultima}${r}`;
+  lista(onde(l => l.tipo === 'setor'), linha, x => x.setBackground('#0F6E56').setFontColor('#FFFFFF').setFontWeight('bold'));
+  lista(onde(l => l.tipo === 'local'), linha, x => x.setBackground('#D5EAE2').setFontColor('#0B4A3A').setFontWeight('bold'));
+  lista(onde(l => l.tipo === 'faixa'), linha, x => x.setBackground('#B7B7B7').setFontColor('#B7B7B7'));
+  lista(onde(l => l.bem && l.bem.status === 'FORA DO HOSPITAL'), r => String.fromCharCode(64 + cS) + r, x => x.setFontColor('#C2410C'));
+  lista(onde(l => l.bem && !_pat(l.bem.patrimonio)), r => 'C' + r, x => x.setFontColor('#B3261E'));
+
+  if (parte.some(l => l.links[0].length || l.links[1].length)) {
+    const vazio = _richLinks('', []);
+    aba.getRange(l0, nc - 1, n, 2).setRichTextValues(parte.map(l => [l.links[0].length ? _richLinks('FOTO', l.links[0]) : vazio,
+      l.links[1].length ? _richLinks('DOCUMENTO', l.links[1]) : vazio]));
+  }
+  aba.getRange(l0, nc + 1, n, 1).setNumberFormat('@').setValues(parte.map(l => [l.chave])); // por último: marca a linha como pronta
 }
 
 function menuPorSetor() {
@@ -4300,10 +4403,18 @@ function menuTesteVolume() {
     'Leva alguns minutos, e nesse tempo os envios do app podem esperar: rode quando ninguém estiver usando.\n\nQuantos bens? (100 a 8000)', ui.ButtonSet.OK_CANCEL);
   if (p.getSelectedButton() !== ui.Button.OK) return;
   const n = Math.min(8000, Math.max(100, parseInt(p.getResponseText(), 10) || 3000));
-  const props = PropertiesService.getScriptProperties(), sig = props.getProperty('sig_por_setor');
-  const copia = DriveApp.getFileById(CONFIG.SPREADSHEET_ID).makeCopy('TESTE DE VELOCIDADE (pode apagar)');
+  // Um teste que passou do tempo do Google é interrompido sem apagar a cópia: apaga agora
+  const NOME = 'TESTE DE VELOCIDADE (pode apagar)', inicio = Date.now();
+  const sobras = DriveApp.getFilesByName(NOME);
+  while (sobras.hasNext()) { const f = sobras.next(); if (f.getId() !== CONFIG.SPREADSHEET_ID) f.setTrashed(true); }
+  const copia = DriveApp.getFileById(CONFIG.SPREADSHEET_ID).makeCopy(NOME);
   const tempos = [];
-  const medir = (nome, fn) => { const t = Date.now(); fn(); SpreadsheetApp.flush(); tempos.push(nome + ': ' + ((Date.now() - t) / 1000).toFixed(1).replace('.', ',') + ' s'); };
+  const medir = (nome, fn) => {
+    if (Date.now() - inicio > 240000) return tempos.push(nome + ': não medido (o limite do Google é 6 minutos)');
+    const t = Date.now(); _ETAPAS = [];
+    fn(); SpreadsheetApp.flush();
+    tempos.push(nome + ': ' + ((Date.now() - t) / 1000).toFixed(1).replace('.', ',') + ' s' + (_ETAPAS.length ? '\n     (' + _ETAPAS.join(' · ') + ')' : ''));
+  };
   try {
     _EM_TESTE = true;
     _PLANILHA = SpreadsheetApp.openById(copia.getId());
@@ -4314,12 +4425,12 @@ function menuTesteVolume() {
     const aba = _abaSS('Bens'), h = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0];
     const ult = aba.getRange(2, h.indexOf('id') + 1, 1, 1).getValue() || ids[0];
     aba.getRange(2, h.indexOf('descricao') + 1).setValue('BEM ALTERADO NO TESTE');
+    SpreadsheetApp.flush();
     medir('Organizar depois de enviar 1 bem', () => atualizarVisaoPlanilha([ult]));
   } catch (e) {
     tempos.push('Parou com erro: ' + e.message);
   } finally {
-    _PLANILHA = null; _EM_TESTE = false;
-    if (sig) props.setProperty('sig_por_setor', sig); else props.deleteProperty('sig_por_setor');
+    _PLANILHA = null; _EM_TESTE = false; _ETAPAS = null;
     copia.setTrashed(true);
   }
   ui.alert('🧪 Resultado com ' + n + ' bens a mais', tempos.join('\n'), ui.ButtonSet.OK);
