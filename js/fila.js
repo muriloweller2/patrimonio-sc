@@ -91,6 +91,20 @@ function itemPendenciaHTML(item) {
   const editavel = ['RASCUNHO', 'INCORPORACAO'].includes(item.action);
   const nomeAcao = item.action === 'RASCUNHO' ? 'Rascunho · toque para completar' : nomeTipo;
   const foto = (item.fotos || [])[0];
+  // A caminho da planilha: aparece na lista, mas sem botões (evita tocar de novo e enviar repetido)
+  if (_enviando && ['enviando', 'arquivos'].includes(item.estado)) {
+    const nArq = (item.fotos || []).length + (item.docs || []).length;
+    return `
+  <div class="item-pendencia pend-indo" data-id="${item.id}">
+    ${foto?.base64 ? `<img class="pend-foto" src="data:image/jpeg;base64,${foto.base64_editada || foto.base64}">` : `<span class="pend-ic c-${cor}">${ic(icone)}</span>`}
+    <div class="item-pendencia-info">
+      <div class="item-pendencia-tipo">${nomeTipo}</div>
+      <div class="item-pendencia-desc">${escHTML(desc)}</div>
+      <div class="item-pendencia-status pend-indo-txt">${item.estado === 'enviando' ? 'Enviando os dados…'
+        : `${ic('check')} Dados na planilha${nArq ? ` · enviando ${nArq} arquivo${nArq > 1 ? 's' : ''}…` : ''}`}</div>
+    </div>
+  </div>`;
+  }
 
   return `
   <div class="item-pendencia ${item.estado === 'erro' ? 'pend-com-erro' : ''}" data-id="${item.id}">
@@ -113,6 +127,7 @@ function itemPendenciaHTML(item) {
 function _atualizarBotaoEnviar() {
   const checks = document.querySelectorAll('.item-pendencia-check:checked');
   const btn = document.getElementById('btn-enviar-selecionados');
+  if (btn && _enviando) { btn.disabled = true; btn.textContent = 'Enviando…'; return; }
   if (btn) {
     btn.innerHTML = `${ic('enviar')} ` + (checks.length > 0 ? `Enviar ${checks.length} selecionado${checks.length > 1 ? 's' : ''}` : 'Enviar selecionados');
     btn.disabled = checks.length === 0;
@@ -161,11 +176,10 @@ async function _processarEnvio(ids) {
       return;
     }
 
-    // Sai da tela na hora (evita tocar de novo e enviar repetido)
-    itensParaEnviar.forEach(i => document.querySelector(`.item-pendencia[data-id="${i.id}"]`)?.remove());
     mostrarToast('Enviando em segundo plano: pode continuar usando o app', 'info');
 
     for (const i of itensParaEnviar) await filaAtualizar(i.id, { estado: 'enviando', erro: '' });
+    await renderizarPendencias();
 
     // Preparar payload (sem fotos/docs ainda — serão enviados por arquivo separado)
     const payload = itensParaEnviar.map(i => ({ id: i.id, action: i.action, data: i.data }));
@@ -176,10 +190,12 @@ async function _processarEnvio(ids) {
       const resultados = res.resultados || [];
       const enviadosPorTipo = {};
 
-      // Registros gravados: a planilha já se organiza enquanto as fotos sobem
+      // A linha já nasce completa. Organizar (ordem, Por setor) trava a planilha e a foto ficava esperando:
+      // com fotos ou documentos, organiza uma vez só, depois deles. A marca garante que não fique esquecido.
       const gravados = resultados.filter(r => r && r.ok).length;
-      if (gravados) organizarPlanilha();
       const temArquivos = itensParaEnviar.some(i => (i.fotos || []).length || (i.docs || []).length);
+      if (gravados && temArquivos && _appOrganiza()) localStorage.setItem('organizar_planilha', '1');
+      else if (gravados) organizarPlanilha();
       _arqProg.feitos = 0;
       _arqProg.total = itensParaEnviar.reduce((t, i) => t + (i.fotos || []).length + (i.docs || []).length, 0);
       let fechando = Promise.resolve(); // tirar da fila é um por vez
@@ -192,6 +208,7 @@ async function _processarEnvio(ids) {
           // Registro gravado. Agora as fotos/documentos, um por um; só sai da fila quando todos subirem.
           // (Mesmo se o servidor disser "repetido", sobe o que faltou: o servidor ignora arquivo já recebido.)
           await filaAtualizar(item.id, { estado: 'arquivos', erro: '', registro_id: resultado.registro_id || '', pasta_drive: resultado.pasta_drive || '' });
+          await renderizarPendencias();
           const falta = await _enviarArquivosFila(item, resultado);
           if (falta) {
             await filaAtualizar(item.id, { estado: 'erro', erro: `Registro enviado, mas ${falta} arquivo(s) não subiram. Toque em Tentar de novo` });
@@ -214,7 +231,7 @@ async function _processarEnvio(ids) {
             registrarNotificacao(`⚠️ Não foi enviado (${_NOME_ACAO_NOT[item.action] || item.action}${d.patrimonio ? ' ' + d.patrimonio : ''}): ${resultado.erro}`, 'erro', { tela: 'pendencias' });
         }
       }));
-      if (gravados && temArquivos) organizarPlanilha(); // links das fotos na planilha
+      if (gravados && temArquivos) organizarPlanilha();
 
       const resumo = Object.entries(enviadosPorTipo).map(([a, n]) => `${n} ${_NOME_ACAO_NOT[a] || a}`).join(', ');
       if (resumo && typeof registrarNotificacao === 'function') registrarNotificacao(`📤 Enviado para a planilha: ${resumo}`, 'info');

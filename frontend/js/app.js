@@ -99,9 +99,8 @@ function _tratarVoltar() {
 function _atualizarStatusConexao(estado) {
   const bar = document.getElementById('status-conexao');
   if (!bar) return;
-  bar.className = `status-conexao status-${estado}`;
-  const textos = { ok: '', erro: 'Erro de conexão', enviando: 'Sincronizando...' };
-  bar.textContent = textos[estado] || '';
+  bar.className = `status-conexao ${estado}`; // só a linha colorida no alto: o texto ficava por cima do título
+  bar.setAttribute('aria-label', { erro: 'Erro de conexão', enviando: 'Sincronizando' }[estado] || '');
   bar.style.display = estado === 'ok' ? 'none' : 'block';
 }
 

@@ -609,6 +609,8 @@ body:not(.tema-escuro) .inv-erro { color: #DC2626; }
 body:not(.tema-escuro) .pend-erro { color: #DC2626; }
 .pend-com-erro { border-color: color-mix(in srgb, #EF4444 50%, transparent) !important; }
 .pend-retentar { margin-top: 6px; background: none; border: 1px solid var(--cor-borda); border-radius: 8px; padding: 4px 10px; color: var(--cor-texto); font-size: calc(12px * var(--ft, 1)); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.pend-indo-txt { color: var(--cor-texto-suave); margin-top: 2px; }
+.pend-indo-txt .ic { width: 13px; height: 13px; color: #10B981; vertical-align: -2px; }
 .pend-vazio { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .pend-vazio .ic { width: 28px; height: 28px; color: #10B981; }
 
