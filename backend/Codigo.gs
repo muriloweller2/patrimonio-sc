@@ -530,7 +530,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-15g',
+    versao_backend: '2026-12-16a',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -3402,24 +3402,92 @@ function dadosBuscaRapida() {
   return { bens, em: Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') };
 }
 
-// Histórico de um bem (só quando o usuário abre o cartão)
+// Histórico de um bem (só quando o usuário abre o cartão), com os mesmos textos da ficha do app
+const MOV_NOMES = {
+  INCORPORACAO: 'Incorporação', ALTERACAO: 'Alteração', TRANSFERENCIA: 'Transferência', RETIRADA: 'Retirada', RETORNO: 'Retorno',
+  BAIXA: 'Desincorporação', ESTORNO_BAIXA: 'Estorno da desincorporação', ETIQUETA: 'Etiqueta impressa', REIMPRESSAO: 'Etiqueta reimpressa',
+};
+const MOV_CAMPOS = {
+  descricao: 'Descrição', grupo_id: 'Grupo', subgrupo_id: 'Subgrupo', estado_conservacao: 'Estado', marca: 'Marca', modelo: 'Modelo',
+  numero_serie: 'Nº série', valor: 'Valor', observacoes: 'Observações', lancado_wareline: 'Lançado no Wareline', patrimonio: 'Patrimônio',
+  patrimonio_alternativo: 'Placa antiga', aquisicao: 'Origem', aquisicao_empresa_id: 'Empresa de origem',
+};
+
+// Detalhes da movimentação em texto, com nomes no lugar dos códigos internos. ler(aba) devolve { id: linha }
+function _textoMovBusca(tipo, detalhes, ler) {
+  let d;
+  try { d = JSON.parse(detalhes || '{}'); } catch (e) { return String(detalhes || ''); }
+  if (!d || typeof d !== 'object') return '';
+  const nome = (aba, id) => String((ler(aba)[id] || {}).nome || '');
+  const lugar = (setorId, localId) => [nome('Setores', setorId || (ler('Locais')[localId] || {}).setor_id), nome('Locais', localId)].filter(Boolean).join(' · ');
+  const p = [];
+  if (tipo === 'INCORPORACAO') {
+    if (d.origem === 'rascunho') p.push('Cadastro finalizado a partir do rascunho');
+    const l = lugar('', d.local_id);
+    if (l) p.push('Local: ' + l);
+  } else if (tipo === 'TRANSFERENCIA') {
+    const de = lugar(d.setor_origem_id, d.local_origem_id), para = lugar(d.setor_destino_id, d.local_destino_id);
+    if (de || para) p.push((de || '?') + ' → ' + (para || '?'));
+    if (d.motivo) p.push('Motivo: ' + d.motivo);
+    if (d.inventario_id) p.push('Feita no inventário');
+  } else if (tipo === 'RETIRADA' || tipo === 'RETORNO') {
+    const r = ler('Retiradas')[d.retirada_id];
+    if (r) {
+      p.push(r.codigo, nome('Empresas', r.destino_empresa_id));
+      if (tipo === 'RETIRADA' && r.motivo) p.push('Motivo: ' + r.motivo);
+    }
+    if (d.observacoes) p.push(d.observacoes);
+  } else if (tipo === 'BAIXA' || tipo === 'ESTORNO_BAIXA') {
+    p.push(d.codigo || (ler('Desincorporacoes')[d.desincorporacao_id] || {}).codigo);
+    if (d.motivo) p.push('Motivo: ' + d.motivo);
+    if (d.destino) p.push('Destino: ' + d.destino);
+    if (d.justificativa) p.push('Justificativa: ' + d.justificativa);
+  } else if (tipo === 'ALTERACAO') {
+    const abas = { grupo_id: 'Grupos', subgrupo_id: 'Subgrupos', aquisicao_empresa_id: 'Empresas' };
+    Object.keys(d).forEach(k => {
+      const v = d[k];
+      if (k === 'justificativa_numero') { if (v) p.push('Justificativa: ' + v); return; }
+      if (!MOV_CAMPOS[k] || !v || typeof v !== 'object') return;
+      const fmt = x => {
+        if (abas[k]) return nome(abas[k], x) || '—';
+        if (k === 'lancado_wareline') return _usado(x) ? 'sim' : 'não';
+        if (k === 'aquisicao') return AQ_NOME_PLAN[x] || '—';
+        return (x === '' || x === null || x === undefined) ? '—' : String(x);
+      };
+      p.push(MOV_CAMPOS[k] + ': ' + fmt(v.antes) + ' → ' + fmt(v.depois));
+    });
+  } else if (tipo === 'ETIQUETA' || tipo === 'REIMPRESSAO') {
+    (d.itens || []).forEach(i => p.push((i.componente || 'Etiqueta do bem') + ': ' + i.copias + (i.copias > 1 ? ' cópias' : ' cópia')));
+  } else {
+    if (d.motivo) p.push('Motivo: ' + d.motivo);
+    if (d.observacao) p.push(d.observacao);
+  }
+  return p.filter(Boolean).join(' · ');
+}
+
 function historicoBuscaRapida(bemId) {
-  const fmt = v => v instanceof Date ? Utilities.formatDate(v, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') : String(v || '');
-  const curto = v => {
-    let s = String(v || '');
-    try {
-      const o = JSON.parse(s);
-      if (o && typeof o === 'object') s = Object.keys(o).map(k => {
-        const x = o[k];
-        if (x && typeof x === 'object' && ('de' in x || 'para' in x)) return k + ': ' + (x.de || '—') + ' → ' + (x.para || '—');
-        return k + ': ' + (typeof x === 'object' ? JSON.stringify(x) : x);
-      }).join(' · ');
-    } catch (e) {}
-    return s.length > 220 ? s.slice(0, 220) + '…' : s;
+  // Só lê as abas de que o histórico deste bem precisa, uma vez cada
+  const abas = {};
+  const ler = nome => {
+    if (!abas[nome]) { abas[nome] = {}; try { _lerObjs(nome).forEach(o => abas[nome][o.id] = o); } catch (e) {} }
+    return abas[nome];
   };
+  // Registro só com o dia (sem hora) não mostra 00:00
+  const fmt = v => {
+    const so = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (so) return so[3] + '/' + so[2] + '/' + so[1];
+    const dt = v instanceof Date ? v : new Date(v);
+    if (!v || isNaN(dt)) return String(v || '');
+    return Utilities.formatDate(dt, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm').replace(' 00:00', '');
+  };
+  const ms = v => { const n = v ? new Date(v).getTime() : 0; return isNaN(n) ? 0 : n; };
   return _lerObjs('Movimentacoes').filter(m => m.bem_id === bemId)
-    .map(m => ({ t: String(m.tipo || ''), d: fmt(m.data_hora || m.criado_em), o: String(m.data_hora instanceof Date ? m.data_hora.getTime() : m.data_hora || ''), x: curto(m.detalhes), u: String(m.usuario || m.criado_por || '').replace(/\s*\(.*\)$/, '') }))
-    .sort((a, b) => b.o.localeCompare(a.o));
+    .map(m => ({ m, q: ms(m.data_hora || m.criado_em), c: ms(m.criado_em) }))
+    .sort((a, b) => b.q - a.q || b.c - a.c)
+    .map(({ m }) => ({
+      t: MOV_NOMES[m.tipo] || String(m.tipo || ''), d: fmt(m.data_hora || m.criado_em),
+      x: _textoMovBusca(String(m.tipo || ''), m.detalhes, ler), u: String(m.usuario || m.criado_por || '').replace(/\s*\(.*\)$/, ''),
+    }));
 }
 
 // Painel → planilha: abre a aba Bens na linha do bem
