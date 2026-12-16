@@ -72,6 +72,7 @@
         <hr>
         <span class="menu-secao">Operações</span>
         <a href="#" onclick="iniciarIncorporacao()" class="menu-item">➕ Incorporar</a>
+        <a href="#" onclick="iniciarListaDoacoes()" class="menu-item" data-tela="doacao">📦 Doações</a>
         <a href="#" onclick="iniciarLevantamento()" class="menu-item">📋 Levantamento</a>
         <a href="#" onclick="iniciarTransferencia()" class="menu-item">⇄ Transferir</a>
         <a href="#" onclick="iniciarRetirada()" class="menu-item">🚚 Retirar</a>
@@ -151,6 +152,14 @@
               <span class="card-sub" id="ret-sub">—</span>
             </span>
             <span class="card-numero" id="total-ret-mes">—</span>
+          </div>
+          <div class="card-resumo card-largo" id="card-doa" onclick="iniciarListaDoacoes()">
+            <span class="card-ic c-verde">📦</span>
+            <span class="card-largo-txt">
+              <span class="card-label">Doações recebidas</span>
+              <span class="card-sub" id="doa-sub">—</span>
+            </span>
+            <span class="card-numero" id="total-doa-mes">—</span>
           </div>
         </div>
 
@@ -262,6 +271,7 @@
         <p class="menu-grupo-titulo">Acompanhamento</p>
         <div class="menu-grupo">
           <button class="menu-linha" onclick="iniciarForaHospital()"><span class="menu-linha-ic c-laranja">🚚</span><span class="menu-linha-txt">Retiradas</span><span class="pill oculto" id="mais-cont-fora"></span></button>
+          <button class="menu-linha" onclick="iniciarListaDoacoes()"><span class="menu-linha-ic c-verde">📦</span><span class="menu-linha-txt">Doações recebidas</span></button>
           <button class="menu-linha" onclick="navegar('wareline')"><span class="menu-linha-ic c-azul">🧾</span><span class="menu-linha-txt">Lançamentos</span><span class="pill oculto" id="mais-cont-lanc"></span></button>
           <button class="menu-linha" onclick="iniciarRascunhos()"><span class="menu-linha-ic c-amarelo">📝</span><span class="menu-linha-txt">Rascunhos</span><span class="pill oculto" id="mais-cont-rasc"></span></button>
         </div>
@@ -285,6 +295,7 @@
       <section id="tela-transferencia" class="tela-app"></section>
       <section id="tela-retirada" class="tela-app"></section>
       <section id="tela-desincorporacao" class="tela-app"></section>
+      <section id="tela-doacao" class="tela-app"></section>
       <section id="tela-fora-hospital" class="tela-app"></section>
       <section id="tela-inventario" class="tela-app"></section>
       <section id="tela-wareline" class="tela-app"></section>
@@ -337,6 +348,7 @@
   <script src="js/retirada.js"></script>
   <script src="js/termo.js"></script>
   <script src="js/desincorporacao.js"></script>
+  <script src="js/doacao.js"></script>
   <script src="js/cadastros.js"></script>
   <script src="js/exportar.js"></script>
   <script src="js/lancamentos.js"></script>

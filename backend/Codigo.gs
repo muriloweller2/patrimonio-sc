@@ -199,6 +199,7 @@ function doPost(e) {
     if (action === 'verTermo')       return resposta(verTermo(data || {}));
     if (action === 'responderTermo') return resposta(responderTermo(data || {}));
     if (action === 'fecharTermo')    return resposta(fecharTermo(data || {}));
+    if (action === 'assinarTermoLink') return resposta(assinarTermoLink(data || {}));
 
     // Autenticação por token de identidade Google
     const email = verificarToken(token);
@@ -265,6 +266,9 @@ function _rota(action, data, quem, email) {
       case 'criarTermoDesincorporacao': return (criarTermoDesincorporacao(data, quem));
       case 'estornarDesincorporacao': return (estornarDesincorporacao(data, quem));
 
+      // ── Doação recebida: incorpora os bens e gera o termo ──
+      case 'criarTermoDoacao':   return (criarTermoDoacao(data, quem));
+
       // ── Lançamentos no Wareline e cópia de segurança ──
       case 'marcarLancamentos':  return (marcarLancamentos(data, quem));
       case 'fazerBackup':        return ({ ok: true, backup: fazerBackup() });
@@ -291,7 +295,7 @@ let _PERFIL = '';
 const PERFIL_NOME = { ADMIN: 'Administrador', OPERADOR: 'Operador', CONSULTA: 'Consulta' };
 const ACOES_CONSULTA = ['carregarTudo', 'lerInventarioItens', 'baixarArquivo', 'statusTermo', 'novidadesTermos'];
 const ACOES_OPERADOR = ['enviarFila', 'uploadArquivo', 'organizarPlanilha', 'gerarCodigoRetirada', 'gerarLinkAssinatura', 'registrarAssinatura',
-  'criarTermoRetirada', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos'];
+  'criarTermoRetirada', 'criarTermoDoacao', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos'];
 // Empresas e pessoas surgem no meio de uma retirada: o operador cria, mas não renomeia nem desativa
 const ACOES_CADASTRO_OPERADOR = { salvarEmpresa: 'Empresas', salvarTransportadora: 'Transportadoras', salvarResponsavelFinanceiro: 'ResponsaveisFinanceiro', salvarPessoa: 'Pessoas' };
 const FILA_SO_ADMIN = ['BAIXA', 'DESINCORPORACAO'];
@@ -375,7 +379,7 @@ const REGISTRO_NOME = {
   ETIQUETA: 'Etiqueta', ANEXO: 'Anexou arquivo', FOTO_RETIRADA: 'Foto na retirada',
   enviarFila: 'Envio de pendências', salvarSetor: 'Cadastro de setor', salvarLocal: 'Cadastro de local', salvarGrupo: 'Cadastro de grupo', salvarSubgrupo: 'Cadastro de subgrupo',
   salvarEmpresa: 'Cadastro de empresa', salvarTransportadora: 'Cadastro de transportadora', salvarResponsavelFinanceiro: 'Cadastro de responsável', salvarPessoa: 'Cadastro de pessoa',
-  criarTermoRetirada: 'Retirou (termo)', criarTermoDesincorporacao: 'Desincorporou (termo)', estornarDesincorporacao: 'Estornou desincorporação',
+  criarTermoRetirada: 'Retirou (termo)', criarTermoDesincorporacao: 'Desincorporou (termo)', criarTermoDoacao: 'Recebeu doação (termo)', estornarDesincorporacao: 'Estornou desincorporação',
   assinarTermo: 'Colheu assinatura', pedirCiencia: 'Pediu ciência', marcarLancamentos: 'Marcou lançamentos',
   salvarUsuario: 'Usuário do app', fazerBackup: 'Fez cópia de segurança', configurarBackup: 'Mudou a cópia diária', zerarDados: 'Zerou os dados',
 };
@@ -391,6 +395,7 @@ function _registrarAcao(action, data, r, quem) {
       d = d || {};
       const codigo = (res && res.codigo) || d.codigo || '';
       let p = d.patrimonio, t = d.descricao || d.nome || '';
+      if (d.doacao) t = [d.doacao.empresa_nome, ...(d.doacao.itens || []).slice(0, 10).map(i => `${_numTxt(i.patrimonio)} ${i.descricao}`)].filter(Boolean).join(' · ');
       const ids = [].concat(d.bem_id || [], d.bens_ids || [], (d.retirada || d.desincorporacao || {}).bens_ids || []);
       if (!p && !t && ids.length) {
         bens = bens || _lerObjs('Bens');
@@ -524,13 +529,15 @@ function carregarTudo(email) {
     retiradaItens: lerAba('RetiradaItens'),
     desincorporacoes: lerAba('Desincorporacoes'),
     desincorporacaoItens: lerAba('DesincorporacaoItens'),
+    doacoes: lerAba('Doacoes'),
+    doacaoItens: lerAba('DoacaoItens'),
     inventarios: lerAba('Inventarios'),
     inventarioItens: _itensInventariosAbertos(),
     fotos: lerAba('Fotos'),
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-16a',
+    versao_backend: '2026-12-16b',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -584,7 +591,7 @@ function _normNome(t) {
 // motivos de botão (Conserto, Outro...), textos do termo, nomes de arquivo.
 const CAMPOS_MAIUSC = ['descricao', 'marca', 'modelo', 'numero_serie', 'observacoes', 'observacao',
   'nome', 'legenda', 'cargo', 'documento', 'retirado_por_nome', 'retirado_por_documento',
-  'justificativa', 'justificativa_numero', 'destino_empresa_nome', 'motivo_detalhe', 'detalhe'];
+  'responsavel_nome', 'responsavel_cargo', 'justificativa', 'justificativa_numero', 'destino_empresa_nome', 'motivo_detalhe', 'detalhe'];
 
 function _maiusculas(obj, prof) {
   prof = prof || 0;
@@ -927,7 +934,7 @@ function salvarIncorporacao(dados, email) {
   registrarMovimentacao({
     bem_id: id,
     tipo: 'INCORPORACAO',
-    detalhes: JSON.stringify({ patrimonio: dados.patrimonio, local_id: dados.local_id }),
+    detalhes: JSON.stringify({ patrimonio: dados.patrimonio, local_id: dados.local_id, ...(dados.doacao_id ? { doacao_id: dados.doacao_id, codigo: dados.doacao_codigo } : {}) }),
     data_hora: dados.data || agora,
   }, email);
 
@@ -1428,6 +1435,8 @@ const PAPEIS_TERMO = {
   retirante:  { rotulo: 'RESPONSÁVEL PELA RETIRADA',   tipo: 'assinatura', ordem: 3 },
   patrimonio: { rotulo: 'RESPONSÁVEL PELO PATRIMÔNIO', tipo: 'assinatura', ordem: 4 },
   ciencia:    { rotulo: 'CIÊNCIA DA ADMINISTRAÇÃO',    tipo: 'aprovacao',  ordem: 2 },
+  // remoto: assina com o dedo pelo link do WhatsApp (ou no app, se estiver no hospital)
+  doador:     { rotulo: 'RESPONSÁVEL PELA DOAÇÃO',     tipo: 'assinatura', ordem: 1, remoto: true },
 };
 
 // Rótulo de quem participa: na desincorporação vale o cargo digitado (ex.: Diretor administrativo)
@@ -1435,16 +1444,21 @@ function _rotuloPart(a) {
   return a.papel === 'ciencia' && a.cargo ? String(a.cargo).toUpperCase() : PAPEIS_TERMO[a.papel].rotulo;
 }
 
-// Um termo pode ser de retirada ou de desincorporação: acha o documento pelo id
+// Um termo pode ser de retirada, de desincorporação ou de doação: acha o documento pelo id
 function _docTermo(id) {
   const ret = lerLinhaPorId('Retiradas', id);
   if (ret) return { aba: 'Retiradas', abaItens: 'RetiradaItens', chave: 'retirada_id', tipo: 'RETIRADA', doc: ret };
   const ss = _planilha();
+  const doa = ss.getSheetByName('Doacoes') && lerLinhaPorId('Doacoes', id);
+  if (doa) return { aba: 'Doacoes', abaItens: 'DoacaoItens', chave: 'doacao_id', tipo: 'DOACAO', doc: doa };
   if (!ss.getSheetByName('Desincorporacoes')) return null;
   const des = lerLinhaPorId('Desincorporacoes', id);
   if (des) return { aba: 'Desincorporacoes', abaItens: 'DesincorporacaoItens', chave: 'desincorporacao_id', tipo: 'BAIXA', doc: des };
   return null;
 }
+
+const TERMO_NOME = { RETIRADA: 'termo de retirada', BAIXA: 'termo de desincorporação', DOACAO: 'termo de doação' };
+const TERMO_TITULO = { RETIRADA: 'Termo de retirada de patrimônio', BAIXA: 'Termo de solicitação de baixa patrimonial', DOACAO: 'Termo de doação' };
 
 function _bensDoTermo(info) {
   const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
@@ -1517,7 +1531,7 @@ function _lembrarPessoa(p, cargoPadrao, quem) {
   }
   if (!existe) {
     salvarPessoa({ id: Utilities.getUuid(), nome, ativo: true, cargo: p.cargo || cargoPadrao || '',
-      whatsapp: p.whatsapp || p.telefone || '', documento: p.documento || '' }, quem);
+      whatsapp: p.whatsapp || p.telefone || '', documento: p.documento || '', ...(p.empresa_id ? { empresa_id: p.empresa_id } : {}) }, quem);
     return;
   }
   const campos = {};
@@ -1691,31 +1705,33 @@ function _statusTermo(dados) {
     nome: a.nome, documento: a.documento, telefone: String(a.telefone || ''), link: a.link_unico,
     resposta: a.resposta, observacao: a.observacao, feito: _usado(a.usado),
     assinado_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
-    expirado: !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < agora,
+    expirado: !_usado(a.usado) && a.expira_em && new Date(a.expira_em) < agora, remoto: !!PAPEIS_TERMO[a.papel].remoto,
   }));
   let destino = '';
   if (info.tipo === 'RETIRADA') { const empresa = lerLinhaPorId('Empresas', ret.destino_empresa_id); destino = empresa ? empresa.nome : ''; }
-  else destino = ret.destino || '';
+  else destino = info.tipo === 'DOACAO' ? '' : ret.destino || '';
   const bens = _bensDoTermo(info).map(b => ({ patrimonio: _numTxt(b.patrimonio), descricao: b.descricao }));
   return {
-    ok: true, id: ret.id, tipo: info.tipo, codigo: ret.codigo, motivo: ret.motivo, destino,
-    titulo: info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada',
+    ok: true, id: ret.id, tipo: info.tipo, codigo: ret.codigo, motivo: _motivoTermo(info), destino,
+    titulo: TERMO_NOME[info.tipo],
     termo_status: ret.termo_status, link_termo: ret.link_termo, bens, participantes,
   };
 }
 
-// Respostas pelo link (de acordo / não concorda) desde a última olhada do app
+function _motivoTermo(info) { return info.tipo === 'DOACAO' ? 'Doação de ' + (info.doc.empresa_nome || '') : info.doc.motivo || ''; }
+
+// Respostas pelo link (de acordo, não concorda, assinatura do doador) desde a última olhada do app
 function novidadesTermos(dados) {
   _gravarPendentes();
   const desde = String(dados.desde || '');
   const agora = new Date().toISOString();
   if (!desde) return { ok: true, agora, itens: [] };
   const todas = _lerObjs('Assinaturas').filter(a => PAPEIS_TERMO[a.papel]);
-  const novas = todas.filter(a => (a.resposta === 'APROVADO' || a.resposta === 'RECUSADO')
+  const novas = todas.filter(a => (a.resposta === 'APROVADO' || a.resposta === 'RECUSADO' || (a.resposta === 'ASSINADO' && a.observacao === ASSINOU_LINK))
     && a.assinado_em && new Date(a.assinado_em).toISOString() > desde);
   if (!novas.length) return { ok: true, agora, itens: [] };
   const cod = {}, sit = {};
-  ['Retiradas', 'Desincorporacoes'].forEach(n => { try { _lerObjs(n).forEach(r => { cod[r.id] = r.codigo; sit[r.id] = String(r.termo_status || ''); }); } catch (e) {} });
+  ['Retiradas', 'Desincorporacoes', 'Doacoes'].forEach(n => { try { _lerObjs(n).forEach(r => { cod[r.id] = r.codigo; sit[r.id] = String(r.termo_status || ''); }); } catch (e) {} });
   // resposta gravada cuja segunda parte (fecharTermo) se perdeu: acerta agora
   [...new Set(novas.map(a => a.termo_id))].slice(0, 5).forEach(id => {
     if (!cod[id] || sit[id].startsWith('CANCELADO')) return;
@@ -1802,12 +1818,33 @@ function _assinarTermo(dados, quem) {
   atualizarLinhaPorId('Assinaturas', a.id, {
     assinado_em: new Date().toISOString(), usado: true, resposta: 'ASSINADO', assinatura_arquivo: arq.getId(),
     documento: dados.documento !== undefined ? String(dados.documento).slice(0, 40) : a.documento,
-    observacao: 'Assinado no app de ' + quem,
+    observacao: quem ? 'Assinado no app de ' + quem : ASSINOU_LINK,
   });
   return { ok: true, termo_id: a.termo_id };
 }
 
 // ── Público (link do WhatsApp, sem login) ──
+
+const ASSINOU_LINK = 'Assinado pelo link do WhatsApp';
+
+// Doador assina com o dedo na página do link: só este papel, uma vez, dentro do prazo
+function assinarTermoLink(dados) {
+  const t = _tokenLink(dados.t), imagem = String(dados.imagem || '');
+  if (!/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+\/=]+$/.test(imagem) || imagem.length > 600000) return { ok: false, erro: 'Assinatura inválida' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const a = lerLinhaPorId('Assinaturas', t);
+    if (!a || !(PAPEIS_TERMO[a.papel] || {}).remoto) return { ok: false, erro: 'Link inválido' };
+    if (_usado(a.usado)) return { ok: true, repetido: true }; // reenvio: vale a primeira
+    if (a.expira_em && new Date(a.expira_em) < new Date()) return { ok: false, erro: 'Link vencido. Peça um novo link.' };
+    const r = _assinarTermo({ assinatura_id: t, imagem }, '');
+    if (!r.ok) return r;
+    SpreadsheetApp.flush();
+    _limparVerTermo([a]);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
 
 function _tokenLink(t) { t = String(t || ''); return /^[0-9a-f-]{36}$/i.test(t) ? t : '__invalido__'; }
 
@@ -1828,7 +1865,7 @@ function verTermo(dados) {
   if (!_MEMO && PropertiesService.getScriptProperties().getProperty('resp_' + _tokenLink(dados.t))) _gravarPendentes();
   return _soLeitura(() => {
     const r = _verTermo(dados);
-    if (dados.so_resumo && r.ok && r.pode_responder) {
+    if (dados.so_resumo && r.ok && (r.pode_responder || r.pode_assinar)) {
       const a = lerLinhaPorId('Assinaturas', _tokenLink(dados.t));
       const expira = a.expira_em ? new Date(a.expira_em).toISOString() : '';
       try { cache.put(k, JSON.stringify({ expira, r }), 21600); } catch (e) {}
@@ -1858,16 +1895,17 @@ function _verTermo(dados) {
   const cancelado = _termoCancelado(info);
   const resumo = dados.so_resumo ? {
     bens: _bensDoTermo(info).map(b => ({ patrimonio: _numTxt(b.patrimonio), descricao: b.descricao })),
-    motivo: ret.motivo || '',
-    destino: info.tipo === 'RETIRADA' ? ((lerLinhaPorId('Empresas', ret.destino_empresa_id) || {}).nome || '') : (ret.destino || ''),
+    motivo: _motivoTermo(info),
+    destino: info.tipo === 'DOACAO' ? '' : info.tipo === 'RETIRADA' ? ((lerLinhaPorId('Empresas', ret.destino_empresa_id) || {}).nome || '') : (ret.destino || ''),
   } : null;
   return {
     cancelado, resumo,
     ok: true, html: dados.so_resumo ? '' : _htmlTermoGuardado(ret), codigo: ret.codigo, nome: a.nome, papel: a.papel,
-    termo_tipo: info.tipo, titulo: info.tipo === 'BAIXA' ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio',
+    termo_tipo: info.tipo, titulo: TERMO_TITULO[info.tipo],
     rotulo: _rotuloPart(a), tipo, resposta: a.resposta, observacao: a.observacao,
     respondido_em: a.assinado_em ? _fmtDataHora(a.assinado_em) : '',
     pode_responder: tipo === 'aprovacao' && !_usado(a.usado) && !expirado && !cancelado, expirado: !!expirado,
+    pode_assinar: !!PAPEIS_TERMO[a.papel].remoto && !_usado(a.usado) && !expirado && !cancelado,
     link_termo: ret.link_termo || '', completo: String(ret.termo_status || '') === 'COMPLETO',
   };
 }
@@ -1965,7 +2003,7 @@ function fecharTermo(dados) {
 function _aquecerLinks(termoId) {
   try {
     _soLeitura(() => {
-      const faltam = _assinaturasDoTermo(termoId).filter(p => PAPEIS_TERMO[p.papel].tipo === 'aprovacao' && !_usado(p.usado));
+      const faltam = _assinaturasDoTermo(termoId).filter(p => (PAPEIS_TERMO[p.papel].tipo === 'aprovacao' || PAPEIS_TERMO[p.papel].remoto) && !_usado(p.usado));
       faltam.forEach(p => verTermo({ t: p.id, so_resumo: true }));
       if (faltam.length) verTermo({ t: faltam[0].id });
     });
@@ -2016,7 +2054,7 @@ function gerarPdfTermoAgora(dados) {
 
 function _gerarPdfTermo(ret, fase) {
   const info = _docTermo(ret.id);
-  const nomeTipo = info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo de retirada';
+  const nomeTipo = TERMO_NOME[info.tipo];
   const html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0;padding:0}</style></head><body style="margin:0">' + _soLeitura(() => _htmlTermo(ret, true)) + '</body></html>';
   const sufixo = fase === 'FINAL' ? 'assinado' : fase === 'ASSINADO' ? 'assinado (aguardando de acordo)' : 'parcial';
   const pdf = Utilities.newBlob(html, 'text/html', 'termo.html').getAs('application/pdf')
@@ -2034,7 +2072,7 @@ function _gerarPdfTermo(ret, fase) {
   bemIds.forEach(bemId => {
     const d = docs.find(x => x.bem_id === bemId);
     if (d) atualizarLinhaPorId('Documentos', d.id, { link });
-    else salvarItem('Documentos', { id: Utilities.getUuid(), bem_id: bemId, tipo: info.tipo === 'BAIXA' ? 'termo de desincorporação' : 'termo assinado', link, paginas: 1 }, 'termo ' + ret.codigo);
+    else salvarItem('Documentos', { id: Utilities.getUuid(), bem_id: bemId, tipo: { BAIXA: 'termo de desincorporação', DOACAO: 'termo_doacao' }[info.tipo] || 'termo assinado', link, paginas: 1 }, 'termo ' + ret.codigo);
   });
   _atualizarVisaoSeguro(bemIds);
   return link;
@@ -2119,6 +2157,7 @@ function textosPadraoTermo(motivo, qtd) {
 
 function _htmlTermo(ret, paraPdf) {
   if (String(ret.codigo || '').startsWith('DES-')) return _htmlTermoBaixa(ret, paraPdf);
+  if (String(ret.codigo || '').startsWith('DOA-')) return _htmlTermoDoacao(ret, paraPdf);
   const itens = _lerObjs('RetiradaItens').filter(i => i.retirada_id === ret.id);
   const bensMap = {}; _lerObjs('Bens').forEach(b => bensMap[b.id] = b);
   const setores = _mapaNomes('Setores');
@@ -2379,22 +2418,23 @@ function prepararFotoRetirada(dados) {
 }
 
 // Laudo e outros documentos: direto na pasta da desincorporação, e na ficha de cada bem dela
-function _salvarDocumentoBaixa(desId, dados, email) {
+function _salvarDocumentoBaixa(desId, dados, email, doacao) {
+  const ABA = doacao ? 'Doacoes' : 'Desincorporacoes', ITENS = doacao ? 'DoacaoItens' : 'DesincorporacaoItens', CHAVE = doacao ? 'doacao_id' : 'desincorporacao_id';
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     garantirColunas('Documentos', ['link_projeto', 'projeto_id', 'substituido_por', 'upload_id']);
-    const des = lerLinhaPorId('Desincorporacoes', desId);
-    if (!des) return { ok: false, erro: 'Desincorporação não encontrada' };
+    const des = lerLinhaPorId(ABA, desId);
+    if (!des) return { ok: false, erro: doacao ? 'Doação não encontrada' : 'Desincorporação não encontrada' };
     const ja = dados.upload_id && _lerObjs('Documentos').find(x => x.upload_id === dados.upload_id);
     if (ja) return { ok: true, repetido: true, link: ja.link };
     let pasta;
     try { pasta = DriveApp.getFolderById(des.pasta_drive); }
     catch (e) {
-      const novaId = _pastaDesincorporacao(des.codigo, des.motivo);
-      if (!novaId) return { ok: false, erro: 'Não foi possível abrir a pasta da desincorporação no Drive' };
+      const novaId = doacao ? _pastaDoacao(des.codigo, des.empresa_nome) : _pastaDesincorporacao(des.codigo, des.motivo);
+      if (!novaId) return { ok: false, erro: 'Não foi possível abrir a pasta no Drive' };
       pasta = DriveApp.getFolderById(novaId);
-      atualizarLinhaPorId('Desincorporacoes', desId, { pasta_drive: novaId });
+      atualizarLinhaPorId(ABA, desId, { pasta_drive: novaId });
     }
     const gravar = (b64, nome, mime) => {
       const arq = pasta.createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nome));
@@ -2408,7 +2448,7 @@ function _salvarDocumentoBaixa(desId, dados, email) {
       const prj = gravar(dados.projeto_base64, nome.replace(/\.[^.]+$/, '') + '.projeto.json', 'application/json');
       linkProjeto = prj.getUrl(); projetoId = prj.getId();
     }
-    const bemIds = _lerObjs('DesincorporacaoItens').filter(i => i.desincorporacao_id === desId).map(i => i.bem_id);
+    const bemIds = _lerObjs(ITENS).filter(i => i[CHAVE] === desId).map(i => i.bem_id);
     bemIds.forEach(id => salvarItem('Documentos', {
       bem_id: id, tipo: dados.subtipo || 'outro', link, paginas: dados.paginas || 1,
       link_projeto: linkProjeto, projeto_id: projetoId, upload_id: dados.upload_id || '',
@@ -2417,6 +2457,195 @@ function _salvarDocumentoBaixa(desId, dados, email) {
     return { ok: true, link };
   } finally { lock.releaseLock(); }
 }
+
+// ─── DOAÇÃO RECEBIDA ──────────────────────────────────────────────────────────
+
+function _abasDoacao() {
+  const ss = _planilha();
+  const criar = (nome, cols) => {
+    if (ss.getSheetByName(nome)) return;
+    const aba = ss.insertSheet(nome, ss.getSheets().length);
+    aba.appendRow(cols);
+    aba.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF');
+    aba.setFrozenRows(1);
+  };
+  criar('Doacoes', ['id', 'codigo', 'empresa_id', 'empresa_nome', 'cnpj', 'responsavel_nome', 'responsavel_cargo', 'data', 'observacoes', 'status',
+    'link_termo', 'pasta_drive', 'termo_dados', 'termo_status', 'termo_pdf', 'criado_em', 'criado_por']);
+  criar('DoacaoItens', ['id', 'doacao_id', 'bem_id', 'criado_em', 'criado_por']);
+}
+
+function _gerarCodigoDoacao() {
+  const prefixo = 'DOA-' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyMMdd') + '-';
+  const seqs = _lerObjs('Doacoes').map(d => String(d.codigo)).filter(c => c.startsWith(prefixo)).map(c => parseInt(c.slice(prefixo.length)) || 0);
+  return prefixo + (seqs.length ? Math.max(...seqs) + 1 : 1);
+}
+
+function _pastaDoacao(codigo, empresa) {
+  try { return _pastaDoMes('Doacoes').createFolder(`${codigo} · ${empresa || ''}`).getId(); }
+  catch (e) { Logger.log('Pasta da doação: ' + e.message); return ''; }
+}
+
+function _cnpjCpf(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  return '';
+}
+
+// Confere tudo antes de gravar: ou a doação entra inteira, ou nada entra
+function _validarDoacao(d) {
+  if (!d.empresa_id || !lerLinhaPorId('Empresas', d.empresa_id)) return 'Informe quem está doando';
+  if (d.cnpj && !_cnpjCpf(d.cnpj)) return 'CNPJ ou CPF incompleto';
+  if (!String(d.responsavel_nome || '').trim()) return 'Informe o responsável pela doação';
+  const itens = d.itens || [], nums = new Set(), ids = new Set();
+  if (!itens.length) return 'Nenhum item informado';
+  if (itens.length > 40) return 'Use até 40 itens por termo';
+  const bens = _lerObjs('Bens'), usados = {};
+  bens.forEach(b => [b.patrimonio, b.patrimonio_alternativo].forEach(n => { if (_pat(n)) usados[_pat(n)] = b; }));
+  for (let i = 0; i < itens.length; i++) {
+    const it = itens[i], onde = `Item ${i + 1}: `;
+    if (_tokenLink(it.id) === '__invalido__' || ids.has(it.id) || bens.some(b => b.id === it.id)) return onde + 'identificação inválida';
+    ids.add(it.id);
+    const erro = _validarObrigatorios(it);
+    if (erro) return onde + erro;
+    const n = _pat(it.patrimonio);
+    if (!n) { if (!it.sem_numero) return onde + ERRO_SEM_NUM; continue; }
+    if (!/^\d{6}$/.test(n)) return onde + 'o número de patrimônio deve ter 6 dígitos';
+    if (nums.has(n)) return onde + `o número ${n} está repetido nesta doação`;
+    if (usados[n]) return onde + (usados[n].status === 'BAIXADO' ? `o número ${n} é de um bem DESINCORPORADO e nunca pode ser reutilizado` : `o número ${n} já existe: ${usados[n].descricao}`);
+    nums.add(n);
+  }
+  return null;
+}
+
+// Grava a doação e incorpora os itens. Pode ser repetida: continua de onde parou, sem duplicar
+function salvarDoacao(d, quem) {
+  _abasDoacao();
+  _garantirColunasAquisicao();
+  if (_tokenLink(d.id) === '__invalido__') return { ok: false, erro: 'Doação inválida' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  _MEMO_CAD = {};
+  try {
+    let doa = lerLinhaPorId('Doacoes', d.id);
+    if (!doa) {
+      const erro = _validarDoacao(d);
+      if (erro) return { ok: false, erro };
+      const emp = lerLinhaPorId('Empresas', d.empresa_id), codigo = _gerarCodigoDoacao(), cnpj = _cnpjCpf(d.cnpj);
+      doa = {
+        id: d.id, codigo, empresa_id: d.empresa_id, empresa_nome: emp.nome, cnpj: cnpj ? "'" + cnpj : '',
+        responsavel_nome: _semFormula(String(d.responsavel_nome).trim().slice(0, 80)), responsavel_cargo: _semFormula(String(d.responsavel_cargo || '').trim().slice(0, 60)),
+        data: d.data || '', observacoes: d.observacoes || '', status: 'RECEBIDA', link_termo: '', pasta_drive: _pastaDoacao(codigo, emp.nome),
+        termo_dados: '', termo_status: '', termo_pdf: '',
+      };
+      salvarItem('Doacoes', doa, quem);
+      if (cnpj && cnpj !== String(emp.cnpj || '')) atualizarLinhaPorId('Empresas', emp.id, { cnpj: "'" + cnpj });
+    }
+    const ids = [];
+    for (const it of d.itens || []) {
+      const r = salvarIncorporacao({
+        id: it.id, patrimonio: it.patrimonio || '', sem_numero: !it.patrimonio, descricao: it.descricao, grupo_id: it.grupo_id, subgrupo_id: it.subgrupo_id,
+        setor_id: it.setor_id, local_id: it.local_id, estado_conservacao: it.estado_conservacao, marca: it.marca, modelo: it.modelo,
+        numero_serie: it.numero_serie, valor: it.valor, observacoes: it.observacoes, aquisicao: 'DOACAO', aquisicao_empresa_id: doa.empresa_id,
+        data: d.data || '', doacao_id: doa.id, doacao_codigo: doa.codigo,
+      }, quem);
+      if (!r.ok) return { ok: false, erro: `${it.descricao || 'Item'}: ${r.erro}` };
+      salvarItem('DoacaoItens', { id: it.id, doacao_id: doa.id, bem_id: it.id }, quem);
+      ids.push(it.id);
+    }
+    SpreadsheetApp.flush();
+    _atualizarVisaoSeguro(ids);
+    return { ok: true, id: doa.id, codigo: doa.codigo, tem_termo: !!doa.termo_status };
+  } finally {
+    _MEMO_CAD = null;
+    lock.releaseLock();
+  }
+}
+
+function criarTermoDoacao(dados, quem) {
+  _garantirColunasTermo();
+  const d = dados.doacao || {};
+  const r = salvarDoacao(d, quem);
+  if (!r.ok) return r;
+  if (!r.tem_termo) atualizarLinhaPorId('Doacoes', r.id, {
+    termo_dados: JSON.stringify({ abertura: dados.termo?.abertura || '', encerramento: dados.termo?.encerramento || '' }),
+    termo_status: 'AGUARDANDO',
+  });
+  const expira = new Date(Date.now() + _prazoLinkHoras() * 3600 * 1000).toISOString();
+  const pessoas = [
+    { papel: 'doador', nome: d.responsavel_nome, telefone: d.responsavel_whatsapp, cargo: d.responsavel_cargo || '', id: dados.doador_assinatura_id },
+    ...(dados.ciencia || []).map(p => ({ papel: 'ciencia', nome: p.nome, telefone: p.whatsapp, cargo: p.cargo || '', id: p.assinatura_id })),
+  ];
+  if (dados.patrimonio?.nome) pessoas.push({ papel: 'patrimonio', nome: dados.patrimonio.nome, id: dados.patrimonio.assinatura_id });
+  _gravarAssinaturas(pessoas, 'DOACAO', r.id, String(dados.base_url || obterUrlApp() || ''), expira, quem);
+  return _finalizarTermo(r.id, r.codigo, true);
+}
+
+// Texto do modelo do hospital (TERMO DE DOAÇÃO). Os espaços {…} são preenchidos com os dados da doação
+function textosPadraoDoacao(qtd) {
+  const v = qtd > 1;
+  return {
+    abertura: 'Pelo presente instrumento particular de DOAÇÃO, de um lado, como Outorgante Doador(a), {DOADOR}, e de outro lado, como Outorgante Receptor, IRMANDADE DA SANTA CASA DE PRESIDENTE VENCESLAU, ajustam entre si a transferência de bens móveis sob a forma de DOAÇÃO, nos seguintes termos:\n\n'
+      + `O primeiro qualificado, denominado simplesmente DOADOR, declara que é legítimo possuidor ${v ? 'dos bens doados, que são estes' : 'do bem doado, que é este'}:`,
+    encerramento: `O DOADOR, por sua livre e espontânea vontade, a título gratuito, sem quaisquer condições ou encargos, faz DOAÇÃO ${v ? 'dos bens móveis descritos' : 'do bem móvel descrito'} acima ao DONATÁRIO, transferindo-lhe irrevogavelmente toda posse, jus, ação e domínio que exercia sobre ${v ? 'os referidos bens' : 'o referido bem'};\n\n`
+      + `O DONATÁRIO declara que aceita ${v ? 'os bens doados' : 'o bem doado'} pelo DOADOR, livre de qualquer condição, conforme estipulado no presente termo;\n\n`
+      + `O DONATÁRIO declara que realizará a manutenção e conservação ${v ? 'dos equipamentos, e irá alocar onde necessitem dos bens' : 'do equipamento, e irá alocar onde necessitem do bem'}.\n\n`
+      + 'E, assim, como justos e contratados, assinam o presente instrumento particular de DOAÇÃO, em duas vias de igual teor, na presença de testemunhas que assistiram a tudo.',
+  };
+}
+
+function _dataExtenso(v) {
+  const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const dt = _fmtData(v).split('/');
+  return dt.length === 3 ? `${+dt[0]} de ${meses[+dt[1] - 1]} de ${dt[2]}` : '';
+}
+
+function _htmlTermoDoacao(doa, paraPdf) {
+  const bens = _bensDoTermo({ abaItens: 'DoacaoItens', chave: 'doacao_id', doc: doa });
+  let td = {};
+  try { td = JSON.parse(doa.termo_dados || '{}'); } catch (e) {}
+  const padrao = textosPadraoDoacao(bens.length), cab = _imagemCabecalho();
+  const doc = String(doa.cnpj || ''), doador = doa.empresa_nome + (doc ? `, ${doc.replace(/\D/g, '').length === 11 ? 'CPF' : 'CNPJ'} nº ${doc}` : '');
+  const paragrafos = t => String(t).split(/\n\s*\n/).map(p => `<p>${_esc(p.trim()).replace(/\n/g, '<br>').split('{DOADOR}').join(`<b>${_esc(doador)}</b>`)}</p>`).join('');
+  const linhas = bens.map(b => {
+    const extra = [[b.marca, b.modelo].filter(Boolean).join(' / '), b.numero_serie ? 'Nº de série: ' + b.numero_serie : ''].filter(Boolean).join(' · ');
+    return `<tr><td>${_esc(String(b.descricao || '').toUpperCase())}${extra ? `<div>${_esc(extra)}</div>` : ''}</td><td class="c"><b>${_esc(_pat(b.patrimonio) || '- - -')}</b></td></tr>`;
+  }).join('');
+  return `<div class="termo-doc"><style>${_cssTermo(paraPdf)}</style>
+    ${cab ? `<div class="t-cab"><img src="${cab}"></div>` : ''}
+    <h1>TERMO DE DOAÇÃO DE EQUIPAMENTOS OU MÓVEIS</h1>
+    <div class="t-cod">Nº ${_esc(doa.codigo)}</div>
+    ${paragrafos(td.abertura || padrao.abertura)}
+    <table class="t-bens"><tr><th style="width:70%">DESCRIÇÃO</th><th class="c" style="width:30%">Nº DE PATRIMÔNIO</th></tr>${linhas}</table>
+    ${bens.some(b => !_pat(b.patrimonio)) ? '<p style="font-size:90%">Observação: os itens sem constar o número de patrimônio são de baixo valor, portanto, não foi atribuído número de identificação aos mesmos.</p>' : ''}
+    ${doa.observacoes ? `<p><b>Observações:</b> ${_esc(doa.observacoes)}</p>` : ''}
+    ${paragrafos(td.encerramento || padrao.encerramento)}
+    <div class="t-local">Presidente Venceslau – SP, ${_esc(_dataExtenso(doa.data || doa.criado_em))}.</div>
+    ${_assinaturasDoacao(_assinaturasDoTermo(doa.id), doa)}
+    <div class="t-rod">${_esc(doa.codigo)} · gerado em ${_esc(_fmtDataHora(new Date()))}</div>
+  </div>`;
+}
+
+// Como no modelo: doador à esquerda, hospital à direita, duas pessoas por linha
+function _assinaturasDoacao(lista, doa) {
+  const celula = a => {
+    if (!a) return '<td></td>';
+    let topo = '';
+    if (a.assinatura_arquivo) try { topo = `<img src="${_dataUrlArquivo(a.assinatura_arquivo)}" style="height:70px;max-width:100%">`; } catch (e) {}
+    if (!topo) topo = a.resposta === 'APROVADO' ? `<div class="t-ok">DE ACORDO<br><small>pelo WhatsApp em ${_esc(_fmtDataHora(a.assinado_em))}</small></div>`
+      : a.resposta === 'RECUSADO' ? `<div class="t-nao">NÃO CONCORDA<br><small>${_esc(a.observacao)}</small></div>`
+      : `<div class="t-pend">${_usado(a.usado) ? 'Assinado' : PAPEIS_TERMO[a.papel].tipo === 'assinatura' ? 'Aguardando assinatura' : 'Aguardando ciência'}</div>`;
+    const papel = a.papel === 'doador' ? [a.cargo, doa.empresa_nome, 'DOADOR'].filter(Boolean).map(_esc).join('<br>')
+      : _esc(a.papel === 'patrimonio' ? 'RESPONSÁVEL BENS PATRIMONIAIS' : _rotuloPart(a));
+    return `<td class="t-ass" style="vertical-align:top"><div class="t-topo">${topo}</div><div class="t-linha"></div><div class="t-nome">${_esc(a.nome)}</div><div class="t-papel">${papel}</div>${
+      a.resposta === 'ASSINADO' && a.assinado_em ? `<div class="t-doc">assinado em ${_esc(_fmtDataHora(a.assinado_em))}</div>` : ''}</td>`;
+  };
+  let h = '';
+  for (let i = 0; i < lista.length; i += 2) h += `<tr>${celula(lista[i])}${celula(lista[i + 1])}</tr>`;
+  return `<table class="t-assin">${h}</table>`;
+}
+
+// ─── DESINCORPORAÇÃO: ABAS E REGISTRO ─────────────────────────────────────────
 
 function _abasDesincorporacao() {
   const ss = _planilha();
@@ -2609,6 +2838,13 @@ function _arquivoRecebido(nomeAba, uploadId) {
 }
 
 function uploadArquivo(dados, email) {
+  if (dados.tipo_doc === 'documento_doacao') return _salvarDocumentoBaixa(dados.bem_id, dados, email, true);
+  // Foto de item doado: o app ainda não sabe a pasta do bem, que acabou de nascer
+  if (!dados.pasta_id && dados.bem_id && dados.tipo_doc === 'foto') {
+    const p = prepararAnexo({ bem_id: dados.bem_id }, email);
+    if (!p.ok) return p;
+    dados.pasta_id = p.pasta_drive;
+  }
   const { pasta_id, nome_arquivo, tipo_mime, base64, bem_id, tipo_doc } = dados;
 
   // Foto do termo de desincorporação (enviada pela fila de Pendências)
@@ -3423,6 +3659,7 @@ function _textoMovBusca(tipo, detalhes, ler) {
   const p = [];
   if (tipo === 'INCORPORACAO') {
     if (d.origem === 'rascunho') p.push('Cadastro finalizado a partir do rascunho');
+    if (d.doacao_id) p.push('Recebido em doação ' + (d.codigo || ''), (ler('Doacoes')[d.doacao_id] || {}).empresa_nome);
     const l = lugar('', d.local_id);
     if (l) p.push('Local: ' + l);
   } else if (tipo === 'TRANSFERENCIA') {
@@ -4081,7 +4318,7 @@ const USOS_CADASTRO = {
   Locais: [['Bens', 'local_id']],
   Grupos: [['Bens', 'grupo_id'], ['Subgrupos', 'grupo_id']],
   Subgrupos: [['Bens', 'subgrupo_id']],
-  Empresas: [['Retiradas', 'destino_empresa_id'], ['Pessoas', 'empresa_id'], ['Bens', 'aquisicao_empresa_id']],
+  Empresas: [['Retiradas', 'destino_empresa_id'], ['Pessoas', 'empresa_id'], ['Bens', 'aquisicao_empresa_id'], ['Doacoes', 'empresa_id']],
   Transportadoras: [['Retiradas', 'transportadora_id'], ['Pessoas', 'empresa_id']],
   ResponsaveisFinanceiro: [],
   Pessoas: [],
@@ -4330,7 +4567,7 @@ function limparOrfaos() {
 // ─── ABAS VISÍVEIS (escolher, esconder, mostrar; com senha opcional) ─────────────
 // A senha só protege estas opções do menu. Quem pode editar a planilha ainda consegue
 // reexibir uma aba por Ver → Abas ocultas: a proteção de verdade é não dar acesso de edição.
-const ABAS_PRINCIPAIS = ['Consulta', 'Por setor', 'Bens', 'Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Inventarios',
+const ABAS_PRINCIPAIS = ['Consulta', 'Por setor', 'Bens', 'Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Doacoes', 'Inventarios',
   'Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas', 'Pessoas'];
 
 function _hashSenha(t) {
@@ -4527,7 +4764,7 @@ function _testeEncher(n) {
 // ─── ZERAR DADOS (só pela planilha) ───────────────────────────────────────────
 
 const ABAS_ZERAR = ['Bens', 'Fotos', 'Documentos', 'Movimentacoes', 'Retiradas', 'RetiradaItens', 'Desincorporacoes',
-  'DesincorporacaoItens', 'Assinaturas', 'Inventarios', 'InventarioItens', 'Componentes', 'Etiquetas'];
+  'DesincorporacaoItens', 'Doacoes', 'DoacaoItens', 'Assinaturas', 'Inventarios', 'InventarioItens', 'Componentes', 'Etiquetas'];
 
 // Copia a planilha para Backups e só então apaga bens e movimentações. Usuarios e Config nunca são apagados.
 // FilaEnviados fica: impede que um envio antigo, repetido por um celular, volte a ser gravado.
@@ -4686,7 +4923,7 @@ function apagarDadosExemplo() {
   const ids = new Set(bens.map(b => b.id));
   if (!ids.size) { try { SpreadsheetApp.getUi().alert('Nenhum bem de exemplo encontrado.'); } catch (e) {} return; }
   const links = [];
-  ['Fotos', 'Documentos', 'Movimentacoes', 'InventarioItens', 'RetiradaItens', 'DesincorporacaoItens']
+  ['Fotos', 'Documentos', 'Movimentacoes', 'InventarioItens', 'RetiradaItens', 'DesincorporacaoItens', 'DoacaoItens']
     .forEach(n => { try { _apagarLinhasPorBem(n, ids, o => { if (o.link_original) links.push(o.link_original); if (o.link_editada) links.push(o.link_editada); if (o.link) links.push(o.link); }); } catch (e) {} });
   bens.forEach(b => _lixeiraBem(b, []));
   links.forEach(l => moverParaLixeira(l));

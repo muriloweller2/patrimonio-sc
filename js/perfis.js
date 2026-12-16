@@ -15,7 +15,7 @@ const podeCriarCadastro = tipo => ehAdmin() || (meuPerfil() === 'OPERADOR' && !_
 
 // Funções que só cada perfil usa: o botão some e a função não abre
 const _SO_ADMIN = ['iniciarCadastros', 'iniciarDesincorporacao', 'estornarDesincorporacao', 'abrirMenuNovoBusca', '_ajBackup'];
-const _SO_QUEM_GRAVA = ['iniciarIncorporacao', 'iniciarLevantamento', 'iniciarTransferencia', 'iniciarRetirada', 'iniciarRascunhos',
+const _SO_QUEM_GRAVA = ['iniciarIncorporacao', 'iniciarDoacao', 'doacaoCorrigir', 'iniciarLevantamento', 'iniciarTransferencia', 'iniciarRetirada', 'iniciarRascunhos',
   'abrirMenuAcao', 'completarRascunhoServidor', 'editarBem', 'copiarBem', 'registrarRetorno', 'iniciarEtiquetas', 'anexarFotoBem', 'anexarDocumentoBem',
   'editarFotoBem', 'editarDocBem', 'cienciaPedirDepois', '_trAssinar', '_trNovoLink', '_trWhatsApp', '_trGerarPdf', '_lancMarcar', '_lancMarcarTodos',
   '_invNovo', '_invAbrirCamera', '_invDigitar', '_invConcluir', '_invEncerrar', '_invReabrir', '_invTransferir', '_invCriarRascunho', '_invConferirSemNum'];

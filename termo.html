@@ -34,6 +34,10 @@
   .previa { padding: 6px; font-size: 14px; line-height: 1.45; }
   .previa .cab { text-align: center; min-height: 60px; font-weight: 700; font-size: 13px; } .previa .cab img { max-width: 100%; max-height: 120px; }
   .previa h3 { text-align: center; font-size: 18px; margin: 8px 0 2px; } .previa .n { text-align: center; color: #777; margin-bottom: 12px; }
+  .ass { position: relative; border: 2px dashed #9fb8b0; border-radius: 12px; height: 220px; background: #fff; margin-top: 8px; }
+  .ass canvas { width: 100%; height: 100%; touch-action: none; display: block; }
+  .ass i { position: absolute; left: 8%; right: 8%; bottom: 46px; border-top: 1.5px solid #6b7280; pointer-events: none; }
+  .ass b { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 13px; font-weight: 500; color: #4b5563; pointer-events: none; }
   .previa table { width: 100%; border-collapse: collapse; font-size: 12px; } .previa th, .previa td { border: 1px solid #999; padding: 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   .previa th { background: #e9e9e9; } .previa .mais { text-align: center; color: #6b7280; margin-top: 14px; font-size: 13px; }
 </style>
@@ -53,10 +57,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 async function api(action, data) {
-  const ctl = new AbortController(), rel = setTimeout(() => ctl.abort(), action === 'responderTermo' ? 30000 : 15000);
+  const ctl = new AbortController(), rel = setTimeout(() => ctl.abort(), action === 'responderTermo' || action === 'assinarTermoLink' ? 45000 : 15000);
   try {
     const r = await fetch(APP_CONFIG.BACKEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, data }), signal: ctl.signal, keepalive: action !== 'verTermo' });
+      body: JSON.stringify({ action, data }), signal: ctl.signal, keepalive: !['verTermo', 'assinarTermoLink'].includes(action) });
     const j = await r.json();
     if (!j.ok) { const e = new Error(j.erro || 'Erro'); e.definitivo = !j.excecao; throw e; }
     return j;
@@ -84,8 +88,8 @@ const previa = (() => {
     if (!o.n || !Array.isArray(o.b)) return null;
     const bens = o.b.map(([patrimonio, descricao, modelo, serie, setor, estado]) => ({ patrimonio, descricao, modelo, serie, setor, estado }));
     if (o.q > bens.length) bens.push({ patrimonio: `+ ${Number(o.q) - bens.length}`, descricao: 'outros bens no termo abaixo' });
-    return { codigo: String(o.c || ''), nome: String(o.n), termo_tipo: o.x ? 'BAIXA' : 'RETIRADA', pode_responder: true, resumo: { bens, motivo: o.m, destino: o.d },
-      titulo: o.x ? 'Termo de solicitação de baixa patrimonial' : 'Termo de retirada de patrimônio' };
+    return { codigo: String(o.c || ''), nome: String(o.n), termo_tipo: ['RETIRADA', 'BAIXA', 'DOACAO'][o.x] || 'RETIRADA', pode_responder: !o.a, pode_assinar: !!o.a, resumo: { bens, motivo: o.m, destino: o.d },
+      titulo: ['Termo de retirada de patrimônio', 'Termo de solicitação de baixa patrimonial', 'Termo de doação'][o.x] || 'Termo de patrimônio' };
   } catch (e) { return null; }
 })();
 const aindaNaoChegou = e => e.definitivo && previa && /inválido|não encontrado/i.test(e.message); // o termo pode estar a caminho da planilha
@@ -98,10 +102,16 @@ function guardar(p) { memoria = p; try { p ? localStorage.setItem(K, JSON.string
 function _htmlAcao(d) {
   const r = d.resumo;
   const resumo = r ? `<div class="resumo">${r.bens.map(b => `<div><b>${esc(b.patrimonio)}</b> · ${esc(b.descricao || '')}</div>`).join('')}
-    ${r.motivo ? `<div>Motivo: ${esc(r.motivo)}</div>` : ''}${r.destino ? `<div>Destino: ${esc(r.destino)}</div>` : ''}</div>` : '';
+    ${r.motivo ? `<div>${d.termo_tipo === 'DOACAO' ? '' : 'Motivo: '}${esc(r.motivo)}</div>` : ''}${r.destino ? `<div>Destino: ${esc(r.destino)}</div>` : ''}</div>` : '';
   if (d.cancelado) return `<div class="caixa"><p class="erro">🚫 Este termo foi cancelado: a desincorporação foi estornada. Não é preciso responder.</p></div>`;
+  if (d.pode_assinar) return `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
+      <p>Leia o termo de doação mais abaixo e assine com o dedo no quadro.</p>${resumo}
+      <div class="ass"><canvas id="quadro"></canvas><i></i><b>${esc(d.nome)}</b></div>
+      <button class="sim" onclick="assinar()">✍️ Assinar o termo</button>
+      <button class="nao" style="color:#374151;border-color:#d1d5db" onclick="limparQuadro()">Limpar</button></div>`;
+  if (d.resposta === 'ASSINADO') return `<div class="caixa"><p class="ok">✅ Termo assinado em ${esc(d.respondido_em)}. Obrigado!</p>${d.completo && d.link_termo ? `<a class="pdf" href="${esc(d.link_termo)}">📄 Abrir o termo assinado (PDF)</a>` : ''}</div>`;
   if (d.pode_responder) return `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
-      <p>Você está de acordo com ${d.termo_tipo === 'BAIXA' ? 'a desincorporação (baixa)' : 'o envio'}${r ? ' abaixo' : ''}? O termo completo está mais abaixo.</p>
+      <p>Você está de acordo com ${{ BAIXA: 'a desincorporação (baixa)', DOACAO: 'o recebimento da doação' }[d.termo_tipo] || 'o envio'}${r ? ' abaixo' : ''}? O termo completo está mais abaixo.</p>
       ${resumo}
       <button class="sim" onclick="responder('APROVADO')">✅ Estou de acordo</button>
       <button class="nao" onclick="naoConcordo(this)">Não concordo</button><div id="motivo"></div></div>`;
@@ -123,18 +133,21 @@ function docEspera(podeResponder) {
     <h3>${esc(previa.titulo.toUpperCase())}</h3>${previa.codigo ? `<div class="n">Nº ${esc(previa.codigo)}</div>` : '<div class="n">&nbsp;</div>'}
     <table><tr><th>PATRIMÔNIO</th><th>DESCRIÇÃO</th><th>SETOR</th></tr>${r.bens.map(b => `<tr><td><b>${esc(b.patrimonio)}</b></td>
       <td>${esc(b.descricao)}${b.modelo ? `<br>Marca/modelo: ${esc(b.modelo)}` : ''}${b.serie ? `<br>Nº série: ${esc(b.serie)}` : ''}${b.estado ? `<br>Estado: ${esc(b.estado)}` : ''}</td><td>${esc(b.setor || '')}</td></tr>`).join('')}</table>
-    <p><b>Motivo:</b> ${esc(r.motivo)}</p>${r.destino ? `<p><b>Destino:</b> ${esc(r.destino)}</p>` : ''}
+    <p>${previa.termo_tipo === 'DOACAO' ? '' : '<b>Motivo:</b> '}${esc(r.motivo)}</p>${r.destino ? `<p><b>Destino:</b> ${esc(r.destino)}</p>` : ''}
     <div class="mais"><span class="girando"></span>Trazendo o documento oficial…</div></div>`;
 }
 
 // Os dois pedidos saem juntos: o resumo com os botões chega primeiro, o documento aparece embaixo depois.
 let tentativas = 0;
+// botões já na tela: só troca se a situação for outra (não apaga o motivo nem a assinatura em andamento)
+const mesmaAcao = d => (d.pode_assinar && !!$('quadro')) || (!!previa && previa.pode_responder && d.pode_responder);
+function poeAcao(d) { $('acao').innerHTML = _htmlAcao(d); if ($('quadro')) prepararQuadro(); }
 async function carregar() {
   let completo = false; // o documento pode chegar antes do resumo: mostra na hora
   const doc = ler({ t }).then(full => {
     completo = true;
     cabecalho(full);
-    if (!pendente() && !respondeu && !(previa && full.pode_responder)) $('acao').innerHTML = _htmlAcao(full);
+    if (!pendente() && !respondeu && !mesmaAcao(full)) poeAcao(full);
     $('doc').innerHTML = full.html;
     $('acao2').innerHTML = full.pode_responder && !pendente() && !respondeu ? _htmlAcao({ ...full, resumo: null }).replace('id="motivo"', 'id="motivo2"') : '';
     // guarda o cabeçalho do hospital: da próxima vez aparece na hora
@@ -146,8 +159,8 @@ async function carregar() {
     if (completo) return;
     cabecalho(d);
     // com os botões já na tela, só troca se a situação for outra (não apaga o motivo sendo escrito)
-    if (!pendente() && !respondeu && !(previa && d.pode_responder)) $('acao').innerHTML = _htmlAcao(d);
-    $('doc').innerHTML = docEspera(d.pode_responder && !pendente() && !respondeu);
+    if (!pendente() && !respondeu && !mesmaAcao(d)) poeAcao(d);
+    $('doc').innerHTML = docEspera((d.pode_responder || d.pode_assinar) && !pendente() && !respondeu);
   } catch (e) {
     if (completo) return;
     if (aindaNaoChegou(e) && ++tentativas < 40) { setTimeout(carregar, 2000); return; }
@@ -162,6 +175,41 @@ async function carregar() {
   } catch (e) {
     $('doc').innerHTML = `<div class="centro">Não foi possível mostrar o documento (${esc(e.message)}).</div>`;
   }
+}
+
+// ── Assinatura com o dedo (doador) ──
+let temTraco = false;
+function prepararQuadro() {
+  const cv = $('quadro'), r = cv.getBoundingClientRect(), k = window.devicePixelRatio || 1, ctx = cv.getContext('2d');
+  cv.width = r.width * k; cv.height = r.height * k;
+  ctx.scale(k, k); ctx.lineWidth = 2.6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#0b1f5c';
+  temTraco = false;
+  let ult = null;
+  const pt = e => { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  cv.onpointerdown = e => { ult = pt(e); try { cv.setPointerCapture(e.pointerId); } catch (x) {} ctx.beginPath(); ctx.arc(ult.x, ult.y, 1.2, 0, 7); ctx.fill(); };
+  cv.onpointermove = e => { if (!ult) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(ult.x, ult.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ult = p; temTraco = true; };
+  cv.onpointerup = cv.onpointercancel = () => { ult = null; };
+}
+function limparQuadro() { const cv = $('quadro'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); temTraco = false; }
+// só o traço, em tamanho pequeno
+function recortarQuadro() {
+  const cv = $('quadro'), w = cv.width, h = cv.height, px = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (px[(y * w + x) * 4 + 3] > 20) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return '';
+  x0 = Math.max(0, x0 - 12); y0 = Math.max(0, y0 - 12); x1 = Math.min(w, x1 + 12); y1 = Math.min(h, y1 + 12);
+  const k = Math.min(1, 600 / (x1 - x0), 220 / (y1 - y0)), out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round((x1 - x0) * k)); out.height = Math.max(1, Math.round((y1 - y0) * k));
+  out.getContext('2d').drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+function assinar() {
+  if (respondeu) return;
+  const imagem = temTraco ? recortarQuadro() : '';
+  if (!imagem) { alert('Faça a assinatura no quadro primeiro'); return; }
+  guardar({ resposta: 'ASSINADO', imagem, tent: 0 });
+  window.scrollTo(0, 0);
+  enviar();
 }
 
 function naoConcordo(btn) {
@@ -184,7 +232,7 @@ function responder(resposta, observacao = '') {
 function telaRespondido(p, situacao) {
   respondeu = true;
   $('acao2').innerHTML = '';
-  $('acao').innerHTML = `<div class="caixa">${p.resposta === 'APROVADO'
+  $('acao').innerHTML = `<div class="caixa">${p.resposta === 'ASSINADO' ? '<h2 class="ok">✅ Termo assinado. Obrigado!</h2>' : p.resposta === 'APROVADO'
     ? '<h2 class="ok">✅ Você deu o de acordo. Obrigado!</h2>' : '<h2>Você respondeu que não concorda.</h2>'}
     <p id="situacao">${situacao}</p></div>`;
 }
@@ -192,12 +240,13 @@ function telaRespondido(p, situacao) {
 async function enviar() {
   const p = pendente();
   if (!p) return;
-  telaRespondido(p, 'Resposta enviada. Aguardando a confirmação do hospital…');
+  telaRespondido(p, (p.resposta === 'ASSINADO' ? 'Assinatura enviada.' : 'Resposta enviada.') + ' Aguardando a confirmação do hospital…');
   for (;;) {
     p.tent++;
     guardar(p);
     try {
-      await api('responderTermo', { t, resposta: p.resposta, observacao: p.observacao });
+      if (p.resposta === 'ASSINADO') await api('assinarTermoLink', { t, imagem: p.imagem });
+      else await api('responderTermo', { t, resposta: p.resposta, observacao: p.observacao });
       guardar(null);
       api('fecharTermo', { t }).catch(() => {}); // situação e PDF, sem fazer a pessoa esperar
       telaRespondido(p, 'Confirmado pelo hospital ✓ ' + (noApp ? 'Pode voltar ao app.' : 'Pode fechar esta página.'));
@@ -232,7 +281,7 @@ if (noApp) {
 if (!t) $('doc').innerHTML = '<div class="centro">Link incompleto.</div>'; else {
   if (previa) {
     cabecalho(previa);
-    $('acao').innerHTML = _htmlAcao(previa);
+    poeAcao(previa);
     $('doc').innerHTML = docEspera(!pendente());
   }
   if (pendente()) enviar();

@@ -409,6 +409,7 @@ const _valCampo = id => () => document.getElementById(id)?.value || '';
 const _CAD_PAI_ESCOLHIDO = {
   'inc-subgrupo-lista': _valCampo('inc-grupo-id'), 'inc-local-lista': _valCampo('inc-setor-id'),
   'alt-subgrupo-lista': _valCampo('alt-grupo-id'), 'lev-local-lista': _valCampo('lev-setor-id'),
+  'doa-local-lista': _valCampo('doa-setor-id'), 'doi-local-lista': _valCampo('doi-setor-id'), 'doi-subgrupo-lista': _valCampo('doi-grupo-id'),
   'trf-local-lista': _valCampo('trf-setor-id'), 'aj-local-lista': () => ajuste('setor_id') || '',
 };
 // Pais ativos por id

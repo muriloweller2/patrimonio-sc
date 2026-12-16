@@ -286,6 +286,7 @@ async function _atualizarContadoresTela() {
   };
   cartao(des, 'total-desinc-mes', 'desinc-sub');
   cartao((await cacheLer('retiradas')) || [], 'total-ret-mes', 'ret-sub');
+  cartao((await cacheLer('doacoes')) || [], 'total-doa-mes', 'doa-sub');
 
   // Verificar retiradas atrasadas
   const retiradas  = (await cacheLer('retiradas'))    || [];
@@ -334,6 +335,7 @@ async function _htmlFichaBem(bem) {
     retiradas: (await cacheLer('retiradas')) || [], empresas: (await cacheLer('empresas')) || [],
     desincorporacoes: (await cacheLer('desincorporacoes')) || [],
     desincItens: (await cacheLer('desincorporacaoItens')) || [],
+    doacoes: (await cacheLer('doacoes')) || [],
   };
   const local  = ((await cacheLer('locais'))   || []).find(l => l.id === bem.local_id);
   const setor  = ((await cacheLer('setores'))  || []).find(s => s.id === bem.setor_id);
@@ -494,6 +496,7 @@ function _textoMov(m, c) {
   const partes = [];
   switch (m.tipo) {
     case 'INCORPORACAO':
+      if (d.doacao_id) partes.push(['Recebido em doação ' + (d.codigo || ''), (c.doacoes.find(x => x.id === d.doacao_id) || {}).empresa_nome].filter(Boolean).join(' · '));
       if (d.origem === 'rascunho') partes.push('Cadastro finalizado a partir do rascunho');
       else if (d.local_id) partes.push('Local: ' + lugar((c.locais.find(l => l.id === d.local_id) || {}).setor_id, d.local_id));
       break;
@@ -976,6 +979,7 @@ function abrirBotaoFlutuante() {
     <h3 style="margin-bottom:16px">O que fazer?</h3>
     <div style="display:flex;flex-direction:column;gap:10px">
       <button class="btn-acao btn-incorporar w100" onclick="fecharModal();iniciarIncorporacao()"><span>➕</span> Incorporar bem</button>
+      <button class="btn-acao btn-incorporar w100" onclick="fecharModal();iniciarDoacao()"><span>📦</span> Receber doação</button>
       <button class="btn-acao btn-levantamento w100" onclick="fecharModal();iniciarLevantamento()"><span>📋</span> Levantamento rápido</button>
       <button class="btn-acao btn-transferir w100" onclick="fecharModal();iniciarTransferencia()"><span>⇄</span> Transferir</button>
       <button class="btn-acao btn-retirar w100" onclick="fecharModal();iniciarRetirada()"><span>🚚</span> Retirar para manutenção</button>
@@ -1053,10 +1057,12 @@ async function checarNovidadesTermos() {
     for (const n of itens) {
       const txt = n.resposta === 'APROVADO'
         ? `✅ ${n.nome} deu de acordo no termo ${n.codigo}`
+        : n.resposta === 'ASSINADO' ? `✍️ ${n.nome} assinou o termo ${n.codigo}`
         : `❌ ${n.nome} NÃO concordou com o termo ${n.codigo}${n.observacao ? ': ' + n.observacao : ''}`;
-      mostrarToast(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro');
+      const tom = n.resposta === 'RECUSADO' ? 'erro' : 'ok';
+      mostrarToast(txt, tom);
       _notificarCelular(txt, n.termo_id);
-      registrarNotificacao(txt, n.resposta === 'APROVADO' ? 'ok' : 'erro', { termo: n.termo_id });
+      registrarNotificacao(txt, tom, { termo: n.termo_id });
       if (_termoNaTela(n.termo_id)) _termoAtualizar(n.termo_id).catch(() => {});
     }
     carregarTudo().then(() => carregarCacheBusca()).then(_atualizarContadoresTela).then(_checarMudancasTermos).catch(() => {});
@@ -1151,14 +1157,14 @@ function _notLimpar() {
 async function _checarMudancasTermos() {
   try {
     const antes = JSON.parse(localStorage.getItem('termos_status') || 'null');
-    const docs = [...((await cacheLer('retiradas')) || []), ...((await cacheLer('desincorporacoes')) || [])];
+    const docs = [...((await cacheLer('retiradas')) || []), ...((await cacheLer('desincorporacoes')) || []), ...((await cacheLer('doacoes')) || [])];
     const agora = {};
     docs.forEach(d => { if (d.termo_status) agora[d.id] = String(d.termo_status); });
     if (antes) {
       docs.forEach(d => {
         const st = agora[d.id];
         if (st === 'COMPLETO' && antes[d.id] && antes[d.id] !== 'COMPLETO') {
-          const tipo = String(d.codigo || '').startsWith('DES-') ? 'desincorporação' : 'retirada';
+          const tipo = { DES: 'desincorporação', DOA: 'doação' }[String(d.codigo || '').slice(0, 3)] || 'retirada';
           const txt = `📄 Termo de ${tipo} ${d.codigo} completo: todos responderam e assinaram`;
           registrarNotificacao(txt, 'ok', { termo: d.id });
           _notificarCelular(txt, d.id);

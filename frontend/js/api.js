@@ -71,6 +71,8 @@ async function carregarTudo() {
     'retiradaItens': res.retiradaItens || [],
     'desincorporacoes': res.desincorporacoes || [],
     'desincorporacaoItens': res.desincorporacaoItens || [],
+    'doacoes': res.doacoes || [],
+    'doacaoItens': res.doacaoItens || [],
     'inventarios': res.inventarios || [],
     'inventarioItens': res.inventarioItens || [],
     'fotos': res.fotos || [],

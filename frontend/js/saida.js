@@ -76,7 +76,8 @@ async function _saidaRodar() {
     await _saidaGravar(op);
     try {
       const res = await chamarBackend(op.action, { ...op.dados },
-        { tempo: op.dados.fotos?.length || op.dados.base64 ? 180000 : 60000, organiza: !!op.cad && _appOrganiza() });
+        { tempo: op.dados.fotos?.length || op.dados.base64 || op.action === 'criarTermoDoacao' ? 180000 : 60000, organiza: !!(op.cad || op.organiza) && _appOrganiza() });
+      if (op.organiza) localStorage.setItem('organizar_planilha', '1'); // a planilha se arruma quando tudo deste termo chegar
       _saidaAvisouLogin = false;
       try { await _saidaDeuCerto(op, res); } catch (e) { console.warn(e); }
       await _saidaRemover(op.id);
@@ -105,12 +106,15 @@ async function _saidaRodar() {
     }
     if (op.cad) continue;
     await _termoRedesenhar(op.termo);
-    if (!(await saidaListar()).some(o => o.termo === op.termo)) _termoAtualizar(op.termo);
+    if (!(await saidaListar()).some(o => o.termo === op.termo)) {
+      _termoAtualizar(op.termo).catch(() => {});
+      if (localStorage.getItem('organizar_planilha')) organizarPlanilha();
+    }
   }
 }
 
 const _SAIDA_SILENCIOSA = ['lembrarPessoas', 'novoLinkTermo'];
-const _SAIDA_NOME = { salvarSetor: 'O setor', salvarLocal: 'O local', salvarGrupo: 'O grupo', salvarSubgrupo: 'O subgrupo', salvarEmpresa: 'A empresa', salvarTransportadora: 'A transportadora', salvarResponsavelFinanceiro: 'O responsável', salvarPessoa: 'A pessoa', uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', assinarTermo: 'A assinatura', pedirCiencia: 'A pessoa adicionada' };
+const _SAIDA_NOME = { salvarSetor: 'O setor', salvarLocal: 'O local', salvarGrupo: 'O grupo', salvarSubgrupo: 'O subgrupo', salvarEmpresa: 'A empresa', salvarTransportadora: 'A transportadora', salvarResponsavelFinanceiro: 'O responsável', salvarPessoa: 'A pessoa', uploadArquivo: 'O documento', criarTermoRetirada: 'O termo de retirada', criarTermoDesincorporacao: 'O termo de desincorporação', criarTermoDoacao: 'A doação', assinarTermo: 'A assinatura', pedirCiencia: 'A pessoa adicionada' };
 
 // ── Cadastros em segundo plano ──
 const _usaAlgum = (dados, ids) => { const t = JSON.stringify(dados); return ids.some(id => t.includes(id)); };
@@ -167,7 +171,7 @@ async function _saidaDeuCerto(op, res) {
     if (res.termo_status === 'COMPLETO') mostrarToast('Termo completo ✓ O PDF vai para o Drive', 'ok');
   }
   if (op.action === 'pedirCiencia') { await cacheSalvar('termo:' + op.termo, res); await _trGuardarStatusLocal(res); }
-  if (op.action === 'uploadArquivo') mostrarToast('Documento salvo na pasta da desincorporação ✓', 'ok');
+  if (op.action === 'uploadArquivo') mostrarToast(op.dados.tipo_doc === 'foto' ? 'Foto salva na ficha do bem ✓' : `Documento salvo na pasta da ${op.dados.tipo_doc === 'documento_doacao' ? 'doação' : 'desincorporação'} ✓`, 'ok');
   if (!_SAIDA_SILENCIOSA.includes(op.action)) sincronizarDepois();
 }
 

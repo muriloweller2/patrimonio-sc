@@ -112,7 +112,7 @@ async function pessoaBuscar(prefixo) {
   const palavras = t.split(/\s+/).filter(Boolean);
   // Quem retira: primeiro as pessoas da transportadora ou empresa escolhida. Nos outros campos: as do hospital.
   const val = id => document.getElementById(id)?.value || '';
-  const pref = prefixo === 'ret-retirou' ? [val('ret-transp-id'), val('ret-empresa-id')].filter(Boolean) : [VINC_HOSPITAL];
+  const pref = prefixo === 'doa-resp' ? [val('doa-empresa-id')].filter(Boolean) : prefixo === 'ret-retirou' ? [val('ret-transp-id'), val('ret-empresa-id')].filter(Boolean) : [VINC_HOSPITAL];
   const peso = p => { const k = pref.indexOf(p.empresa_id); return k < 0 ? 9 : k; };
   const res = (await pessoasTodas())
     .filter(p => palavras.every(w => normalizar(`${p.nome} ${p.cargo || ''} ${p._onde || ''}`).includes(w)))
@@ -359,23 +359,26 @@ async function _cienciaDepoisSalvar() {
 
 // ── TELA DO TERMO ───────────────────────────────────────────────
 
-const _TR_ROTULO = { ciencia: 'CIÊNCIA DA ADMINISTRAÇÃO', retirante: 'RESPONSÁVEL PELA RETIRADA', patrimonio: 'RESPONSÁVEL PELO PATRIMÔNIO' };
+const _TR_NOME = { RETIRADA: 'Termo de retirada', BAIXA: 'Termo de desincorporação', DOACAO: 'Termo de doação' };
+const _TR_SUB = { RETIRADA: 'Retirada', BAIXA: 'Desincorporação', DOACAO: 'Doação recebida' };
+const _TR_ROTULO = { doador: 'RESPONSÁVEL PELA DOAÇÃO', ciencia: 'CIÊNCIA DA ADMINISTRAÇÃO', retirante: 'RESPONSÁVEL PELA RETIRADA', patrimonio: 'RESPONSÁVEL PELO PATRIMÔNIO' };
 function _trParticipante(id, papel, nome, p = {}) {
   return { id, papel, nome, rotulo: papel === 'ciencia' && p.cargo ? p.cargo.toUpperCase() : _TR_ROTULO[papel],
-    tipo: papel === 'ciencia' ? 'aprovacao' : 'assinatura', documento: p.documento || '', telefone: p.whatsapp || '',
+    tipo: papel === 'ciencia' ? 'aprovacao' : 'assinatura', remoto: papel === 'doador', documento: p.documento || '', telefone: p.whatsapp || '',
     link: new URL('termo.html', location.href).href + '?t=' + id, resposta: '', feito: false, assinado_em: '' };
 }
 
 // Guarda o termo no celular, abre a tela na hora (já dá para assinar) e manda para a planilha por trás
-async function _termoCriarNaHora({ action, id, tipo, bens, motivo, destino, participantes, dados, pessoas }) {
+async function _termoCriarNaHora({ action, id, tipo, bens, motivo, destino, participantes, dados, pessoas, extra = {} }) {
   await cacheSalvar('termo:' + id, { id, tipo, codigo: '', motivo, destino, termo_status: 'AGUARDANDO', link_termo: '', participantes,
     bens: bens.map(b => ({ patrimonio: numOuSem(b.patrimonio), descricao: b.descricao })) });
-  await saidaAdicionar(action, id, { ...dados, rapido: true, base_url: new URL('termo.html', location.href).href });
+  await saidaAdicionar(action, id, { ...dados, rapido: true, base_url: new URL('termo.html', location.href).href }, extra);
   await saidaAdicionar('lembrarPessoas', id, { pessoas, termo_id: id });
-  // o bem já aparece fora/baixado nas listas (a sincronização confirma depois)
+  // o bem já aparece incorporado/fora/baixado nas listas (a sincronização confirma depois)
   const ids = new Set(bens.map(b => b.id));
   const todos = (await cacheLer('bens')) || [];
-  todos.forEach(b => { if (ids.has(b.id)) b.status = tipo === 'BAIXA' ? 'BAIXADO' : 'FORA DO HOSPITAL'; });
+  if (tipo === 'DOACAO') todos.push(...bens.filter(b => !todos.some(x => x.id === b.id)));
+  else todos.forEach(b => { if (ids.has(b.id)) b.status = tipo === 'BAIXA' ? 'BAIXADO' : 'FORA DO HOSPITAL'; });
   await cacheSalvar('bens', todos);
   carregarCacheBusca().then(_atualizarContadoresTela).catch(() => {});
   mostrarToast('Termo pronto ✓', 'ok');
@@ -432,19 +435,19 @@ async function _termoAtualizar(id) {
 setInterval(() => {
   const t = _termo.atual;
   if (!t || !navigator.onLine || document.visibilityState !== 'visible' || !_termoNaTela(t.id) || _termo.ocupado) return;
-  if (!t.participantes.some(p => p.tipo === 'aprovacao' && !p.resposta && !p.expirado)) return;
+  if (!t.participantes.some(p => (p.tipo === 'aprovacao' || p.remoto) && !p.resposta && !p.expirado)) return;
   _termo.ocupado = true;
   _termoAtualizar(t.id).catch(() => {}).finally(() => { _termo.ocupado = false; });
 }, 6000);
 
 // Termo nunca aberto neste celular: mostra já o que veio na sincronização
 async function _termoResumoLocal(id) {
-  for (const [chave, itens, campo, tipo] of [['retiradas', 'retiradaItens', 'retirada_id', 'RETIRADA'], ['desincorporacoes', 'desincorporacaoItens', 'desincorporacao_id', 'BAIXA']]) {
+  for (const [chave, itens, campo, tipo] of [['retiradas', 'retiradaItens', 'retirada_id', 'RETIRADA'], ['desincorporacoes', 'desincorporacaoItens', 'desincorporacao_id', 'BAIXA'], ['doacoes', 'doacaoItens', 'doacao_id', 'DOACAO']]) {
     const d = ((await cacheLer(chave)) || []).find(x => x.id === id);
     if (!d) continue;
     const bens = (await cacheLer('bens')) || [];
     const emp = tipo === 'RETIRADA' ? ((await cacheLer('empresas')) || []).find(e => e.id === d.destino_empresa_id) : null;
-    return { id, tipo, codigo: d.codigo, motivo: d.motivo, destino: emp ? emp.nome : d.destino || '', termo_status: d.termo_status, link_termo: d.link_termo,
+    return { id, tipo, codigo: d.codigo, motivo: tipo === 'DOACAO' ? 'Doação de ' + (d.empresa_nome || '') : d.motivo, destino: emp ? emp.nome : d.destino || '', termo_status: d.termo_status, link_termo: d.link_termo,
       bens: ((await cacheLer(itens)) || []).filter(i => i[campo] === id).map(i => bens.find(b => b.id === i.bem_id)).filter(Boolean),
       participantes: [], _parcial: true };
   }
@@ -502,17 +505,18 @@ function _renderTermo() {
   const qualquerLink = (t.participantes[0] || {}).link;
 
   document.getElementById('tela-termo').innerHTML = `
-    ${cabForm("voltarTela('inicio')", 'Termo ' + (escHTML(t.codigo) || 'novo'), t.tipo === 'BAIXA' ? 'Desincorporação' : 'Retirada')}
+    ${cabForm("voltarTela('inicio')", 'Termo ' + (escHTML(t.codigo) || 'novo'), _TR_SUB[t.tipo] || 'Retirada')}
     <div style="margin-bottom:14px">${chip}${t._enviando ? ` <span class="texto-suave" style="font-size:calc(13px * var(--ft, 1))">${ic('nuvem')} Guardado · enviando para a planilha</span>` : ''}</div>
     ${t._erro ? formCard('Não foi aceito pela planilha', 'alerta', 'vermelho', `<p style="margin:0 0 10px">${escHTML(t._erro)}</p>
+      ${t._criando && t.tipo === 'DOACAO' ? `<button class="btn-primario w100" style="margin-bottom:8px" onclick="doacaoCorrigir('${t.id}')">${ic('lapis')} Corrigir a doação</button>` : ''}
       <div style="display:flex;gap:8px"><button class="btn-secundario" style="flex:1" onclick="saidaTentar('${t.id}')">Tentar de novo</button>
       <button class="btn-secundario" style="flex:1;color:#d9483b" onclick="saidaDescartar('${t.id}')">Descartar</button></div>`) : ''}
-    ${formCard('Bens', 'caixa', t.tipo === 'BAIXA' ? 'vermelho' : 'laranja',
+    ${formCard('Bens', 'caixa', { BAIXA: 'vermelho', DOACAO: 'verde' }[t.tipo] || 'laranja',
       t.bens.map(b => `<div class="tr-bem"><span class="bem-mini-num">${escHTML(b.patrimonio)}</span><span class="bem-mini-desc">${escHTML(b.descricao || '')}</span></div>`).join('') +
       `<div class="tr-motivo">${escHTML(t.motivo || '')}${t.destino ? ' → ' + escHTML(t.destino) : ''}</div>`, `${t.bens.length}`)}
     ${t.link_termo ? `<a class="btn-primario w100" style="display:block;text-align:center;margin-bottom:10px;text-decoration:none" href="${escHTML(t.link_termo)}" target="_blank">${ic('documento')} Abrir termo ${completo ? 'assinado' : '(versão atual)'} em PDF</a>` : ''}
     ${!t._criando && !t._parcial && (!completo || !t.link_termo) ? `<button class="btn-secundario w100" style="margin-bottom:10px" id="tr-btn-pdf" onclick="_trGerarPdf()">${ic('salvar')} Salvar PDF ${t.link_termo ? 'atualizado ' : ''}no Drive agora</button>
-      <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${t.tipo === 'BAIXA' ? 'da desincorporação' : 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
+      <p class="texto-suave" style="font-size:calc(12px * var(--ft, 1));margin:-4px 0 12px">O PDF também é salvo sozinho na pasta ${{ BAIXA: 'da desincorporação', DOACAO: 'da doação' }[t.tipo] || 'da retirada'} quando as assinaturas ficam prontas, e de novo quando todos derem o de acordo.</p>` : ''}
     ${qualquerLink && !t._criando ? `<a class="btn-secundario w100" style="display:block;text-align:center;margin-bottom:16px;text-decoration:none" href="${escHTML(qualquerLink)}" target="_blank">${ic('olho')} Ver como está o termo</a>` : ''}
     ${formCard('Quem participa', 'assinar', 'azul', t._parcial ? '<p class="texto-suave texto-centro" style="padding:16px">Carregando quem participa…</p>' : t.participantes.map(p => _htmlParticipante(p, st.startsWith('CANCELADO'), t._criando && t._erro)).join('') || '<p class="texto-suave texto-centro" style="padding:8px">Ninguém foi escolhido para dar ciência.</p>')}
     ${!t._parcial && !t._erro && !st.startsWith('CANCELADO') ? `<button class="btn-primario w100" onclick="cienciaPedirDepois('${escHTML(t.id)}', false)">${ic('mais')} Adicionar pessoa</button>` : ''}
@@ -538,8 +542,13 @@ function _htmlParticipante(p, cancelado, recusado) {
   } else {
     if (p.feito) estado = `<span class="tr-ok">${ic('assinar')} Assinado em ${escHTML(p.assinado_em)}</span>`;
     else {
-      estado = `<span class="tr-pend">${ic('ampulheta')} Falta assinar</span>`;
-      acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar agora</button>`;
+      estado = p.remoto && p.expirado ? `<span class="tr-nao">${ic('relogio')} O link venceu</span>` : `<span class="tr-pend">${ic('ampulheta')} Falta assinar</span>`;
+      // Doador: assina pelo link; estando no hospital, pode assinar neste celular
+      if (p.remoto) acoes = (p.expirado ? `<button class="btn-secundario" style="flex:1" onclick="_trNovoLink('${p.id}')">${ic('sincronizar')} Gerar novo link</button>`
+        : `<button class="btn-primario btn-whats" style="flex:1 1 100%" onclick="_trWhatsApp('${p.id}')">${ic('mensagem')} Enviar no WhatsApp</button>
+          <button class="btn-secundario" style="flex:0 0 auto" onclick="_trCompartilhar('${p.id}')" title="Outro app">${ic('compartilhar')}</button>`)
+        + `<button class="btn-secundario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar aqui</button>`;
+      else acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar agora</button>`;
     }
   }
   if (cancelado || recusado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
@@ -548,7 +557,7 @@ function _htmlParticipante(p, cancelado, recusado) {
     <div class="tr-papel">${escHTML(p.rotulo)}</div>
     <div class="cad-nome">${escHTML(p.nome)}<span class="tr-tel">${tel}</span></div>
     <div class="tr-estado">${estado}</div>
-    ${acoes ? `<div style="display:flex;gap:8px;margin-top:10px">${acoes}</div>` : ''}
+    ${acoes ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${acoes}</div>` : ''}
   </div>`;
 }
 
@@ -562,7 +571,7 @@ function _trResumoLink(p) {
     if (!x) return [];
     return [corta([x.marca, x.modelo].filter(Boolean).join(' / '), 40), corta(x.numero_serie, 25), corta((_setoresCached.find(s => s.id === x.setor_id) || {}).nome, 30), x.estado_conservacao || ''];
   };
-  const o = { c: t.codigo || '', n: corta(p.nome, 60), x: t.tipo === 'BAIXA' ? 1 : 0, m: corta(t.motivo, 100), d: corta(t.destino, 50),
+  const o = { c: t.codigo || '', n: corta(p.nome, 60), x: { BAIXA: 1, DOACAO: 2 }[t.tipo] || 0, ...(p.remoto ? { a: 1 } : {}), m: corta(t.motivo, 100), d: corta(t.destino, 50),
     b: t.bens.slice(0, 5).map(b => [b.patrimonio, corta(b.descricao, 45), ...extra(b)]), q: t.bens.length };
   const bytes = new TextEncoder().encode(JSON.stringify(o));
   return '#' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -571,13 +580,12 @@ function _trResumoLink(p) {
 function _trMensagem(p) {
   const t = _termo.atual;
   const primeiro = String(p.nome || '').split(' ')[0];
-  const baixa = t.tipo === 'BAIXA';
   const bens = t.bens.map(b => `• ${b.patrimonio} – ${b.descricao || 'Bem'}`).join('\n');
   // Link logo no começo, em linha própria: o WhatsApp mostra azul e fácil de tocar
   return `Olá, ${primeiro}! 👋\n` +
-    `*${baixa ? 'Termo de desincorporação' : 'Termo de retirada'}${t.codigo ? ' ' + t.codigo : ''}* aguardando sua resposta.\n\n` +
-    `👉 *Toque no link para responder se está de acordo:*\n${p.link}${_trResumoLink(p)}\n\n` +
-    `${bens}\nMotivo: ${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}`;
+    `*${_TR_NOME[t.tipo] || 'Termo'}${t.codigo ? ' ' + t.codigo : ''}* aguardando sua ${p.remoto ? 'assinatura' : 'resposta'}.\n\n` +
+    `👉 *${p.remoto ? 'Toque no link para ler e assinar com o dedo:' : 'Toque no link para responder se está de acordo:'}*\n${p.link}${_trResumoLink(p)}\n\n` +
+    `${bens}\n${t.tipo === 'DOACAO' ? '' : 'Motivo: '}${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}`;
 }
 
 async function _trWhatsApp(id) {
@@ -743,7 +751,7 @@ async function termoDoBem(bemId) {
 
 // Situação do termo vista ao vivo: grava no aparelho para a lista "Fora do hospital" ficar igual
 async function _trGuardarStatusLocal(t) {
-  for (const chave of ['retiradas', 'desincorporacoes']) {
+  for (const chave of ['retiradas', 'desincorporacoes', 'doacoes']) {
     const l = (await cacheLer(chave)) || [];
     const d = l.find(x => x.id === t.id);
     if (d && d.termo_status !== t.termo_status) { d.termo_status = t.termo_status; if (t.link_termo) d.link_termo = t.link_termo; await cacheSalvar(chave, l); }
