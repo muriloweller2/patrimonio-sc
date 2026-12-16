@@ -64,17 +64,9 @@ function _htmlFormDes() {
       <textarea id="des-obs" class="campo-input" rows="2" placeholder="Ex.: laudo técnico nº 123"></textarea>
     </div>`)}
 
-    ${formCard('Fotos para o termo', 'camera', 'laranja', `
-    <p class="form-dica" style="margin:0 0 10px">Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).</p>
-    <div id="des-fotos" style="margin-bottom:8px"></div>
-    <button class="btn-secundario w100" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>`, 'opcional')}
+    ${cardFotos('des-fotos', 'Mostre o defeito ou o estado do bem. Toque na foto para marcar (círculo, seta, texto).', 'Fotos para o termo')}
 
-    ${formCard('Documentos', 'documento', 'azul', `
-    <div class="campo-grupo">
-      <div id="des-docs" style="display:flex;flex-direction:column;gap:8px"></div>
-      <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>
-      <p class="form-dica">Laudo técnico, termo de doação...</p>
-    </div>`, 'opcional')}
+    ${cardDocs('des-docs', 'Laudo técnico, termo de doação...')}
 
     ${formCard('Termo', 'termo', 'verde', htmlTermoPadrao('des', '_desEditarTextos()'))}
 

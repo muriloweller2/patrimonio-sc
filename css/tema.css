@@ -708,3 +708,8 @@ button:disabled { opacity: .5; }
 /* Toque demorado selecionava palavra e abria a busca do Google por cima do app */
 #tela-inicio, #tela-fora-hospital, #tela-termo, #tela-pendencias { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #tela-pendencias input, #tela-fora-hospital input { user-select: text; -webkit-user-select: text; }
+
+/* Botões de foto e documento dos formulários */
+.btn-anexo .ic { width: 20px; height: 20px; }
+#inc-fotos-lista:not(:empty), #des-fotos:not(:empty), #ret-fotos:not(:empty), #rtn-fotos:not(:empty), #trf-fotos:not(:empty), #alt-fotos:not(:empty),
+#inc-docs-lista:not(:empty), #des-docs:not(:empty), #ret-docs:not(:empty), #rtn-docs:not(:empty), #trf-docs:not(:empty), #alt-docs:not(:empty) { margin-bottom: 10px; }

@@ -770,20 +770,9 @@ function _htmlFormIncorporacao() {
     <input type="hidden" id="inc-estado">
   </div>`)}
 
-  ${formCard('Fotos', 'camera', 'laranja', `
-  <div class="campo-grupo">
-    <div id="inc-fotos-serv" class="inc-fotos-serv"></div>
-    <div id="inc-fotos-lista"></div>
-    <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
-    <p class="form-dica">Toque numa foto para legenda, marcações, ordem ou apagar.</p>
-  </div>`, 'opcional')}
+  ${cardFotos('inc-fotos-lista', 'Toque numa foto para legenda, marcações, ordem ou apagar.', 'Fotos', '<div id="inc-fotos-serv" class="inc-fotos-serv"></div>')}
 
-  ${formCard('Documentos', 'documento', 'azul', `
-  <div class="campo-grupo">
-    <div id="inc-docs-lista" style="display:flex;flex-direction:column;gap:8px"></div>
-    <button class="btn-secundario" onclick="adicionarDocumentoForm()">📄 Digitalizar ou enviar arquivo</button>
-    <p class="form-dica">Nota fiscal, termo de doação...</p>
-  </div>`, 'opcional')}
+  ${cardDocs('inc-docs-lista', 'Nota fiscal, termo de doação...')}
 
   ${formCard('Origem', 'caixa', 'roxo', `<div id="inc-aq-wrap">${htmlCampoAquisicao('inc')}</div>`, 'opcional')}
 

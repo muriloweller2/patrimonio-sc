@@ -55,6 +55,38 @@ function _liberarFoto(f) {
   if (f.url_editada) URL.revokeObjectURL(f.url_editada);
 }
 
+// ── Blocos de foto e documento, iguais em todos os formulários ───
+
+function cardFotos(id, dica, titulo = 'Fotos', antes = '') {
+  return formCard(titulo, 'camera', 'laranja', `
+    <div class="campo-grupo">
+      ${antes}
+      <div id="${id}"></div>
+      <button type="button" class="btn-primario w100 btn-anexo" onclick="tirarFotoIncorporacao()">${ic('camera')} Adicionar foto</button>
+      <p class="form-dica">${dica}</p>
+    </div>`, 'opcional');
+}
+
+function cardDocs(id, dica) {
+  return formCard('Documentos', 'documento', 'azul', `
+    <div class="campo-grupo">
+      <div id="${id}" style="display:flex;flex-direction:column;gap:8px"></div>
+      <button type="button" class="btn-primario w100 btn-anexo" onclick="adicionarDocumentoForm()">${ic('documento')} Digitalizar ou enviar arquivo</button>
+      <p class="form-dica">${dica}</p>
+    </div>`, 'opcional');
+}
+
+// Guarda na fila as fotos e os documentos do formulário, como anexos de cada bem.
+// As fotos entram depois das que o bem já tem (a principal não muda).
+async function anexarDoFormulario(bensIds, fotos, docs) {
+  if (!fotos.length && !docs.length) return;
+  const todas = fotos.length ? ((await cacheLer('fotos')) || []) : [];
+  for (const bemId of bensIds) {
+    const n = todas.filter(f => f.bem_id === bemId).length;
+    await enfileirar('ANEXO', { bem_id: bemId }, { fotos: fotos.map((f, i) => ({ ...f, ordem: n + i })), docs, silencioso: true });
+  }
+}
+
 // ── Adicionar foto ───────────────────────────────────────────────
 
 function tirarFotoIncorporacao() {

@@ -114,7 +114,7 @@ async function _htmlLevScan() {
         <button class="btn-primario btn-levantamento lev-btn-scan" onclick="_levEscanear()">${ic('camera')} Escanear plaqueta</button>
         <button class="btn-quadrado" onclick="_levEntrarManual()" title="Digitar número">${ic('lapis')}</button>
       </div>
-      <button class="btn-secundario w100 lev-btn-foto" onclick="_levTirarFoto()">${ic('imagem')} Tirar foto <span id="lev-n-fotos"></span></button>
+      <button class="btn-primario w100 lev-btn-foto" onclick="_levTirarFoto()">${ic('camera')} Tirar foto <span id="lev-n-fotos"></span></button>
     `)}
 
     ${formCard('Classificação rápida', 'pastas', 'azul', `

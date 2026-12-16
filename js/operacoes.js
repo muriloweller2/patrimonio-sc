@@ -8,6 +8,7 @@ async function editarBem(id) {
   if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
   navegar('incorporacao');
   document.getElementById('tela-incorporacao').innerHTML = await _htmlFormAlteracao(bem);
+  fotosInit('alt-fotos'); docsInit('alt-docs');
 }
 
 async function _htmlFormAlteracao(bem) {
@@ -104,6 +105,10 @@ async function _htmlFormAlteracao(bem) {
         onchange="verificarDataRetroativa(this,'btn-alt')">
     </div>
 
+    ${cardFotos('alt-fotos', 'São somadas às fotos que o bem já tem.')}
+
+    ${cardDocs('alt-docs', 'Nota fiscal, laudo, manual... Ficam na ficha do bem.')}
+
     <p style="font-size:calc(13px * var(--ft, 1));opacity:.6;margin-bottom:12px">⚠️ Para mudar o setor/local use Transferência</p>
 
     <button id="btn-alt" class="btn-primario btn-levantamento w100" onclick="_salvarAlteracao('${bem.id}')">
@@ -139,6 +144,9 @@ async function _salvarAlteracao(bemId) {
     if (rep && !meu) { mostrarToast(`${num} já existe: ${[rep.texto, rep.descricao].filter(Boolean).join(' · ')}`, 'erro'); return; }
   }
 
+  const btn = document.getElementById('btn-alt');
+  if (btn) btn.disabled = true;
+  const fotos = obterFotosForm(), docs = obterDocsForm();
   await enfileirar('ALTERACAO', {
     bem_id: bemId,
     ...(num ? { patrimonio: num } : {}),
@@ -154,6 +162,8 @@ async function _salvarAlteracao(bemId) {
     ...aq,
     data: document.getElementById('alt-data')?.value || diaLocal(),
   });
+  await anexarDoFormulario([bemId], fotos, docs);
+  fotosInit('alt-fotos'); docsInit('alt-docs');
   navegar('inicio');
 }
 
@@ -164,6 +174,7 @@ async function iniciarTransferencia(id) {
   const bem = id ? bens.find(b => b.id === id) : null;
   navegar('transferencia');
   document.getElementById('tela-transferencia').innerHTML = await _htmlFormTransferencia(bem);
+  fotosInit('trf-fotos'); docsInit('trf-docs');
 }
 
 async function _htmlFormTransferencia(bemInicial) {
@@ -216,6 +227,10 @@ async function _htmlFormTransferencia(bemInicial) {
       <input type="date" id="trf-data" class="campo-input" value="${diaLocal()}"
         onchange="verificarDataRetroativa(this,'btn-trf')">
     </div>`)}
+
+    ${cardFotos('trf-fotos', 'Estado do bem na transferência. Ficam na ficha do bem.')}
+
+    ${cardDocs('trf-docs', 'Memorando, pedido de transferência... Ficam na ficha do bem.')}
 
     <button id="btn-trf" class="btn-primario btn-transferir w100" onclick="_salvarTransferencia()">
       Registrar transferência
@@ -274,6 +289,9 @@ async function _salvarTransferencia() {
   if (!bemId) { mostrarToast('Selecione o bem a transferir', 'erro'); return; }
   if (!localDestId) { mostrarToast('Selecione o local de destino', 'erro'); return; }
 
+  const btn = document.getElementById('btn-trf');
+  if (btn) btn.disabled = true;
+  const fotos = obterFotosForm(), docs = obterDocsForm();
   const destino = ((await cacheLer('locais')) || []).find(l => l.id === localDestId);
   await enfileirar('TRANSFERENCIA', {
     bem_id: bemId,
@@ -282,6 +300,8 @@ async function _salvarTransferencia() {
     motivo: document.getElementById('trf-motivo')?.value.trim() || '',
     data: document.getElementById('trf-data')?.value || diaLocal(),
   });
+  await anexarDoFormulario([bemId], fotos, docs);
+  fotosInit('trf-fotos'); docsInit('trf-docs');
   navegar('inicio');
 }
 

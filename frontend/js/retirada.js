@@ -14,7 +14,7 @@ async function iniciarRetirada(id) {
   }
   navegar('retirada');
   document.getElementById('tela-retirada').innerHTML = _htmlFormRetirada();
-  fotosInit('ret-fotos');
+  fotosInit('ret-fotos'); docsInit('ret-docs');
   setTimeout(() => { _retRenderizarBens(); _trPrepararFormulario(); }, 50);
 }
 
@@ -65,12 +65,9 @@ function _htmlFormRetirada() {
       <div id="ret-previsao-info" class="form-dica"></div>
     </div>`)}
 
-    ${formCard('Fotos na saída', 'camera', 'laranja', `
-    <div class="campo-grupo">
-      <div id="ret-fotos"></div>
-      <button class="btn-secundario" onclick="tirarFotoIncorporacao()">📷 Adicionar foto</button>
-      <p class="form-dica">Estado dos bens ao sair. Ficam na pasta da retirada no Drive e no termo.</p>
-    </div>`, 'opcional')}
+    ${cardFotos('ret-fotos', 'Estado dos bens ao sair. Ficam na pasta da retirada no Drive e no termo.', 'Fotos na saída')}
+
+    ${cardDocs('ret-docs', 'Orçamento, ordem de serviço... Ficam na ficha de cada bem da retirada.')}
 
     ${formCard('Quem leva', 'usuario', 'azul', `
     <div class="campo-grupo">
@@ -302,8 +299,11 @@ async function _salvarRetirada() {
   navegar('inicio');
 }
 
-// Fotos na saída: vão pela fila (Pendências), depois da retirada, para a pasta dela no Drive
+// Documentos: anexos de cada bem. Fotos na saída: vão pela fila (Pendências), depois da retirada, para a pasta dela no Drive
 async function _retEnfileirarFotos(retiradaId) {
+  const docs = obterDocsForm();
+  docsInit('ret-docs');
+  await anexarDoFormulario(_ret.bens.map(b => b.id), [], docs);
   const fotos = [];
   for (const f of obterFotosForm()) {
     const b64 = f.base64_editada || f.base64;
@@ -438,31 +438,36 @@ async function registrarRetorno(id, paraBaixa = false) {
   const bem = bens.find(b => b.id === id);
   if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
 
-  abrirModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-      <h3>Registrar retorno</h3>
-      <button onclick="fecharModal()" class="btn-icone">✕</button>
-    </div>
-    <div style="padding:12px;border-radius:8px;background:var(--cor-fundo-alt);margin-bottom:16px">
-      <div style="font-weight:700">${escHTML(numOuSem(bem.patrimonio))}</div>
-      <div style="font-size:calc(13px * var(--ft, 1));opacity:.7">${escHTML(bem.descricao || '—')}</div>
-    </div>
+  fecharModal();
+  navegar('retirada');
+  document.getElementById('tela-retirada').innerHTML = `
+    ${cabForm("voltarTela('inicio')", 'Registrar retorno', 'O bem voltou')}
+
+    ${formCard('Bem', 'caixa', 'laranja', _bemMini(bem))}
+
+    ${formCard('Detalhes', 'lapis', 'azul', `
     <div class="campo-grupo">
       <label class="campo-label">Data do retorno</label>
-      <input type="date" id="ret-data-retorno" class="campo-input" value="${diaLocal()}">
+      <input type="date" id="ret-data-retorno" class="campo-input" value="${diaLocal()}" onchange="verificarDataRetroativa(this,'btn-retorno')">
     </div>
     <div class="campo-grupo">
-      <label class="campo-label">Observações (opcional)</label>
+      <label class="campo-label">Observações <span class="form-opc">opcional</span></label>
       <textarea id="ret-obs-retorno" class="campo-input" rows="2" placeholder="${paraBaixa === true ? 'Ex.: sem conserto, não voltou: ficou na empresa' : 'Estado ao retornar, etc.'}"></textarea>
-    </div>
-    <div style="display:flex;gap:8px">
-      <button class="btn-secundario" style="flex:1" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-primario btn-incorporar" style="flex:1" onclick="_confirmarRetorno('${id}', ${paraBaixa === true})">Registrar</button>
-    </div>
-  `);
+    </div>`)}
+
+    ${cardFotos('rtn-fotos', 'Estado do bem ao voltar. Ficam na ficha do bem.')}
+
+    ${cardDocs('rtn-docs', 'Ordem de serviço, nota do conserto, laudo... Ficam na ficha do bem.')}
+
+    <button id="btn-retorno" class="btn-primario btn-incorporar w100" onclick="_confirmarRetorno('${id}', ${paraBaixa === true})">Registrar retorno</button>
+    <div style="height:20px"></div>`;
+  fotosInit('rtn-fotos'); docsInit('rtn-docs');
 }
 
 async function _confirmarRetorno(bemId, paraBaixa) {
+  const btn = document.getElementById('btn-retorno');
+  if (btn) btn.disabled = true;
+  const fotos = obterFotosForm(), docs = obterDocsForm();
   const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId) || {};
   await enfileirar('RETORNO', {
     bem_id: bemId,
@@ -470,7 +475,8 @@ async function _confirmarRetorno(bemId, paraBaixa) {
     data: document.getElementById('ret-data-retorno')?.value || diaLocal(),
     observacoes: document.getElementById('ret-obs-retorno')?.value.trim() || '',
   });
-  fecharModal();
+  await anexarDoFormulario([bemId], fotos, docs);
+  fotosInit('rtn-fotos'); docsInit('rtn-docs');
   mostrarToast('Retorno registrado ✓', 'ok');
   // o termo da baixa só sai com o retorno já na planilha
   if (paraBaixa) { navegar('pendencias'); mostrarToast('Retorno salvo ✓ · envie as Pendências e depois desincorpore', 'ok'); return; }
