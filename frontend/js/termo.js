@@ -633,9 +633,11 @@ async function _trNovoLink(id) {
 
 // ── ASSINATURA COM O DEDO ───────────────────────────────────────
 
+// Tela em pé com o campo; o toque no campo abre o quadro deitado (js/assinar.js)
 function _trAssinar(id) {
   const p = _termo.atual.participantes.find(x => x.id === id);
   _termo.assTermo = _termo.atual.id;
+  _termo.assImagem = '';
   const div = document.createElement('div');
   div.id = 'tr-assinatura';
   div.innerHTML = `
@@ -643,62 +645,31 @@ function _trAssinar(id) {
       <div class="tr-ass-cab"><span class="form-card-ic c-azul">${ic('assinar')}</span><div><span class="tr-ass-sub">Assinatura · ${escHTML(_termo.atual.codigo || '')}</span><b>${escHTML(p.rotulo)}</b></div></div>
       ${p.papel === 'retirante' ? `<input id="tr-ass-doc" class="campo-input" placeholder="Documento (RG, CPF, crachá)" value="${escHTML(p.documento || '')}">` : ''}
     </div>
-    <div class="tr-ass-area"><canvas id="tr-ass-canvas"></canvas>
-      <div class="tr-ass-linha"></div><div class="tr-ass-nome">${escHTML(p.nome)}</div>
-      <div class="tr-ass-dica">Assine com o dedo acima da linha</div></div>
+    <button type="button" class="tr-ass-area" id="tr-ass-campo" onclick="_trAbrirQuadro('${p.id}')">
+      <span class="tr-ass-toque" id="tr-ass-toque">${ic('assinar')} Toque aqui para assinar</span>
+      <span class="tr-ass-linha"></span><span class="tr-ass-nome">${escHTML(p.nome)}</span>
+      <span class="tr-ass-dica" id="tr-ass-dica">O quadro abre com o celular deitado</span></button>
     <div class="tr-ass-botoes">
       <button class="btn-secundario" onclick="document.getElementById('tr-assinatura').remove()">${ic('fechar')} Cancelar</button>
-      <button class="btn-secundario" onclick="_trLimparAss()">${ic('borracha')} Limpar</button>
-      <button class="btn-primario" id="tr-ass-ok" onclick="_trUsarAss('${p.id}')">${ic('check')} Usar</button>
+      <button class="btn-primario" id="tr-ass-ok" onclick="_trUsarAss('${p.id}')">${ic('check')} Confirmar</button>
     </div>`;
   document.body.appendChild(div);
-
-  const cv = document.getElementById('tr-ass-canvas');
-  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  cv.width = r.width * dpr; cv.height = r.height * dpr;
-  const ctx = cv.getContext('2d');
-  ctx.scale(dpr, dpr);
-  ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b1f5c';
-  let desenhando = false, ultimo = null;
-  _termo.assVazia = true;
-  const pt = e => { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
-  cv.onpointerdown = e => { desenhando = true; ultimo = pt(e); cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.arc(ultimo.x, ultimo.y, 1.2, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); _termo.assVazia = false; };
-  cv.onpointermove = e => {
-    if (!desenhando) return;
-    const p2 = pt(e);
-    ctx.beginPath(); ctx.moveTo(ultimo.x, ultimo.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-    ultimo = p2;
-  };
-  cv.onpointerup = cv.onpointercancel = () => { desenhando = false; };
 }
 
-function _trLimparAss() {
-  const cv = document.getElementById('tr-ass-canvas');
-  cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
-  _termo.assVazia = true;
-}
-
-// Recorta só o traço, para a assinatura ficar do tamanho certo no PDF
-function _trRecortarAss(cv) {
-  const ctx = cv.getContext('2d');
-  const { data, width, height } = ctx.getImageData(0, 0, cv.width, cv.height);
-  let x0 = width, y0 = height, x1 = -1, y1 = -1;
-  for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
-    if (data[(y * width + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  }
-  if (x1 < 0) return null;
-  const m = 12;
-  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(width, x1 + m); y1 = Math.min(height, y1 + m);
-  const escala = Math.min(1, 600 / (x1 - x0), 220 / (y1 - y0));
-  const out = document.createElement('canvas');
-  out.width = Math.round((x1 - x0) * escala); out.height = Math.round((y1 - y0) * escala);
-  out.getContext('2d').drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, out.width, out.height);
-  return out.toDataURL('image/png');
+function _trAbrirQuadro(id) {
+  const p = _termo.atual.participantes.find(x => x.id === id);
+  document.activeElement?.blur(); // fecha o teclado do campo de documento
+  abrirQuadroAssinatura({ nome: p.nome, titulo: [p.rotulo, _termo.atual.codigo].filter(Boolean).join(' · '), aoPronto: img => {
+    const alvo = document.getElementById('tr-ass-toque');
+    if (!alvo) return;
+    _termo.assImagem = img;
+    alvo.innerHTML = `<img src="${img}" alt="Assinatura">`;
+    document.getElementById('tr-ass-dica').textContent = 'Toque para assinar de novo';
+  } });
 }
 
 async function _trUsarAss(id) {
-  if (_termo.assVazia) { mostrarToast('Faça a assinatura primeiro', 'erro'); return; }
-  const imagem = _trRecortarAss(document.getElementById('tr-ass-canvas'));
+  const imagem = _termo.assImagem;
   if (!imagem) { mostrarToast('Faça a assinatura primeiro', 'erro'); return; }
   const docEl = document.getElementById('tr-ass-doc');
   const btn = document.getElementById('tr-ass-ok');
@@ -728,7 +699,7 @@ async function _trUsarAss(id) {
     abrirTermo(_termo.atual.id);
   } catch (e) {
     mostrarToast('Erro: ' + e.message, 'erro');
-    btn.disabled = false; btn.innerHTML = `${ic('check')} Usar`;
+    btn.disabled = false; btn.innerHTML = `${ic('check')} Confirmar`;
   }
 }
 

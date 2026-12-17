@@ -564,10 +564,14 @@ function _scAjustarCantos(i, recemCapturada) {
       <canvas id="sc-lupa" width="140" height="140" class="scanner-lupa" style="display:none"></canvas>
     </div>`;
   const area = wrap.querySelector('#sc-ajuste'), cv = wrap.querySelector('#sc-aj-cv');
-  const r = area.getBoundingClientRect();
-  const e = Math.min((r.width - 32) / pag.foto.width, (r.height - 32) / pag.foto.height);
-  cv.width = Math.round(pag.foto.width * e); cv.height = Math.round(pag.foto.height * e);
-  cv.style.left = `${(r.width - cv.width) / 2}px`; cv.style.top = `${(r.height - cv.height) / 2}px`;
+  let e = 1;
+  const caber = () => {
+    const r = area.getBoundingClientRect();
+    e = Math.min((r.width - 32) / pag.foto.width, (r.height - 32) / pag.foto.height);
+    cv.width = Math.round(pag.foto.width * e); cv.height = Math.round(pag.foto.height * e);
+    cv.style.left = `${(r.width - cv.width) / 2}px`; cv.style.top = `${(r.height - cv.height) / 2}px`;
+  };
+  caber();
   const cantos = pag.cantos.map(p => ({ ...p }));
   _sc.cantosEdit = cantos;
   const desenhar = () => {
@@ -579,6 +583,9 @@ function _scAjustarCantos(i, recemCapturada) {
     for (const p of cantos) { ctx.beginPath(); ctx.arc(p.x * e, p.y * e, 14, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); ctx.lineWidth = 3; ctx.stroke(); }
   };
   desenhar();
+  // celular girou: refaz o tamanho, com os cantos no mesmo lugar da foto
+  const girou = () => { if (!cv.isConnected) return removeEventListener('resize', girou); caber(); desenhar(); };
+  addEventListener('resize', girou);
   const lupa = wrap.querySelector('#sc-lupa');
   let ativo = -1;
   cv.addEventListener('pointerdown', ev => {

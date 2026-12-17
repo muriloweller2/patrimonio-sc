@@ -49,6 +49,14 @@ async function iniciarApp() {
   saidaProcessar(); // termos e assinaturas que ficaram por enviar
 }
 
+// ── GIRO DA TELA ──────────────────────────────────────────────
+// O app instalado antes da v85 foi gravado no celular como "só em pé"; isto libera o giro sem reinstalar.
+function liberarGiro() {
+  if (!matchMedia('(display-mode: standalone)').matches || !screen.orientation?.lock) return;
+  try { screen.orientation.lock('any').catch(() => {}); } catch (e) {}
+}
+liberarGiro();
+
 // ── BOTÃO VOLTAR DO CELULAR ───────────────────────────────────
 // Mantém uma "entrada extra" no histórico: o voltar do Android fecha o que
 // estiver aberto (editor, scanner, câmera, janela) ou volta uma tela,
@@ -71,6 +79,10 @@ function _clicarVoltarDe(raiz) {
 }
 
 function _tratarVoltar() {
+  // 0) Assinatura: primeiro o quadro deitado, depois a tela do campo
+  if (document.getElementById('qa')) return fecharQuadroAssinatura();
+  const ass = document.getElementById('tr-assinatura');
+  if (ass) { if (!document.getElementById('tr-ass-ok')?.disabled) ass.remove(); return; }
   // 1) Editor de imagem
   if (document.getElementById('ed-wrap')) {
     if (document.getElementById('ed-texto-box')?.style.display !== 'none') return _edTextoCancelar();

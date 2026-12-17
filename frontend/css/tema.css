@@ -720,3 +720,39 @@ button:disabled { opacity: .5; }
 .doa-fotos { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; }
 .doa-fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
 .doa-acoes { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+
+/* ═══ CELULAR DEITADO ════════════════════════════════════════
+   A barra de baixo vira uma coluna à esquerda: sobra altura para o conteúdo.
+   O min-width evita confundir com a tela em pé e o teclado aberto. */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) and (max-width: 999px) {
+  .nav-inferior { top: 0; right: auto; width: 76px; height: auto; padding: 4px 0; flex-direction: column; border-top: none; border-right: 1px solid var(--cor-borda); box-shadow: none; }
+  .nav-btn { min-height: 0; }
+  .nav-btn-acao { flex: 0 0 60px; }
+  .nav-acao-circulo { width: 46px; height: 46px; transform: none; }
+  .nav-btn-acao:active .nav-acao-circulo { transform: scale(.94); }
+  .conteudo-principal { padding-left: 76px; padding-bottom: 16px; min-width: 0; }
+  .tela-app { padding: 12px 16px; }
+  .pagina-cabecalho { margin-bottom: 12px; }
+  #tela-inicio .cards-resumo { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #tela-inicio .card-largo { grid-column: span 2; }
+  .toast { bottom: 16px; }
+  .modal { max-height: 94dvh; width: min(560px, 92vw); padding: 16px 16px 20px; }
+  .login-conteudo { gap: 12px; }
+  .ficha-foto img { height: 200px; max-width: 60vw; }
+  .ficha-sem-foto { height: 120px; }
+  #tr-assinatura .tr-ass-topo { display: flex; align-items: center; gap: 12px; }
+  #tr-assinatura .tr-ass-topo .campo-input { flex: 1; margin: 0; }
+  #tr-assinatura .tr-ass-cab { flex: 1; }
+
+  /* câmera e scanner: botões em coluna à direita, perto do polegar */
+  .camera-controles { top: 60px; bottom: 8px; left: auto; right: 14px; width: 72px; flex-direction: column; gap: 8px; }
+  .camera-controles .camera-btn { width: 46px; height: 46px; flex-shrink: 0; }
+  .camera-controles .camera-btn-foto { width: 60px; height: 60px; }
+  .camera-controles .camera-zoom-btn { padding: 4px 10px; white-space: nowrap; }
+  .camera-moldura { width: 46%; }
+  .camera-resultado { bottom: 64px; }
+  #cam-btn-digitar, #cam-ocr-box, #cam-congelada-acoes { bottom: 14px !important; }
+  .sc-envio { bottom: 14px; right: 100px; }
+  .editor-barra { flex-wrap: nowrap; justify-content: safe center; padding: 4px 12px; }
+  .editor-topo, .scanner-topo { padding: 6px 12px; }
+}
