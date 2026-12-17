@@ -551,6 +551,10 @@ function _htmlParticipante(p, cancelado, recusado) {
       else acoes = `<button class="btn-primario" style="flex:1" onclick="_trAssinar('${p.id}')">${ic('assinar')} Assinar agora</button>`;
     }
   }
+  const t = _termo.atual;
+  if (p.link && t.termo_status === 'COMPLETO' && t.link_termo) {
+    acoes = `<button class="btn-secundario" style="flex:1" onclick="_trEnviarFinal('${p.id}')">${ic('mensagem')} Enviar termo assinado</button>`;
+  }
   if (cancelado || recusado) acoes = ''; // termo estornado: nada mais a enviar ou assinar
   const tel = p.telefone ? ` · ${escHTML(_trTelVisivel(p.telefone))}` : '';
   return `<div class="tr-pessoa">
@@ -561,20 +565,17 @@ function _htmlParticipante(p, cancelado, recusado) {
   </div>`;
 }
 
-// Resumo do termo dentro do link (depois do #): a página abre com os botões sem esperar o servidor.
-// Só o que já vai escrito na mensagem. O servidor confere tudo quando a pessoa responde.
-function _trResumoLink(p) {
-  const t = _termo.atual, corta = (s, n) => String(s || '').slice(0, n);
-  // dados do bem, para o documento já aparecer enquanto o oficial chega
-  const extra = b => {
-    const x = /^\d+$/.test(b.patrimonio) && _bensCached.find(y => String(y.patrimonio) === String(b.patrimonio));
-    if (!x) return [];
-    return [corta([x.marca, x.modelo].filter(Boolean).join(' / '), 40), corta(x.numero_serie, 25), corta((_setoresCached.find(s => s.id === x.setor_id) || {}).nome, 30), x.estado_conservacao || ''];
-  };
-  const o = { c: t.codigo || '', n: corta(p.nome, 60), x: { BAIXA: 1, DOACAO: 2 }[t.tipo] || 0, ...(p.remoto ? { a: 1 } : {}), m: corta(t.motivo, 100), d: corta(t.destino, 50),
-    b: t.bens.slice(0, 5).map(b => [b.patrimonio, corta(b.descricao, 45), ...extra(b)]), q: t.bens.length };
-  const bytes = new TextEncoder().encode(JSON.stringify(o));
-  return '#' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// Link curto: o código de acesso encurtado (22 letras no lugar de 36) e, depois do #, só o tipo do termo e o
+// primeiro nome, para a página abrir com os botões sem esperar o servidor. A lista dos bens já vai na mensagem.
+function _trLinkCurto(p, comResumo = true) {
+  const u = new URL(p.link), id = String(u.searchParams.get('t') || '');
+  let cod = id;
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+    cod = btoa(String.fromCharCode(...id.replace(/-/g, '').match(/../g).map(x => parseInt(x, 16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  const nome = String(p.nome || '').trim().split(/\s+/)[0].replace(/[^\p{L}]/gu, '').slice(0, 20);
+  const tipo = { BAIXA: 1, DOACAO: 2 }[_termo.atual.tipo] || 0;
+  return `${u.origin}${u.pathname}?t=${cod}` + (comResumo && nome ? `#${tipo}${p.remoto ? 'a' : ''}.${encodeURIComponent(nome)}` : '');
 }
 
 function _trMensagem(p) {
@@ -584,7 +585,7 @@ function _trMensagem(p) {
   // Link logo no começo, em linha própria: o WhatsApp mostra azul e fácil de tocar
   return `Olá, ${primeiro}! 👋\n` +
     `*${_TR_NOME[t.tipo] || 'Termo'}${t.codigo ? ' ' + t.codigo : ''}* aguardando sua ${p.remoto ? 'assinatura' : 'resposta'}.\n\n` +
-    `👉 *${p.remoto ? 'Toque no link para ler e assinar com o dedo:' : 'Toque no link para responder se está de acordo:'}*\n${p.link}${_trResumoLink(p)}\n\n` +
+    `👉 *${p.remoto ? 'Toque no link para ler e assinar com o dedo:' : 'Toque no link para responder se está de acordo:'}*\n${_trLinkCurto(p)}\n\n` +
     `${bens}\n${t.tipo === 'DOACAO' ? '' : 'Motivo: '}${t.motivo}${t.destino ? `\nDestino: ${t.destino}` : ''}`;
 }
 
@@ -599,6 +600,17 @@ async function _trWhatsApp(id) {
     else chamarBackend('novoLinkTermo', { assinatura_id: id, telefone: tel }).catch(() => {});
   }
   window.open(`https://wa.me/${tel}?text=${encodeURIComponent(_trMensagem(p))}`, '_blank');
+}
+
+// Termo completo: manda o link da página, que sempre abre o PDF mais novo
+async function _trEnviarFinal(id) {
+  const t = _termo.atual, p = t.participantes.find(x => x.id === id);
+  const tel = p.telefone || _trTelCompleto(prompt(`WhatsApp de ${p.nome} (com DDD):`) || '');
+  if (!tel) return;
+  const texto = `Olá, ${String(p.nome || '').split(' ')[0]}! 👋\n` +
+    `*${_TR_NOME[t.tipo] || 'Termo'}${t.codigo ? ' ' + t.codigo : ''}* está completo, com todas as assinaturas. ✅\n\n` +
+    `👉 *Toque no link para abrir o PDF:*\n${_trLinkCurto(p, false)}\n\nGuarde esta mensagem: o link continua abrindo o termo.`;
+  window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, '_blank');
 }
 
 async function _trCompartilhar(id) {

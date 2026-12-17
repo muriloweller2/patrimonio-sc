@@ -54,7 +54,12 @@
 <script src="js/config.js"></script>
 <script src="js/assinar.js?v=85"></script>
 <script>
-const t = new URLSearchParams(location.search).get('t') || '';
+// Código do link: novo (22 letras) ou antigo (36). Por dentro é sempre o de 36.
+const t = (c => {
+  if (!/^[\w-]{22}$/.test(c)) return c;
+  const h = [...atob(c.replace(/-/g, '+').replace(/_/g, '/'))].map(x => x.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  return h.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+})(new URLSearchParams(location.search).get('t') || '');
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -83,15 +88,23 @@ let memoria = null;
 const CARREGANDO = '<div class="centro"><span class="girando"></span>O documento completo está carregando. Você já pode responder acima.</div>';
 
 // Resumo que veio no próprio link: mostra os botões já, e o servidor confere em seguida
+const TITULOS = ['Termo de retirada de patrimônio', 'Termo de solicitação de baixa patrimonial', 'Termo de doação'];
+const FEITO = 'feito_' + t; // já respondeu neste celular: ao reabrir, não mostra os botões de novo
 const previa = (() => {
   try {
+    if (localStorage.getItem(FEITO)) return null;
+  } catch (e) {}
+  try {
+    // link curto: tipo do termo e primeiro nome; os bens chegam do servidor
+    const m = location.hash.match(/^#([0-2])(a?)\.(.+)$/);
+    if (m) return { curta: true, codigo: '', nome: decodeURIComponent(m[3]), termo_tipo: ['RETIRADA', 'BAIXA', 'DOACAO'][m[1]], pode_responder: !m[2], pode_assinar: !!m[2], resumo: null, titulo: TITULOS[m[1]] };
     const b = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
     const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
     if (!o.n || !Array.isArray(o.b)) return null;
     const bens = o.b.map(([patrimonio, descricao, modelo, serie, setor, estado]) => ({ patrimonio, descricao, modelo, serie, setor, estado }));
     if (o.q > bens.length) bens.push({ patrimonio: `+ ${Number(o.q) - bens.length}`, descricao: 'outros bens no termo abaixo' });
     return { codigo: String(o.c || ''), nome: String(o.n), termo_tipo: ['RETIRADA', 'BAIXA', 'DOACAO'][o.x] || 'RETIRADA', pode_responder: !o.a, pode_assinar: !!o.a, resumo: { bens, motivo: o.m, destino: o.d },
-      titulo: ['Termo de retirada de patrimônio', 'Termo de solicitação de baixa patrimonial', 'Termo de doação'][o.x] || 'Termo de patrimônio' };
+      titulo: TITULOS[o.x] || 'Termo de patrimônio' };
   } catch (e) { return null; }
 })();
 const aindaNaoChegou = e => e.definitivo && previa && /inválido|não encontrado/i.test(e.message); // o termo pode estar a caminho da planilha
@@ -101,10 +114,22 @@ function cabecalho(d) {
 }
 function guardar(p) { memoria = p; try { p ? localStorage.setItem(K, JSON.stringify(p)) : localStorage.removeItem(K); } catch (e) {} }
 
+// Link curto: quando o servidor responde, completa a tela sem mexer nos botões nem na assinatura em andamento
+function completarPrevia(d) {
+  if (!previa || !previa.curta || !d.resumo) return;
+  Object.assign(previa, { curta: false, codigo: d.codigo, nome: d.nome, resumo: d.resumo });
+  if ($('resumoBens')) $('resumoBens').innerHTML = htmlResumo(d);
+  const q = $('quadro');
+  if (q) { q.dataset.nome = d.nome; q.querySelector('b').textContent = d.nome; }
+}
+function htmlResumo(d) {
+  const r = d.resumo;
+  return r ? `<div class="resumo">${r.bens.map(b => `<div><b>${esc(b.patrimonio)}</b> · ${esc(b.descricao || '')}</div>`).join('')}
+    ${r.motivo ? `<div>${d.termo_tipo === 'DOACAO' ? '' : 'Motivo: '}${esc(r.motivo)}</div>` : ''}${r.destino ? `<div>Destino: ${esc(r.destino)}</div>` : ''}</div>` : '';
+}
 function _htmlAcao(d) {
   const r = d.resumo;
-  const resumo = r ? `<div class="resumo">${r.bens.map(b => `<div><b>${esc(b.patrimonio)}</b> · ${esc(b.descricao || '')}</div>`).join('')}
-    ${r.motivo ? `<div>${d.termo_tipo === 'DOACAO' ? '' : 'Motivo: '}${esc(r.motivo)}</div>` : ''}${r.destino ? `<div>Destino: ${esc(r.destino)}</div>` : ''}</div>` : '';
+  const resumo = d.curta ? '<div id="resumoBens"></div>' : htmlResumo(d);
   if (d.cancelado) return `<div class="caixa"><p class="erro">🚫 Este termo foi cancelado: a desincorporação foi estornada. Não é preciso responder.</p></div>`;
   if (d.pode_assinar) return `<div class="caixa"><h2>Olá, ${esc(d.nome.split(' ')[0])}!</h2>
       <p>Leia o termo de doação mais abaixo e toque no quadro para assinar. Ele abre com o celular deitado.</p>${resumo}
@@ -126,7 +151,7 @@ function _htmlAcao(d) {
 
 // Enquanto o documento oficial não chega, mostra os dados que vieram no próprio link: já dá para ler
 function docEspera(podeResponder) {
-  if (!previa) return podeResponder ? CARREGANDO : CARREGANDO.replace(' Você já pode responder acima.', '');
+  if (!previa || previa.curta) return podeResponder ? CARREGANDO : CARREGANDO.replace(' Você já pode responder acima.', '');
   let img = '';
   try { img = localStorage.getItem('cab_termo') || ''; } catch (e) {}
   const r = previa.resumo;
@@ -159,6 +184,7 @@ async function carregar() {
     const d = await ler({ t, so_resumo: true });
     if (completo) return;
     cabecalho(d);
+    completarPrevia(d);
     // com os botões já na tela, só troca se a situação for outra (não apaga o motivo sendo escrito)
     if (!pendente() && !respondeu && !mesmaAcao(d)) poeAcao(d);
     $('doc').innerHTML = docEspera((d.pode_responder || d.pode_assinar) && !pendente() && !respondeu);
@@ -231,8 +257,10 @@ async function enviar() {
       if (p.resposta === 'ASSINADO') await api('assinarTermoLink', { t, imagem: p.imagem });
       else await api('responderTermo', { t, resposta: p.resposta, observacao: p.observacao });
       guardar(null);
+      try { localStorage.setItem(FEITO, '1'); } catch (e) {}
       api('fecharTermo', { t }).catch(() => {}); // situação e PDF, sem fazer a pessoa esperar
-      telaRespondido(p, 'Confirmado pelo hospital ✓ ' + (noApp ? 'Pode voltar ao app.' : 'Pode fechar esta página.'));
+      telaRespondido(p, 'Confirmado pelo hospital ✓ ' + (noApp ? 'Pode voltar ao app.' : 'Pode fechar esta página.') +
+        '<br><br><b>Guarde a mensagem do WhatsApp:</b> o mesmo link continua abrindo o termo e, quando todos responderem, mostra o PDF assinado.');
       return;
     } catch (e) {
       if (e.definitivo && !(aindaNaoChegou(e) && p.tent < 60)) { // recusado (link vencido, cancelado, já respondido): mostra a situação real
