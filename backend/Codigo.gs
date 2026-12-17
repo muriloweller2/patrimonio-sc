@@ -537,7 +537,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-16b',
+    versao_backend: '2026-12-17a',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -3574,12 +3574,58 @@ function menuAtivarAtualizacaoAutomatica() {
 // em qualquer ordem, sem diferenciar maiúsculas nem acentos. Por setor: bens em cascata, setor → local → bem.
 const CONSULTA_COLS = [['patrimonio', 'PATRIMÔNIO'], ['patrimonio_alternativo', 'PLACA ANTIGA'], ['descricao', 'DESCRIÇÃO'],
   ['SETOR', 'SETOR'], ['LOCAL', 'LOCAL'], ['GRUPO', 'GRUPO'], ['SUBGRUPO', 'SUBGRUPO'], ['estado_conservacao', 'ESTADO'],
-  ['status', 'SITUAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
+  ['status', 'SITUAÇÃO'], ['_mov', 'MOVIMENTAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
   ['ORIGEM EMPRESA', 'EMPRESA DE ORIGEM'], ['observacoes', 'OBSERVAÇÕES']];
 const CONSULTA_BUSCA_EM = ['patrimonio', 'patrimonio_alternativo', 'descricao', 'SETOR', 'LOCAL', 'GRUPO', 'SUBGRUPO',
   'marca', 'modelo', 'numero_serie', 'observacoes', 'ORIGEM EMPRESA'];
 
-const CONSULTA_ENTRADAS = ['B3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'];
+const CONSULTA_ENTRADAS = ['B3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5', 'B6', 'D6', 'F6'];
+// Opções de "Movimentação" na Consulta: [tipos, precisa ter todos?]
+const CONSULTA_MOVS = {
+  'Incorporação': [['INCORPORACAO']], 'Desincorporação': [['BAIXA']],
+  'Incorporação ou desincorporação': [['INCORPORACAO', 'BAIXA']], 'Incorporação e desincorporação': [['INCORPORACAO', 'BAIXA'], true],
+  'Retirada': [['RETIRADA']], 'Retorno': [['RETORNO']], 'Retirada ou retorno': [['RETIRADA', 'RETORNO']], 'Transferência': [['TRANSFERENCIA']],
+};
+const MOV_COM_DATA = ['INCORPORACAO', 'BAIXA', 'RETIRADA', 'RETORNO', 'TRANSFERENCIA'];
+
+// Qualquer data → 'AAAA-MM-DD' no horário de Brasília ('' se não for data)
+function _diaISO(v) {
+  if (!v) return '';
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = new Date(v);
+  return isNaN(d) ? '' : new Date(d.getTime() - 10800000).toISOString().slice(0, 10);
+}
+
+// { bem_id: [[tipo, dia], ...] } do mais antigo ao mais novo. Desincorporação estornada não conta.
+// Bem sem registro de incorporação usa a data do cadastro.
+function _eventosDosBens(bens) {
+  const ms = v => { const n = v ? new Date(v).getTime() : 0; return isNaN(n) ? 0 : n; };
+  const ev = {};
+  _lerObjs('Movimentacoes').filter(m => m.bem_id && (m.tipo === 'ESTORNO_BAIXA' || MOV_COM_DATA.includes(m.tipo)))
+    .map(m => ({ m, q: ms(m.criado_em || m.data_hora) })).sort((a, b) => a.q - b.q)
+    .forEach(({ m }) => {
+      const l = ev[m.bem_id] = ev[m.bem_id] || [];
+      if (m.tipo === 'ESTORNO_BAIXA') {
+        const i = l.map(x => x[0]).lastIndexOf('BAIXA');
+        if (i >= 0) l.splice(i, 1);
+        return;
+      }
+      const dia = _diaISO(m.data_hora || m.criado_em);
+      if (dia) l.push([m.tipo, dia]);
+    });
+  bens.forEach(b => {
+    const l = ev[b.id] = ev[b.id] || [], dia = _diaISO(b.criado_em);
+    if (b.status !== 'RASCUNHO' && dia && !l.some(x => x[0] === 'INCORPORACAO')) l.unshift(['INCORPORACAO', dia]);
+    l.sort((x, y) => x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
+  });
+  return ev;
+}
+
+// Eventos do bem que atendem ao filtro; null = o bem não entra na lista
+function _eventosNoFiltro(evs, tipos, todosOsTipos, de, ate) {
+  const r = (evs || []).filter(([t, d]) => (!tipos.length || tipos.includes(t)) && (!de || d >= de) && (!ate || d <= ate));
+  return !r.length || (todosOsTipos && tipos.some(t => !r.some(x => x[0] === t))) ? null : r;
+}
 const AQ_NOME_PLAN = { COMPRA: 'Compra', DOACAO: 'Doação', COMODATO: 'Comodato' };
 function _semAcento(t) { return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
@@ -3618,10 +3664,10 @@ function dadosBuscaRapida() {
       if (!foto[f.bem_id] || o < foto[f.bem_id].o) foto[f.bem_id] = { o, l: String(f.link_editada || f.link_original || '') };
     });
   } catch (e) {}
-  const nMov = {};
-  try { _lerObjs('Movimentacoes').forEach(m => { if (m.bem_id) nMov[m.bem_id] = (nMov[m.bem_id] || 0) + 1; }); } catch (e) {}
+  const linhas = _lerObjs('Bens').filter(b => b.id);
+  const ev = _eventosDosBens(linhas);
   const txt = v => (v === null || v === undefined) ? '' : String(v);
-  const bens = _lerObjs('Bens').filter(b => b.id).map(b => {
+  const bens = linhas.map(b => {
     const setorId = b.setor_id || locSetor[b.local_id] || '';
     const idFoto = ((foto[b.id] || {}).l || '').match(/[-\w]{25,}/);
     return {
@@ -3631,7 +3677,7 @@ function dadosBuscaRapida() {
       gr: nomes.Grupos[b.grupo_id] || '', sg: nomes.Subgrupos[b.subgrupo_id] || '',
       ma: txt(b.marca), mo: txt(b.modelo), ns: txt(b.numero_serie), ob: txt(b.observacoes),
       aq: txt(b.aquisicao), em: nomes.Empresas[b.aquisicao_empresa_id] || '',
-      wl: _usado(b.lancado_wareline), f: idFoto ? idFoto[0] : '', h: nMov[b.id] || 0,
+      wl: _usado(b.lancado_wareline), f: idFoto ? idFoto[0] : '', mv: ev[b.id] || [],
       c: b.criado_em instanceof Date ? Utilities.formatDate(b.criado_em, 'America/Sao_Paulo', 'yyyy-MM-dd') : txt(b.criado_em).slice(0, 10),
     };
   });
@@ -3758,9 +3804,18 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   .seg button.on { background: #0F6E56; color: #fff; border-color: #0F6E56; }
   .info { color: #6b7a77; font-size: 11px; margin-top: 6px; display: flex; justify-content: space-between; gap: 6px; }
   .info a { color: #0F6E56; cursor: pointer; text-decoration: underline; white-space: nowrap; }
-  .bem { border: 1px solid #dde4e2; border-radius: 6px; margin: 6px 0; padding: 7px; cursor: pointer; display: flex; gap: 8px; }
+  .filtros select.larga { grid-column: 1 / -1; }
+  .datas { display: flex; gap: 5px; margin-top: 5px; align-items: center; font-size: 11px; color: #6b7a77; }
+  .datas input { flex: 1; min-width: 0; font-size: 12px; padding: 3px; border: 1px solid #cfd8d5; border-radius: 4px; }
+  .movs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .movs button { font-size: 11px; padding: 4px 8px; border: 1px solid #cfd8d5; background: #fff; border-radius: 12px; cursor: pointer; }
+  .movs button.on { background: #0F6E56; color: #fff; border-color: #0F6E56; }
+  .juntas { display: block; font-size: 11px; margin-top: 5px; color: #334; }
+  .some { display: none !important; }
+  .mv { font-size: 11px; margin-top: 3px; color: #334; font-weight: bold; }
+  .bem { border: 2px solid #9dbfb5; border-radius: 6px; margin: 6px 0; padding: 7px; cursor: pointer; display: flex; gap: 8px; }
   .bem:hover { border-color: #0F6E56; }
-  .bem.baix { background: #fdecea; } .bem.fora { background: #fff4e0; } .bem.rasc { background: #fffbe0; }
+  .bem.baix { background: #fdecea; border-color: #d93025; } .bem.fora { background: #fff4e0; border-color: #e69138; } .bem.rasc { background: #fffbe0; border-color: #d9c25a; }
   .bem img { width: 46px; height: 46px; object-fit: cover; border-radius: 4px; flex: none; background: #eee; }
   .corpo { flex: 1; min-width: 0; }
   .n { font-weight: bold; color: #0F6E56; } .n mark { background: #ffe58a; color: inherit; }
@@ -3781,20 +3836,31 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   <div class="topo">
     <input id="q" placeholder="Nº (4 últimos dígitos), descrição, marca, local…" autocomplete="off" autofocus>
     <div class="seg" id="seg">
-      <button data-v="ATIVOS" class="on">Ativos</button><button data-v="FORA">Fora</button>
-      <button data-v="BAIXADO">Baixados</button><button data-v="RASCUNHO">Rascunhos</button><button data-v="">Todos</button>
+      <button data-v="" class="on">Todos</button><button data-v="ATIVOS">Ativos</button><button data-v="FORA">Fora</button>
+      <button data-v="BAIXADO">Baixados</button><button data-v="RASCUNHO">Rascun.</button>
     </div>
+    <div class="movs" id="movs">
+      <button data-m="INCORPORACAO">Incorporação</button><button data-m="BAIXA">Desincorporação</button>
+      <button data-m="RETIRADA">Retirada</button><button data-m="RETORNO">Retorno</button><button data-m="TRANSFERENCIA">Transferência</button>
+    </div>
+    <label class="juntas some" id="juntas-l"><input type="checkbox" id="juntas"> Só bens que têm todas as marcadas</label>
     <div class="filtros">
       <select id="f-se"></select><select id="f-lo"></select>
       <select id="f-gr"></select><select id="f-sg"></select>
       <select id="f-e"></select><select id="f-aq"></select>
       <select id="f-wl"></select><select id="f-ord"></select>
+      <select id="f-per" class="larga">
+        <option value="">Data da movimentação: qualquer</option><option value="dia">Data específica</option><option value="periodo">Período (de … até)</option>
+        <option value="hoje">Hoje</option><option value="7">Últimos 7 dias</option><option value="mes">Este mês</option>
+        <option value="mesp">Mês passado</option><option value="ano">Este ano</option>
+      </select>
     </div>
+    <div class="datas some" id="datas"><span id="de-r">De</span><input type="date" id="f-de"><span id="ate-r">até</span><input type="date" id="f-ate"></div>
     <div class="info"><span id="cont">Carregando…</span><span><a id="limpar">Limpar filtros</a> · <a id="atu">Atualizar</a></span></div>
   </div>
   <div id="res"></div>
 <script>
-  var D = null, lista = [], aberto = {}, mostrar = 30, status = 'ATIVOS', t;
+  var D = null, lista = [], aberto = {}, mostrar = 30, status = '', movs = [], t;
   var $ = function (id) { return document.getElementById(id); };
   function sa(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -3808,8 +3874,37 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       return '<option' + (v === atual ? ' selected' : '') + ' value="' + esc(v) + '">' + esc(v) + '</option>';
     }).join('');
   }
+  var MOV = { INCORPORACAO: 'Incorporação', BAIXA: 'Desincorporação', RETIRADA: 'Retirada', RETORNO: 'Retorno', TRANSFERENCIA: 'Transferência' };
+  function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function br(d) { return d.split('-').reverse().join('/'); }
+  // Período escolhido: [de, até] em AAAA-MM-DD ('' = sem limite)
+  function periodo() {
+    var p = $('f-per').value, h = new Date(), a = h.getFullYear(), m = h.getMonth(), de = $('f-de').value, ate = $('f-ate').value;
+    if (p === 'dia') return [de, de];
+    if (p === 'periodo') return de && ate && de > ate ? [ate, de] : [de, ate];
+    if (p === 'hoje') return [iso(h), iso(h)];
+    if (p === '7') return [iso(new Date(a, m, h.getDate() - 6)), iso(h)];
+    if (p === 'mes') return [iso(new Date(a, m, 1)), iso(new Date(a, m + 1, 0))];
+    if (p === 'mesp') return [iso(new Date(a, m - 1, 1)), iso(new Date(a, m, 0))];
+    if (p === 'ano') return [a + '-01-01', a + '-12-31'];
+    return ['', ''];
+  }
+  function situacao(v) {
+    status = v;
+    [].slice.call(document.querySelectorAll('#seg button')).forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-v') === v); });
+  }
+  function mostrarMovs() {
+    [].slice.call(document.querySelectorAll('#movs button')).forEach(function (x) { x.classList.toggle('on', movs.indexOf(x.getAttribute('data-m')) >= 0); });
+    $('juntas-l').classList.toggle('some', movs.length < 2);
+    var p = $('f-per').value;
+    $('datas').classList.toggle('some', p !== 'dia' && p !== 'periodo');
+    $('de-r').textContent = p === 'dia' ? 'Dia' : 'De';
+    $('ate-r').classList.toggle('some', p === 'dia'); $('f-ate').classList.toggle('some', p === 'dia');
+  }
   function base() { // status escolhido
+    var num = /^\d+$/.test($('q').value.trim()); // busca por número acha o bem em qualquer situação
     return D.bens.filter(function (b) {
+      if (num) return true;
       if (status === 'ATIVOS') return b.st === 'ATIVO';
       if (status === 'FORA') return b.st === 'FORA DO HOSPITAL';
       return !status || b.st === status;
@@ -3855,6 +3950,14 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       if (wl === 's' && !b.wl) return false;
       return true;
     });
+    var per = periodo(), comMov = movs.length || per[0] || per[1], juntas = movs.length > 1 && $('juntas').checked;
+    r = r.filter(function (b) {
+      b._m = null;
+      if (!comMov) return true;
+      var l = b.mv.filter(function (x) { return (!movs.length || movs.indexOf(x[0]) >= 0) && (!per[0] || x[1] >= per[0]) && (!per[1] || x[1] <= per[1]); });
+      if (!l.length || (juntas && movs.some(function (m) { return !l.some(function (x) { return x[0] === m; }); }))) return false;
+      b._m = l; return true;
+    });
     if (soNum && /^0{1,2}$/.test(qRaw)) r = [];
     else if (soNum) {
       r = r.map(function (b) { b._r = rankNum(b, qRaw); return b; }).filter(function (b) { return b._r < 9; });
@@ -3870,7 +3973,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       if (ord === 'd') return a.d.localeCompare(b.d, 'pt');
       if (ord === 'l') return (a.se + a.lo).localeCompare(b.se + b.lo, 'pt') || a.n.localeCompare(b.n);
       if (ord === 'c') return b.c.localeCompare(a.c);
-      return a.n.localeCompare(b.n);
+      return (a.n || '~') < (b.n || '~') ? -1 : 1; // sem número no fim
     });
     lista = r; mostrar = 30;
     $('cont').textContent = r.length + ' bem(ns) · dados de ' + D.em;
@@ -3893,10 +3996,11 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
         (b.alt ? ' <span class="s">(antigo ' + marcar(b.alt, qn) + ')</span>' : '') +
         '<span class="tag t-' + (TAG[b.st] || 'ATIVO') + '">' + esc(b.st) + '</span>' +
         '<div class="d">' + esc(b.d) + '</div>' +
-        '<div class="s">' + esc([b.se, b.lo].filter(Boolean).join(' · ')) + (b.e ? ' · ' + esc(b.e) : '') + '</div>' + det + '</div></div>';
+        '<div class="s">' + esc([b.se, b.lo].filter(Boolean).join(' · ')) + (b.e ? ' · ' + esc(b.e) : '') + '</div>' +
+        (b._m ? '<div class="mv">' + b._m.map(function (x) { return esc(MOV[x[0]] + ' ' + br(x[1])); }).join(' · ') + '</div>' : '') + det + '</div></div>';
     }).join('');
     if (lista.length > mostrar) h += '<button id="mais">Mostrar mais (' + (lista.length - mostrar) + ')</button>';
-    if (!lista.length) h = D && $('q').value.trim() ? '<div class="dica">Nenhum patrimônio encontrado.</div>'
+    if (!lista.length) h = D && D.bens.length ? '<div class="dica">Nenhum patrimônio encontrado.</div>'
       : '<div class="dica">Digite os 4 últimos dígitos do nº, ou palavras da descrição, marca, local… em qualquer ordem. Os resultados aparecem enquanto você digita.</div>';
     $('res').innerHTML = h;
     var m = $('mais'); if (m) m.onclick = function () { mostrar += 50; desenhar(qn); };
@@ -3929,11 +4033,22 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   $('f-wl').addEventListener('change', filtrar); $('f-ord').addEventListener('change', filtrar);
   [].slice.call(document.querySelectorAll('#seg button')).forEach(function (bt) {
     bt.onclick = function () {
-      [].slice.call(document.querySelectorAll('#seg button')).forEach(function (x) { x.classList.remove('on'); });
-      bt.classList.add('on'); status = bt.getAttribute('data-v'); montarFiltros(); filtrar();
+      situacao(bt.getAttribute('data-v')); montarFiltros(); filtrar();
     };
   });
-  $('limpar').onclick = function () { FILTROS.forEach(function (f) { $(f[0]).value = ''; }); $('f-wl').value = ''; $('q').value = ''; montarFiltros(); filtrar(); $('q').focus(); };
+  // Escolher uma movimentação mostra os bens de todas as situações
+  [].slice.call(document.querySelectorAll('#movs button')).forEach(function (bt) {
+    bt.onclick = function () {
+      if (!D) return;
+      var m = bt.getAttribute('data-m'), i = movs.indexOf(m);
+      if (i >= 0) movs.splice(i, 1); else { movs.push(m); situacao(''); montarFiltros(); }
+      mostrarMovs(); filtrar();
+    };
+  });
+  $('f-per').addEventListener('change', function () { mostrarMovs(); filtrar(); });
+  ['juntas', 'f-de', 'f-ate'].forEach(function (id) { $(id).addEventListener('change', filtrar); });
+  $('limpar').onclick = function () { FILTROS.forEach(function (f) { $(f[0]).value = ''; }); $('f-wl').value = ''; $('q').value = '';
+    movs = []; ['f-per', 'f-de', 'f-ate'].forEach(function (id) { $(id).value = ''; }); $('juntas').checked = false; mostrarMovs(); situacao(''); montarFiltros(); filtrar(); $('q').focus(); };
   function carregar() {
     $('cont').textContent = 'Carregando…';
     google.script.run.withSuccessHandler(function (d) { D = d; aberto = {}; montarFiltros(); filtrar(); })
@@ -3951,12 +4066,11 @@ function menuCriarConsulta() {
   if (aba) ss.deleteSheet(aba);
   aba = ss.insertSheet('Consulta', 0);
   aba.getRange('A1').setValue('🔎 CONSULTA DE BENS').setFontSize(14).setFontWeight('bold').setFontColor('#0F6E56');
-  aba.getRange('A2').setValue('Preencha as células amarelas: a lista se refaz sozinha. Busca: palavras em qualquer ordem, sem ligar para acentos (ex.: 1234, cadeira triagem).')
-    .setFontColor('#666666').setFontStyle('italic');
+  aba.getRange('A2').setFontColor('#666666').setFontStyle('italic');
   aba.getRange('A3:F5').setValues([
     ['Buscar:', '', '', '', '', ''],
     ['Setor:', 'Todos', 'Local:', 'Todos', 'Grupo:', 'Todos'],
-    ['Estado:', 'Todos', 'Origem:', 'Todas', 'Situação:', 'ATIVO']]);
+    ['Estado:', 'Todos', 'Origem:', 'Todas', 'Situação:', 'Todas']]);
   aba.getRange('B3:F3').merge();
   ['A3', 'A4', 'C4', 'E4', 'A5', 'C5', 'E5'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
   ['B3:F3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'].forEach(c => aba.getRange(c).setBackground('#FFF8DC'));
@@ -3966,12 +4080,10 @@ function menuCriarConsulta() {
   _validacaoLista(aba.getRange('D5'), ['Todas', 'Compra', 'Doação', 'Comodato', 'Não informada']);
   _validacaoLista(aba.getRange('F5'), ['Todas', 'ATIVO', 'FORA DO HOSPITAL', 'RASCUNHO', 'BAIXADO']);
   _consultaListaLocais(aba);
-  aba.getRange(8, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
-    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF').setWrap(true);
   aba.setFrozenRows(8);
-  aba.setColumnWidth(1, 90); aba.setColumnWidth(2, 120); aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150); aba.setColumnWidth(15, 220);
-  aba.protect().setDescription('Lista automática da Consulta')
-    .setUnprotectedRanges(['B3:F3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'].map(c => aba.getRange(c))).setWarningOnly(true);
+  aba.setColumnWidth(1, 90); aba.setColumnWidth(2, 120); aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150);
+  aba.protect().setDescription('Lista automática da Consulta').setWarningOnly(true);
+  _consultaFiltroMov(aba);
   _consultaAtualizar(aba);
   _porSetorAtualizar(true);
   ss.setActiveSheet(aba);
@@ -3979,18 +4091,78 @@ function menuCriarConsulta() {
     'Por setor: bens em cascata, setor → local → bem.\nA aba Bens fica sempre ordenada por setor → local → número.', ui.ButtonSet.OK);
 }
 
+// Linha 6 da Consulta: movimentação e datas. Também atualiza uma Consulta criada antes deste filtro.
+function _consultaFiltroMov(aba) {
+  if (aba.getRange('A6').getValue() === 'Movimentação:') return;
+  const pt = /^pt/i.test(_planilha().getSpreadsheetLocale() || '');
+  aba.getRange('A2').setValue('Preencha as células amarelas: a lista se refaz sozinha. Busca: palavras em qualquer ordem, sem acentos. ' +
+    'Datas: dia/mês/ano; para um dia só, repita a mesma data em De e Até.');
+  aba.getRange('A6:F6').clearContent().setFontWeight('normal');
+  ['A6', 'C6', 'E6'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
+  ['B6', 'D6', 'F6'].forEach(c => aba.getRange(c).setBackground('#FFF8DC').setHorizontalAlignment('left'));
+  _validacaoLista(aba.getRange('B6'), ['Todas'].concat(Object.keys(CONSULTA_MOVS)));
+  // Planilha em outro idioma trocaria dia e mês: ali a data fica como texto
+  ['D6', 'F6'].forEach(c => {
+    aba.getRange(c).setNumberFormat(pt ? 'dd/MM/yyyy' : '@');
+    if (pt) aba.getRange(c).setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build());
+  });
+  if (aba.getRange('F5').getValue() === 'ATIVO') aba.getRange('F5').setValue('Todas'); // retirados e desincorporados também aparecem
+  aba.getRange(8, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
+    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF').setWrap(true);
+  aba.setColumnWidth(10, 230); aba.setColumnWidth(15, 150); aba.setColumnWidth(16, 220);
+  try {
+    aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p =>
+      p.setUnprotectedRanges(['B3:F3'].concat(CONSULTA_ENTRADAS.slice(1)).map(c => aba.getRange(c))));
+  } catch (e) {}
+  // Por último: marca que terminou
+  aba.getRange('A6:F6').setValues([['Movimentação:', 'Todas', 'De:', '', 'Até:', '']]);
+}
+
+// Data digitada na Consulta → 'AAAA-MM-DD'; '' vazia; null se não der para entender
+function _consultaDia(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, _planilha().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  const t = String(v || '').trim();
+  if (!t) return '';
+  const m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/);
+  if (!m) return null;
+  const a = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), d = new Date(Date.UTC(a, m[2] - 1, m[1]));
+  return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === Number(m[1]) ? d.toISOString().slice(0, 10) : null;
+}
+
+// Contorno vermelho nos desincorporados da lista
+function _consultaBordas(aba, lin, antes) {
+  const nc = CONSULTA_COLS.length, cS = CONSULTA_COLS.findIndex(c => c[0] === 'status');
+  aba.getRange(9, 1, Math.max(lin.length, antes, 1), nc).setBorder(false, false, false, false, false, false);
+  const idx = [];
+  lin.forEach((l, i) => { if (l[cS] === 'BAIXADO') idx.push(i); });
+  if (!idx.length) return;
+  const letra = aba.getRange(1, nc).getA1Notation().replace(/\d/g, '');
+  aba.getRangeList(_trechos(idx).map(([i, q]) => 'A' + (9 + i) + ':' + letra + (8 + i + q)))
+    .setBorder(true, true, true, true, null, true, '#D93025', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+}
+
 // Refaz a lista da Consulta com os filtros escolhidos
 function _consultaAtualizar(aba) {
   aba = aba || _abaSS('Consulta');
   if (!aba) return;
-  const [[busca], [setor, , local, , grupo], [estado, , origem, , situacao]] =
-    [aba.getRange('B3').getValues()[0], ...aba.getRange('B4:F5').getValues()];
+  _consultaFiltroMov(aba);
+  const [[busca], [setor, , local, , grupo], [estado, , origem, , situacao], [mov, , deTxt, , ateTxt]] =
+    [aba.getRange('B3').getValues()[0], ...aba.getRange('B4:F6').getValues()];
   const todos = v => !v || v === 'Todos' || v === 'Todas';
   const origemCod = { 'Compra': 'COMPRA', 'Doação': 'DOACAO', 'Comodato': 'COMODATO', 'Não informada': '' }[origem];
   const palavras = _semAcento(busca).split(/\s+/).filter(Boolean);
   const bens = _lerObjs('Bens').filter(b => b.id);
   bens.forEach(b => COLS_PAT.forEach(k => { if (b[k] !== '' && b[k] != null) b[k] = _pat(b[k]); }));
-  const lin = bens.filter(b =>
+  const [tipos, juntas] = CONSULTA_MOVS[mov] || [[]];
+  let de = _consultaDia(deTxt), ate = _consultaDia(ateTxt);
+  const dataRuim = de === null || ate === null;
+  if (de && ate && de > ate) [de, ate] = [ate, de];
+  const evs = _eventosDosBens(bens), comMov = tipos.length || de || ate;
+  bens.forEach(b => {
+    const l = comMov ? _eventosNoFiltro(evs[b.id], tipos, juntas, de, ate) : evs[b.id].slice(-1); // sem filtro: a última
+    b._mov = l && l.map(([t, d]) => MOV_NOMES[t] + ' ' + d.split('-').reverse().join('/')).join(' · ');
+  });
+  const lin = bens.filter(b => b._mov !== null &&
     (todos(setor) || b.SETOR === setor) && (todos(local) || b.LOCAL === local) && (todos(grupo) || b.GRUPO === grupo) &&
     (todos(estado) || b.estado_conservacao === estado) && (todos(situacao) || b.status === situacao) &&
     (todos(origem) || String(b.aquisicao || '') === origemCod) &&
@@ -4000,9 +4172,10 @@ function _consultaAtualizar(aba) {
     .map(b => CONSULTA_COLS.map(([k]) => k === 'aquisicao' ? (AQ_NOME_PLAN[b[k]] || '')
       : (b[k] == null || b[k] === '') ? (k === 'patrimonio' ? SEM_NUM : '') : COLS_PAT.includes(k) ? _pat(b[k]) : String(b[k])));
   const nc = CONSULTA_COLS.length, antes = Math.max(aba.getLastRow() - 8, 0);
-  aba.getRange('A6').setValue('Encontrados: ' + lin.length).setFontWeight('bold');
+  aba.getRange('A7').setValue('Encontrados: ' + lin.length + (dataRuim ? ' — ⚠ data não entendida: use dia/mês/ano (ex.: 01/07/2026)' : '')).setFontWeight('bold');
   if (!lin.length) {
     if (antes) aba.getRange(9, 1, antes, nc).clearContent();
+    _consultaBordas(aba, lin, antes);
     aba.getRange('A9').setValue('Nenhum bem encontrado');
     return;
   }
@@ -4013,8 +4186,10 @@ function _consultaAtualizar(aba) {
   while (ini < fim && igual(ini, ini)) ini++;
   if (antes === lin.length) while (fim > ini && igual(fim - 1, fim - 1)) fim--;
   if (antes > lin.length) aba.getRange(9 + lin.length, 1, antes - lin.length, nc).clearContent();
-  if (ini === fim) return;
+  if (ini === fim && antes === lin.length) return;
   _garantirLinhas(aba, lin.length + 8);
+  _consultaBordas(aba, lin, antes);
+  if (ini === fim) return;
   aba.getRange(9 + ini, 1, fim - ini, 2).setNumberFormat('@');
   aba.getRange(9 + ini, 1, fim - ini, nc).setValues(lin.slice(ini, fim));
 }

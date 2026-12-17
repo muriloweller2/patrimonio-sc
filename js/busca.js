@@ -9,6 +9,8 @@ let _gruposCached = [];
 let _subgruposCached = [];
 let _timeoutBusca = null;
 let _lancPendBens = new Set(); // bens com algum lançamento pendente no Wareline
+let _eventosBem = {};          // bem_id → [[tipo, dia], ...] (filtro de movimentação e data)
+let _buscaMovs = [];           // tipos de movimentação marcados no filtro
 
 async function carregarCacheBusca() {
   _bensCached      = (await cacheLer('bens'))      || [];
@@ -18,6 +20,7 @@ async function carregarCacheBusca() {
   _gruposCached    = (await cacheLer('grupos'))    || [];
   _subgruposCached = (await cacheLer('subgrupos')) || [];
   _lancPendBens = new Set((await lancPendentes()).map(x => x.bem.id));
+  _eventosBem = _eventosDosBens(_bensCached, (await cacheLer('movimentacoes')) || []);
   _popularFiltros();
   const campo = document.getElementById('campo-busca');
   if (campo) _executarBusca(campo.value);
@@ -51,12 +54,9 @@ function buscar(texto) {
   _timeoutBusca = setTimeout(() => _executarBusca(texto), 120);
 }
 
-function _executarBusca(texto) {
-  texto = texto.trim();
-  const container = document.getElementById('resultados-busca');
-  if (!container) return;
-
-  const filtroStatus = document.getElementById('filtro-status')?.value || 'ATIVO';
+// Lista de bens conforme o texto e todos os filtros da tela (usada na busca e no "Ver mais")
+function _resultadosBusca(texto) {
+  const filtroStatus = document.getElementById('filtro-status')?.value || '';
   const filtroSetor  = document.getElementById('filtro-setor')?.value  || '';
   const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
@@ -64,17 +64,35 @@ function _executarBusca(texto) {
   const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
   const filtroSemNum = document.getElementById('filtro-sem-num')?.checked || false;
 
-  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum].filter(Boolean).length;
+  const [de, ate] = _buscaPeriodo();
+  const comMov = !!(_buscaMovs.length || de || ate);
+
+  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum, comMov].filter(Boolean).length;
   document.getElementById('filtros-ativos')?.classList.toggle('oculto', !nFiltros);
 
   // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
   const porNumero = /^\d+$/.test(texto);
   let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
+  const achados = {}; // movimentações de cada bem que atendem ao filtro
+  if (comMov) {
+    const juntas = _buscaMovs.length > 1 && !!document.getElementById('filtro-juntas')?.checked;
+    resultados = resultados.filter(b => (achados[b.id] = _eventosNoFiltro(_eventosBem[b.id], _buscaMovs, juntas, de, ate)));
+  }
+  const ultimo = b => achados[b.id][achados[b.id].length - 1][1];
   resultados = texto ? ordenarPorBusca(resultados, texto)
-    : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+    : resultados.slice().sort((a, b) => (comMov ? ultimo(b).localeCompare(ultimo(a)) : 0)
+      || normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+  return { resultados, achados, resumo: comMov ? _buscaResumoMov(de, ate) : '' };
+}
+
+function _executarBusca(texto) {
+  texto = texto.trim();
+  const container = document.getElementById('resultados-busca');
+  if (!container) return;
+  const { resultados, achados, resumo } = _resultadosBusca(texto);
 
   const cont = document.getElementById('busca-contagem');
-  if (cont) cont.textContent = resultados.length === 1 ? '1 bem' : `${resultados.length} bens`;
+  if (cont) cont.textContent = (resultados.length === 1 ? '1 bem' : `${resultados.length} bens`) + (resumo ? ' · ' + resumo : '');
 
   if (resultados.length === 0) {
     container.innerHTML = `<p class="texto-suave texto-centro" style="padding:32px 0">${texto ? 'Nenhum patrimônio encontrado' : 'Nenhum bem nesta lista'}</p>`;
@@ -82,7 +100,7 @@ function _executarBusca(texto) {
   }
 
   const primeiros20 = resultados.slice(0, 20);
-  container.innerHTML = primeiros20.map(b => cardBemHTML(b, texto)).join('');
+  container.innerHTML = primeiros20.map(b => cardBemHTML(b, texto, achados[b.id])).join('');
 
   if (resultados.length > 20) {
     container.insertAdjacentHTML('beforeend',
@@ -91,6 +109,94 @@ function _executarBusca(texto) {
       </button>`
     );
   }
+}
+
+// ── Filtro de movimentação e data ──────────────────────────────
+const _MOV_COM_DATA = ['INCORPORACAO', 'BAIXA', 'RETIRADA', 'RETORNO', 'TRANSFERENCIA'];
+
+// Mesma regra da planilha: do mais antigo ao mais novo; desincorporação estornada não conta;
+// bem sem registro de incorporação usa a data do cadastro
+function _eventosDosBens(bens, movs) {
+  const ms = v => { const n = v ? new Date(v).getTime() : 0; return isNaN(n) ? 0 : n; };
+  const ev = {};
+  movs.filter(m => m.bem_id && (m.tipo === 'ESTORNO_BAIXA' || _MOV_COM_DATA.includes(m.tipo)))
+    .map(m => ({ m, q: ms(m.criado_em || m.data_hora) })).sort((a, b) => a.q - b.q)
+    .forEach(({ m }) => {
+      const l = ev[m.bem_id] = ev[m.bem_id] || [];
+      if (m.tipo === 'ESTORNO_BAIXA') {
+        const i = l.map(x => x[0]).lastIndexOf('BAIXA');
+        if (i >= 0) l.splice(i, 1);
+        return;
+      }
+      const dia = diaLocal(m.data_hora || m.criado_em || '');
+      if (dia) l.push([m.tipo, dia]);
+    });
+  bens.forEach(b => {
+    const l = ev[b.id] = ev[b.id] || [], dia = diaLocal(b.criado_em || '');
+    if (b.status !== 'RASCUNHO' && dia && !l.some(x => x[0] === 'INCORPORACAO')) l.unshift(['INCORPORACAO', dia]);
+    l.sort((x, y) => x[1].localeCompare(y[1]));
+  });
+  return ev;
+}
+
+function _eventosNoFiltro(evs, tipos, todosOsTipos, de, ate) {
+  const r = (evs || []).filter(([t, d]) => (!tipos.length || tipos.includes(t)) && (!de || d >= de) && (!ate || d <= ate));
+  return !r.length || (todosOsTipos && tipos.some(t => !r.some(x => x[0] === t))) ? null : r;
+}
+
+// Período escolhido: [de, até] em AAAA-MM-DD ('' = sem limite)
+function _buscaPeriodo() {
+  const v = id => document.getElementById(id)?.value || '';
+  const de = v('filtro-de'), ate = v('filtro-ate'), h = new Date(), a = h.getFullYear(), m = h.getMonth();
+  switch (v('filtro-periodo')) {
+    case 'dia': return [de, de];
+    case 'periodo': return de && ate && de > ate ? [ate, de] : [de, ate];
+    case 'hoje': return [diaLocal(), diaLocal()];
+    case '7': return [diaMais(-6), diaLocal()];
+    case 'mes': return [diaLocal(new Date(a, m, 1)), diaLocal(new Date(a, m + 1, 0))];
+    case 'mesp': return [diaLocal(new Date(a, m - 1, 1)), diaLocal(new Date(a, m, 0))];
+    case 'ano': return [`${a}-01-01`, `${a}-12-31`];
+    default: return ['', ''];
+  }
+}
+
+function _buscaResumoMov(de, ate) {
+  const juntas = document.getElementById('filtro-juntas')?.checked;
+  const tipos = _buscaMovs.map(t => _TIPO_MOV[t]).join(juntas ? ' e ' : ' ou ');
+  const data = de && de === ate ? diaBR(de) : de && ate ? `${diaBR(de)} a ${diaBR(ate)}` : de ? `desde ${diaBR(de)}` : ate ? `até ${diaBR(ate)}` : '';
+  return [tipos, data].filter(Boolean).join(' · ');
+}
+
+function _mostrarFiltroMov() {
+  document.querySelectorAll('#chips-movs [data-mov]').forEach(b => b.classList.toggle('ativo', _buscaMovs.includes(b.dataset.mov)));
+  document.getElementById('filtro-juntas-l')?.classList.toggle('oculto', _buscaMovs.length < 2);
+  const p = document.getElementById('filtro-periodo')?.value;
+  document.getElementById('filtro-datas')?.classList.toggle('oculto', p !== 'dia' && p !== 'periodo');
+  document.getElementById('filtro-ate-l')?.classList.toggle('oculto', p === 'dia');
+  const r = document.getElementById('filtro-de-r');
+  if (r) r.textContent = p === 'dia' ? 'Dia' : 'De';
+}
+
+// Marcar uma movimentação mostra os bens de todas as situações
+function toggleBuscaMov(btn) {
+  const t = btn.dataset.mov;
+  if (_buscaMovs.includes(t)) _buscaMovs = _buscaMovs.filter(x => x !== t);
+  else { _buscaMovs.push(t); _marcarStatusBusca(''); }
+  _mostrarFiltroMov();
+  aplicarFiltros();
+}
+
+function mudarPeriodoBusca() { _mostrarFiltroMov(); aplicarFiltros(); }
+
+function limparFiltrosBusca() {
+  ['filtro-setor', 'filtro-grupo', 'filtro-estado', 'filtro-origem', 'filtro-periodo', 'filtro-de', 'filtro-ate'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  ['filtro-wareline', 'filtro-sem-num', 'filtro-juntas'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
+  _buscaMovs = [];
+  _marcarStatusBusca('');
+  _mostrarFiltroMov();
+  aplicarFiltros();
 }
 
 function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum }) {
@@ -187,7 +293,7 @@ function normalizar(str) {
 
 // ── HTML DO CARD DE BEM ───────────────────────────────────────
 
-function cardBemHTML(bem, textoBusca) {
+function cardBemHTML(bem, textoBusca, movs) {
   const foto = _fotoParaBem(bem.id);
   const local = _nomeLocal(bem.local_id, bem.setor_id);
   const numFormatado = bem.patrimonio ? destacar(String(bem.patrimonio), textoBusca) : SEM_NUM;
@@ -200,13 +306,14 @@ function cardBemHTML(bem, textoBusca) {
     ? `<span class="ponto-estado chip-${escHTML(bem.estado_conservacao)}" title="${escHTML(bem.estado_conservacao)}"></span>` : '';
 
   return `
-  <button class="item-bem${st === 'BAIXADO' ? ' item-bem-baixado' : ''}" data-bem="${bem.id}" onclick="abrirBem('${bem.id}')">
+  <button class="item-bem${st === 'BAIXADO' ? ' item-bem-baixado' : st === 'FORA DO HOSPITAL' ? ' item-bem-retirado' : ''}" data-bem="${bem.id}" onclick="abrirBem('${bem.id}')">
     ${foto
       ? `<img class="item-bem-foto" src="${escHTML(foto)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=&quot;item-bem-foto item-bem-sem-foto&quot;>📦</span>'">`
       : `<span class="item-bem-foto item-bem-sem-foto">📦</span>`}
     <span class="item-bem-info">
       <span class="item-bem-desc">${escHTML(bem.descricao || 'Sem descrição')}</span>
       <span class="item-bem-linha">${estado}<b class="item-bem-num">${numFormatado}</b>${alt}<span>·</span><span class="item-bem-local">${escHTML(local || 'sem local')}</span></span>
+      ${movs ? `<span class="item-bem-mov">${movs.map(([t, d]) => `${_TIPO_MOV[t]} ${diaBR(d)}`).join(' · ')}</span>` : ''}
     </span>
     <span class="pill ${pill[1]}">${escHTML(pill[0])}</span>
   </button>`;
@@ -264,11 +371,11 @@ async function abrirMenuBem(bemId) {
   document.addEventListener('click', e => { if (segurou && e.detail) { segurou = false; e.preventDefault(); e.stopPropagation(); } }, true);
 })();
 
-function escolherStatusBusca(btn) {
-  document.querySelectorAll('#chips-status .chip-st').forEach(b => b.classList.toggle('ativo', b === btn));
-  document.getElementById('filtro-status').value = btn.dataset.st;
-  aplicarFiltros();
+function _marcarStatusBusca(st) {
+  document.querySelectorAll('#chips-status .chip-st').forEach(b => b.classList.toggle('ativo', b.dataset.st === st));
+  document.getElementById('filtro-status').value = st;
 }
+function escolherStatusBusca(btn) { _marcarStatusBusca(btn.dataset.st); aplicarFiltros(); }
 
 function destacar(texto, busca) {
   if (!busca || !/^\d+$/.test(busca)) return escHTML(texto);
@@ -328,23 +435,13 @@ function aplicarFiltros() {
 
 function carregarMaisResultados(textoEnc, offset) {
   const texto = decodeURIComponent(textoEnc);
-  const filtroStatus = document.getElementById('filtro-status')?.value || 'ATIVO';
-  const filtroSetor  = document.getElementById('filtro-setor')?.value  || '';
-  const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
-  const filtroEstado = document.getElementById('filtro-estado')?.value || '';
-  const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
-  const filtroOrigem = document.getElementById('filtro-origem')?.value || '';
-  const filtroSemNum = document.getElementById('filtro-sem-num')?.checked || false;
-  const porNumero = /^\d+$/.test(texto.trim());
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
-  resultados = texto.trim() ? ordenarPorBusca(resultados, normalizar(texto))
-    : resultados.slice().sort((a, b) => normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
+  const { resultados, achados } = _resultadosBusca(texto);
   const container = document.getElementById('resultados-busca');
   if (!container) return;
   const proximo = resultados.slice(offset, offset + 20);
   const ultimo = container.querySelector('.btn-carregar-mais');
   if (ultimo) ultimo.remove();
-  proximo.forEach(b => container.insertAdjacentHTML('beforeend', cardBemHTML(b, texto)));
+  proximo.forEach(b => container.insertAdjacentHTML('beforeend', cardBemHTML(b, texto, achados[b.id])));
   if (resultados.length > offset + 20) {
     container.insertAdjacentHTML('beforeend',
       `<button class="btn-secundario w100 btn-carregar-mais" onclick="carregarMaisResultados('${encodeURIComponent(texto)}', ${offset + 20})">

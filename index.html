@@ -211,15 +211,40 @@
             </label>
             <button class="btn-camera-busca" onclick="abrirCameraParaBusca()" title="Escanear plaqueta">📷</button>
           </div>
-          <input type="hidden" id="filtro-status" value="ATIVO">
+          <input type="hidden" id="filtro-status" value="">
           <div class="chips-status" id="chips-status">
-            <button class="chip-st ativo" data-st="ATIVO" onclick="escolherStatusBusca(this)">Ativos</button>
+            <button class="chip-st ativo" data-st="" onclick="escolherStatusBusca(this)">Todos</button>
+            <button class="chip-st" data-st="ATIVO" onclick="escolherStatusBusca(this)">Ativos</button>
             <button class="chip-st" data-st="FORA DO HOSPITAL" onclick="escolherStatusBusca(this)">Retirados</button>
             <button class="chip-st" data-st="RASCUNHO" onclick="escolherStatusBusca(this)">Rascunhos</button>
             <button class="chip-st" data-st="BAIXADO" onclick="escolherStatusBusca(this)">Baixados</button>
-            <button class="chip-st" data-st="" onclick="escolherStatusBusca(this)">Todos</button>
           </div>
           <div id="filtros-avancados" class="filtros-avancados oculto">
+            <div class="chips-buscar-em" id="chips-movs">
+              <span class="chips-rotulo">Movimentação:</span>
+              <button class="chip-buscar" data-mov="INCORPORACAO" onclick="toggleBuscaMov(this)">Incorporação</button>
+              <button class="chip-buscar" data-mov="BAIXA" onclick="toggleBuscaMov(this)">Desincorporação</button>
+              <button class="chip-buscar" data-mov="RETIRADA" onclick="toggleBuscaMov(this)">Retirada</button>
+              <button class="chip-buscar" data-mov="RETORNO" onclick="toggleBuscaMov(this)">Retorno</button>
+              <button class="chip-buscar" data-mov="TRANSFERENCIA" onclick="toggleBuscaMov(this)">Transferência</button>
+            </div>
+            <label class="filtro-check oculto" id="filtro-juntas-l" style="width:100%">
+              <input type="checkbox" id="filtro-juntas" onchange="aplicarFiltros()"> Só bens que têm todas as marcadas
+            </label>
+            <select id="filtro-periodo" onchange="mudarPeriodoBusca()">
+              <option value="">Qualquer data</option>
+              <option value="dia">Data específica</option>
+              <option value="periodo">Período (de … até)</option>
+              <option value="hoje">Hoje</option>
+              <option value="7">Últimos 7 dias</option>
+              <option value="mes">Este mês</option>
+              <option value="mesp">Mês passado</option>
+              <option value="ano">Este ano</option>
+            </select>
+            <div id="filtro-datas" class="filtro-datas oculto">
+              <label><span id="filtro-de-r">De</span><input type="date" id="filtro-de" class="campo-input" onchange="aplicarFiltros()"></label>
+              <label id="filtro-ate-l"><span>Até</span><input type="date" id="filtro-ate" class="campo-input" onchange="aplicarFiltros()"></label>
+            </div>
             <div class="chips-buscar-em" id="chips-buscar-em"></div>
             <select id="filtro-setor" onchange="aplicarFiltros()"><option value="">Todos os setores</option></select>
             <select id="filtro-grupo" onchange="aplicarFiltros()"><option value="">Todos os grupos</option></select>
@@ -244,6 +269,7 @@
             <label class="filtro-check">
               <input type="checkbox" id="filtro-sem-num" onchange="aplicarFiltros()"> Sem Nº de Patrimônio
             </label>
+            <button class="btn-secundario w100" onclick="limparFiltrosBusca()">Limpar filtros</button>
           </div>
         </div>
         <div id="resultados-busca" class="resultados-busca"></div>
