@@ -537,7 +537,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-17a',
+    versao_backend: '2026-12-17b',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -3644,10 +3644,14 @@ function _consultaListaLocais(aba) {
 }
 
 // Script faz a busca (não usa fórmulas: funciona em qualquer idioma da planilha)
-// ─── BUSCA EM TEMPO REAL (barra lateral da planilha) ─────────────────────────
+// ─── BUSCA EM TEMPO REAL (janela larga ou barra lateral da planilha) ─────────────────────────
 // Carrega tudo uma vez; a busca e os filtros acontecem no próprio painel, a cada letra.
 
+// Janela: o Google fixa a barra lateral em 300 px. O mesmo HTML se ajusta à largura (@media).
 function abrirBuscaRapida() {
+  SpreadsheetApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(BUSCA_HTML).setWidth(1100).setHeight(560), 'Buscar bem');
+}
+function abrirBuscaLateral() {
   SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput(BUSCA_HTML).setTitle('Buscar bem'));
 }
 
@@ -3831,10 +3835,29 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   .acoes a { color: #0F6E56; text-decoration: underline; cursor: pointer; margin-right: 10px; font-size: 12px; }
   .dica { color: #7b8a87; margin-top: 12px; line-height: 1.5; }
   #mais { width: 100%; margin: 8px 0; padding: 7px; border: 1px solid #cfd8d5; background: #f6f8f7; border-radius: 6px; cursor: pointer; }
+  /* Janela larga: busca em cima, filtros à esquerda, resultados em colunas à direita */
+  @media (min-width: 700px) {
+    html, body { height: 100%; }
+    body { box-sizing: border-box; padding: 4px 4px 0; display: grid; grid-template-columns: 310px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); gap: 10px 16px; }
+    .topo { display: contents; }
+    #q { grid-column: 1 / 3; grid-row: 1; font-size: 16px; }
+    .info { grid-column: 3; grid-row: 1; margin: 0; font-size: 12px; align-items: center; gap: 14px; }
+    #painel { grid-column: 1; grid-row: 2; overflow-y: auto; padding: 0 12px 8px 0; border-right: 1px solid #e3e8e6; }
+    .seg { margin-top: 0; }
+    .movs { gap: 6px; margin-top: 10px; } .movs button { font-size: 12px; padding: 5px 10px; }
+    .filtros { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 10px; }
+    .filtros select { font-size: 13px; padding: 6px; }
+    .datas, .juntas { font-size: 12px; }
+    #res { grid-column: 2 / 4; grid-row: 2; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 8px; align-content: start; align-items: start; padding: 0 4px 10px 0; }
+    .bem { margin: 0; } .bem img { width: 64px; height: 64px; }
+    .s, .mv { font-size: 12px; }
+    #mais, .dica { grid-column: 1 / -1; margin: 4px 0; }
+  }
 </style></head>
 <body>
   <div class="topo">
     <input id="q" placeholder="Nº (4 últimos dígitos), descrição, marca, local…" autocomplete="off" autofocus>
+    <div id="painel">
     <div class="seg" id="seg">
       <button data-v="" class="on">Todos</button><button data-v="ATIVOS">Ativos</button><button data-v="FORA">Fora</button>
       <button data-v="BAIXADO">Baixados</button><button data-v="RASCUNHO">Rascun.</button>
@@ -3856,6 +3879,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
       </select>
     </div>
     <div class="datas some" id="datas"><span id="de-r">De</span><input type="date" id="f-de"><span id="ate-r">até</span><input type="date" id="f-ate"></div>
+    </div>
     <div class="info"><span id="cont">Carregando…</span><span><a id="limpar">Limpar filtros</a> · <a id="atu">Atualizar</a></span></div>
   </div>
   <div id="res"></div>
@@ -3991,7 +4015,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
     var h = lista.slice(0, mostrar).map(function (b, i) {
       var det = aberto[b.id] ? detalhe(b) : '';
       return '<div class="bem ' + (CLS[b.st] || '') + '" data-i="' + i + '">' +
-        (b.f ? '<img loading="lazy" src="https://drive.google.com/thumbnail?id=' + b.f + '&sz=w120">' : '') +
+        (b.f ? '<img loading="lazy" src="https://drive.google.com/thumbnail?id=' + b.f + '&sz=w160">' : '') +
         '<div class="corpo"><span class="n">' + (b.n ? marcar(b.n, qn) : 'Sem Nº de Patrimônio') + '</span>' +
         (b.alt ? ' <span class="s">(antigo ' + marcar(b.alt, qn) + ')</span>' : '') +
         '<span class="tag t-' + (TAG[b.st] || 'ATIVO') + '">' + esc(b.st) + '</span>' +
@@ -4018,7 +4042,10 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   }
   $('res').addEventListener('click', function (ev) {
     var ir = ev.target.getAttribute && ev.target.getAttribute('data-ir');
-    if (ir) { ev.stopPropagation(); google.script.run.withSuccessHandler(function (ok) { if (!ok) alert('Não achei este bem na aba Bens.'); }).irParaBemBusca(ir); return; }
+    if (ir) { ev.stopPropagation(); google.script.run.withSuccessHandler(function (ok) {
+      if (!ok) alert('Não achei este bem na aba Bens.');
+      else if (window.innerWidth >= 700) google.script.host.close(); // a janela cobriria a linha
+    }).irParaBemBusca(ir); return; }
     var el = ev.target.closest ? ev.target.closest('.bem') : null;
     if (!el || (ev.target.closest('.det'))) return;
     var b = lista[+el.getAttribute('data-i')];
@@ -4834,6 +4861,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙️ Patrimônio SC')
     .addItem('🔍 Buscar bem (resultados enquanto digita)', 'abrirBuscaRapida')
+    .addItem('🔍 Buscar bem na barra lateral (estreita)', 'abrirBuscaLateral')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('🗂️ Abas')
       .addItem('🙈 Esconder as abas que não uso', 'menuEsconderAbas')
