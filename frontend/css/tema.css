@@ -766,3 +766,20 @@ button:disabled { opacity: .5; }
   .editor-barra { flex-wrap: nowrap; justify-content: safe center; padding: 4px 12px; }
   .editor-topo, .scanner-topo { padding: 6px 12px; }
 }
+
+/* ── Desfazer, ordem da lista e conferência ── */
+.desfazer { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); z-index: 490; display: flex; align-items: center; gap: 14px;
+  width: max-content; max-width: 94vw; padding: 8px 8px 8px 16px; border-radius: 12px; font-size: calc(14px * var(--ft, 1));
+  background: var(--cor-cartao); color: var(--cor-texto); border: 1px solid var(--cor-borda); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.desfazer.oculto { display: none; }
+.desfazer button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; font-weight: 700; font-size: inherit;
+  cursor: pointer; background: color-mix(in srgb, var(--cor-primario) 18%, transparent); color: var(--cor-texto); }
+.desfazer .ic { width: 16px; height: 16px; }
+.com-desfazer .toast { bottom: 146px; }
+.busca-ordem { background: none; border: 0; padding: 4px 0; cursor: pointer; color: var(--cor-texto-suave); font-size: calc(13px * var(--ft, 1)); text-decoration: underline; text-underline-offset: 3px; }
+.conf-tit { margin: 14px 0 8px; }
+.conf-item { display: flex; gap: 10px; padding: 12px; margin-bottom: 8px; border: 1px solid var(--cor-borda); border-radius: 12px; font-size: calc(14px * var(--ft, 1)); overflow-wrap: anywhere; }
+.conf-item > .ic { width: 18px; height: 18px; flex-shrink: 0; color: #D97706; }
+.conf-item.conf-ok > .ic { color: #10B981; }
+.conf-item button { margin: 10px 8px 0 0; padding: 8px 12px; font-size: calc(13px * var(--ft, 1)); }
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) and (max-width: 999px) { .desfazer { bottom: 16px; } .com-desfazer .toast { bottom: 82px; } }

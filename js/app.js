@@ -203,6 +203,9 @@ function navegar(nomeTela) {
     else { _pilhaTelas.push(atual); if (_pilhaTelas.length > 30) _pilhaTelas.shift(); }
   }
 
+  // Saiu da correção sem salvar: o item volta a subir (a não ser que tenha sido desfeito de propósito)
+  if (atual === 'incorporacao' && nomeTela !== 'incorporacao' && _incFila) { _soltarItemFila(_incFila.id); _incFila = null; }
+
   // Esconder todas as telas
   document.querySelectorAll('.tela-app').forEach(t => t.classList.remove('ativa'));
 
@@ -236,20 +239,83 @@ async function sincronizar(silencioso = false) {
     if (!silencioso) mostrarToast('Backend não configurado — veja as instruções', 'info');
     return;
   }
+  if (!silencioso) return sincronizarCompleto();
   const btnSinc = document.getElementById('btn-sinc');
   btnSinc?.classList.add('girando');
   try {
-    if (!silencioso) _atualizarStatusConexao('enviando');
     await lancEnviar(); // marcas de "lançado" feitas sem internet
     await carregarTudo();
     await carregarCacheBusca();
     _atualizarContadoresTela();
-    if (!silencioso) { mostrarToast('Sincronizado', 'ok'); _atualizarStatusConexao('ok'); }
   } catch (err) {
-    if (!silencioso) { mostrarToast('Erro ao sincronizar: ' + err.message, 'erro'); _atualizarStatusConexao('erro'); }
+    console.warn('Sincronizar:', err.message);
   } finally {
     btnSinc?.classList.remove('girando');
   }
+}
+
+// Botão Sincronizar: sobe o que falta, confere os registros da planilha entre si, baixa tudo e mostra o que não bate
+const _VERSAO_CONFERE = '2026-12-21a';
+let _sincCompleta = false;
+async function sincronizarCompleto() {
+  if (_sincCompleta) return;
+  if (!navigator.onLine) { mostrarToast('Sem internet: está tudo guardado e sobe quando a conexão voltar', 'erro'); return; }
+  _sincCompleta = true;
+  const btnSinc = document.getElementById('btn-sinc');
+  btnSinc?.classList.add('girando');
+  _atualizarStatusConexao('enviando');
+  try {
+    mostrarToast('Enviando o que falta e conferindo…', 'info');
+    await enviarTudo();
+    saidaProcessar(); // cadastros, termos e assinaturas
+    const indo = async () => (await saidaListar()).some(o => !o.erro);
+    for (let i = 0; i < 90 && !_saidaAvisouLogin && await indo(); i++) await new Promise(ok => setTimeout(ok, 1000));
+    await lancEnviar();
+    if (!_servidorTem(_VERSAO_CONFERE)) await carregarTudo(); // o Codigo.gs pode ter acabado de ser atualizado
+    const consulta = meuPerfil() === 'CONSULTA';
+    const conf = _servidorTem(_VERSAO_CONFERE) && !consulta ? await chamarBackend('conferirDados', {}, { tempo: 180000, organiza: true }) : null;
+    await carregarTudo();
+    await carregarCacheBusca();
+    _atualizarContadoresTela();
+    if (!consulta) organizarPlanilha(); // nomes, ordem e links, em segundo plano
+    const falta = (await filaListar()).length + (await saidaListar()).length;
+    _atualizarStatusConexao('ok');
+    if (!falta && !conf?.divergencias.length && !conf?.corrigidos.length)
+      mostrarToast(conf ? 'App e planilha iguais ✓' : consulta ? 'Sincronizado ✓' : 'Sincronizado. Para conferir os registros, atualize o Codigo.gs', 'ok');
+    else _modalConferencia(conf || { divergencias: [], corrigidos: [], total: 0 }, falta);
+  } catch (err) {
+    mostrarToast('Erro ao sincronizar: ' + err.message, 'erro'); _atualizarStatusConexao('erro');
+  } finally {
+    _sincCompleta = false;
+    btnSinc?.classList.remove('girando');
+    _atualizarBadgePendencias();
+  }
+}
+
+let _divs = [];
+function _modalConferencia(conf, faltaSubir) {
+  _divs = conf.divergencias;
+  const resta = conf.total - _divs.length;
+  abrirModal(`${_cabModal(_divs.length || faltaSubir ? 'Conferência' : 'App e planilha iguais ✓')}
+    ${faltaSubir ? `<div class="alerta-banner alerta-banner-aviso" onclick="fecharModal();navegar('pendencias')"><span class="alerta-banner-ic">${ic('nuvem')}</span>
+      <span class="alerta-banner-txt">${faltaSubir === 1 ? '1 registro ainda não subiu' : faltaSubir + ' registros ainda não subiram'} para a planilha</span></div>` : ''}
+    ${conf.corrigidos.length ? `<h4 class="conf-tit">Acertado agora</h4>${conf.corrigidos.map(t => `<div class="conf-item conf-ok">${ic('check')}<span>${escHTML(t)}</span></div>`).join('')}` : ''}
+    ${_divs.length ? `<h4 class="conf-tit">Precisa de você (${conf.total})</h4>${_divs.map((d, i) => `<div class="conf-item">${ic('alerta')}<div><span>${escHTML(d.texto)}</span><br>
+      ${d.bem_id ? `<button class="btn-secundario" onclick="fecharModal();abrirBem('${escHTML(d.bem_id)}')">Ver o bem</button>` : ''}
+      ${ehAdmin() ? (d.opcoes || []).map((o, j) => `<button class="btn-secundario" onclick="_resolverDiv(${i},${j},this)">${escHTML(o.rotulo)}</button>`).join('') : ''}</div></div>`).join('')}
+      ${resta > 0 ? `<p class="texto-suave">E mais ${resta}. Resolva estas e sincronize de novo.</p>` : ''}` : ''}`);
+}
+
+async function _resolverDiv(i, j, btn) {
+  const d = _divs[i], o = d.opcoes[j];
+  if (!confirm(`${d.texto}\n\n${o.rotulo}?`)) return;
+  const botoes = [...btn.parentElement.querySelectorAll('button')];
+  botoes.forEach(b => b.disabled = true);
+  try {
+    await chamarBackend('resolverDivergencia', { tipo: d.tipo, acao: o.acao, bem_id: d.bem_id || '', aba: d.aba || '', itens: d.itens || [] });
+    btn.closest('.conf-item').innerHTML = `${ic('check')}<span>Resolvido ✓</span>`;
+    sincronizarDepois();
+  } catch (e) { botoes.forEach(b => b.disabled = false); mostrarToast(e.message, 'erro'); }
 }
 
 // ── CONTADORES DA TELA INICIAL ────────────────────────────────
@@ -391,6 +457,7 @@ async function _htmlFichaBem(bem) {
   const acao = (icone, cor, rotulo, onclick) => `
     <button class="acao-rapida" onclick="${onclick}"><span class="acao-rapida-ic ${cor}">${ic(icone)}</span><span>${rotulo}</span></button>`;
   const acoes = [];
+  if (bem._soFila) avisoRet = `<div class="alerta-banner alerta-banner-aviso" onclick="navegar('pendencias')"><span class="alerta-banner-ic">${ic('nuvem')}</span><span class="alerta-banner-txt">A caminho da planilha</span></div>`;
   if (st === 'RASCUNHO') acoes.push(acao('check', 'acao-principal', 'Completar', `completarRascunhoServidor('${bem.id}')`));
   if (st !== 'BAIXADO' && st !== 'RASCUNHO') acoes.push(acao('lapis', 'c-azul', 'Alterar', `editarBem('${bem.id}')`));
   if (st === 'ATIVO') acoes.push(acao('transferir', 'c-roxo', 'Transferir', `iniciarTransferencia('${bem.id}')`));
@@ -646,15 +713,25 @@ async function completarRascunhoServidor(bemId) {
   const bem = ((await cacheLer('bens')) || []).find(b => b.id === bemId);
   if (!bem) { mostrarToast('Bem não encontrado', 'erro'); return; }
   const fila = (await filaListar()) || [];
-  if (fila.some(i => i.bem_id === bemId)) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes', 'erro'); return; }
+  const naFila = fila.find(i => i.bem_id === bemId && ['RASCUNHO', 'INCORPORACAO'].includes(i.action));
+  if (naFila) return abrirItemFila(naFila.id);
+  if (fila.some(i => i.bem_id === bemId)) { mostrarToast('Este bem está sendo enviado: espere alguns segundos', 'info'); return; }
   iniciarIncorporacao({ ...bem, data: diaLocal(bem.criado_em || '') }, null, bem);
 }
 
-// Abre um item da fila (Enviar / Rascunhos) para completar ou corrigir com calma
+async function _soltarItemFila(id) {
+  const i = (await filaListar()).find(x => x.id === id);
+  if (i?.parado === 'editando') { await filaAtualizar(id, { parado: '' }); _autoAgendar(1000); }
+}
+
+// Abre um item da fila (Pendências / Rascunhos) para completar ou corrigir com calma
 async function abrirItemFila(filaId) {
   const item = ((await filaListar()) || []).find(i => i.id === filaId);
   if (!item) { mostrarToast('Item não encontrado', 'erro'); return; }
   if (!['RASCUNHO', 'INCORPORACAO'].includes(item.action)) return;
+  // Enquanto corrige, não sobe
+  if (item.parado !== 'desfeito' && !(await filaMudarSeParado(filaId, { parado: 'editando' }))) { mostrarToast('Está indo para a planilha: espere alguns segundos', 'info'); return; }
+  if (_incFila && _incFila.id !== filaId) _soltarItemFila(_incFila.id);
   iniciarIncorporacao(item.data || {}, item);
 }
 
@@ -705,7 +782,7 @@ async function _preencherFormInc(d) {
 function _htmlFormIncorporacao() {
   const rasc = _incFila?.action === 'RASCUNHO' || !!_incServ;
   const titulo = _incCopia ? 'Cópia de bem' : rasc ? 'Completar cadastro' : _incFila ? 'Corrigir (ainda não enviado)' : 'Incorporar bem';
-  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('pendencias')" : _incCopia ? "voltarTela('busca')" : "voltarTela('inicio')";
+  const voltar = _incServ ? `abrirBem('${_incServ.id}')` : _incFila ? "voltarTela('inicio')" : _incCopia ? "voltarTela('busca')" : "voltarTela('inicio')";
   const cam = (q) => `<button class="btn-quadrado form-btn-cam" onclick="abrirCameraIncorporacao('${q}')" title="Escanear">${ic('camera')}</button>`;
   return `
   ${cabForm(voltar, titulo, rasc ? 'Rascunho do levantamento' : 'Novo cadastro')}
@@ -845,14 +922,18 @@ function _lerFormInc() {
 
 // Grava de volta no próprio item da fila (não cria outro)
 async function _gravarItemFila(action, dados) {
-  await filaAtualizar(_incFila.id, {
-    action, bem_id: dados.id, data: dados, estado: 'pendente', erro: '',
+  const id = _incFila.id;
+  await filaAtualizar(id, {
+    action, bem_id: dados.id, data: dados, estado: 'pendente', erro: '', parado: '', tent: 0, proxima: 0, apos: Date.now() + ESPERA_ENVIO,
     fotos: obterFotosForm(), docs: obterDocsForm(),
   });
   _incFila = null;
   fotosInit('inc-fotos-lista'); docsInit('inc-docs-lista');
   await _atualizarBadgePendencias();
-  navegar('pendencias');
+  _filaRedesenhar();
+  navegar('inicio');
+  _mostrarDesfazer(id);
+  _autoAgendar(ESPERA_ENVIO + 50);
 }
 
 async function salvarRascunhoForm() {
@@ -914,7 +995,7 @@ async function _salvarIncorporacao(fazerOutra) {
   }
   if (_incFila) {
     await _gravarItemFila('INCORPORACAO', { ...d, status: 'ATIVO' });
-    mostrarToast('Cadastro finalizado ✓ · aguardando envio', 'ok');
+    mostrarToast('Cadastro finalizado ✓', 'ok');
     return;
   }
   await enfileirar('INCORPORACAO', d, { fotos, docs: obterDocsForm() });

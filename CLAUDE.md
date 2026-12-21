@@ -133,15 +133,15 @@ Vale para **Setor, Local, Grupo, Subgrupo, Empresa de manutenção, Responsável
 - Uma tela separada de **Cadastros** permite renomear, juntar duplicados e desativar. **Não se apaga** item em uso por algum bem.
 
 ### 3.3 Salvamento, internet instável e duplicidade
-**DECISÃO DO USUÁRIO: o envio dos bens é MANUAL**, como no app antigo.
-1. Ao tocar em **Salvar** (incorporação, alteração, transferência, retirada, retorno, baixa, rascunho, leituras de inventário), o registro vai para a **fila de Pendências**, guardado no celular. **Ele ainda não está na planilha.** Mostrar na hora: `Salvo ✓ · N aguardando envio`.
-2. O usuário abre **Pendências**, marca o que quer (ou **"Marcar todos"**) e toca em **"Enviar N marcados"**. Só então o registro vai para a planilha e para o Drive.
-3. **Exceção (envio automático):** os **cadastros** de Setor, Local, Grupo, Subgrupo, Empresa, Transportadora e Responsável do financeiro sobem **sozinhos** quando há internet, sem passar pela fila (assim como no app antigo).
+**DECISÃO DO USUÁRIO (21/12/2026, substitui o envio manual): o envio dos bens é AUTOMÁTICO.**
+1. Ao tocar em **Salvar**, o registro fica guardado no celular (fila em IndexedDB), já vale na tela e **sobe sozinho** cerca de 7 segundos depois. Nesse tempo aparece **Desfazer**: cadastro reabre para corrigir; as outras operações saem da fila.
+2. A tela **Pendências** só chama a atenção quando algo não subiu: sem internet, recusado pela planilha, desfeito ou demorando. Falha passageira tenta de novo sozinha; recusa por regra fica como `erro`, com o motivo.
+3. Registros do mesmo bem sobem na ordem em que foram feitos: se um está preso, os seguintes dele esperam.
 4. Cada registro tem **ID único** gerado no celular. Se o mesmo registro chegar duas vezes, o backend **ignora a repetição**.
-5. Sem internet, o app guarda no celular, e o usuário envia quando a conexão voltar. Mostrar o indicador de status (abaixo).
-6. **Opção em Ajustes:** `Enviar usando dados móveis?` → `Sim` ou `Só no Wi-Fi`, com o tipo de conexão atual visível.
-7. **Seleção inteligente:** marcar um item de um bem **marca também os itens anteriores do mesmo número** (para não enviar uma alteração sem a incorporação); desmarcar solta os posteriores.
-8. **Importante para o levantamento rápido:** cada rascunho entra na fila e só vai para a planilha quando o usuário envia. Avisar na tela inicial quando houver **itens antigos** na fila (dias anteriores, em destaque), para nada ficar esquecido no celular.
+5. **Opção em Ajustes:** enviar só no Wi-Fi.
+6. **Botão Sincronizar:** envia o que falta, confere os registros da planilha entre si (`conferirDados`), baixa tudo e mostra "App e planilha iguais ✓" ou a lista de divergências. Acerta sozinho só o que não deixa dúvida; o resto o administrador decide (`resolverDivergencia`).
+7. **Ordem:** último registro em cima em Retiradas, Desincorporações, Doações e Movimentações (app e planilha). A aba Bens fica por setor → local → número; no app, a lista de bens tem "Mais recentes" ou "A a Z".
+8. As abas automáticas **Consulta** e **Por setor** foram retiradas (21/12/2026).
 
 **Aprendizados da fila do app antigo (manter):**
 - A fila fica no celular em **IndexedDB** (funciona sem internet) e cada item guarda: `id` (UUID), `action`, `quando` (data/hora feita no celular), `estado` (`pendente` ou `erro`), `erro` (texto), dados do bem e **fotos/documentos ainda não enviados**.

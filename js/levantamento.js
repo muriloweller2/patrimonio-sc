@@ -387,7 +387,7 @@ async function procurarPatrimonioRepetido(num, ignorarFilaId) {
     i.data && mesmoPat(i.data, num));
   if (item) return {
     onde: 'fila', item, quando: item.quando,
-    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (ainda não enviado)' : item.action === 'ALTERACAO' ? 'Colocado em outro bem, aguardando envio' : 'Incorporação aguardando envio',
+    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (a caminho da planilha)' : item.action === 'ALTERACAO' ? 'Colocado em outro bem, a caminho da planilha' : 'Incorporação a caminho da planilha',
     descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
   };
   const bens = (await cacheLer('bens')) || [];

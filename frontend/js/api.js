@@ -111,7 +111,7 @@ async function enviarFila(itens) {
   return chamarBackend('enviarFila', itens, { organiza: _appOrganiza() });
 }
 
-// Depois do envio, o próprio app manda a planilha se organizar (nomes, links das fotos, ordem, Por setor).
+// Depois do envio, o próprio app manda a planilha se organizar (nomes, links das fotos, ordem).
 // A marca fica no celular: se o app fechar no meio, termina na próxima abertura.
 const _appOrganiza = () => _servidorTem('2026-12-15d');
 let _organizando = null, _organizarDeNovo = false;

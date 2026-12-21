@@ -1,6 +1,6 @@
 // patrimonio-sc — Caixa de saída dos termos
 // O toque responde na hora: a ação fica guardada no celular e sobe sozinha em segundo plano,
-// com novas tentativas. Só vale para termos e assinaturas; os bens continuam com envio manual (spec 3.3).
+// com novas tentativas. Vale para termos, assinaturas e cadastros; os bens usam a fila (js/fila.js).
 // Banco separado, para "apagar a cópia da planilha" nunca levar junto uma assinatura não enviada.
 
 let _saidaDb = null;

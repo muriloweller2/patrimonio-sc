@@ -138,7 +138,7 @@ async function _retCandidatos() {
 }
 
 function _retMotivoBloqueio(bem) {
-  if (bem.status === 'FORA DO HOSPITAL' || bem._retiradaPendente) return 'Já está fora do hospital (ou com retirada aguardando envio)';
+  if (bem.status === 'FORA DO HOSPITAL' || bem._retiradaPendente) return 'Já está fora do hospital (ou com retirada a caminho da planilha)';
   if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Bem baixado não pode ser retirado';
   return '';
 }
@@ -148,7 +148,6 @@ function _retIncluir(bem) {
   if (bloq) { mostrarToast(bloq, 'erro'); return false; }
   if (_ret.bens.find(b => b.id === bem.id)) { mostrarToast('Bem já adicionado', 'info'); return false; }
   _ret.bens.push(bem);
-  if (bem._naFila) mostrarToast('Este bem ainda está nas Pendências: envie as pendências junto', 'info');
   _retRenderizarBens();
   return true;
 }
@@ -205,7 +204,7 @@ async function _retBuscar(txt) {
     const local = typeof _nomeLocal === 'function' ? _nomeLocal(b.local_id, b.setor_id) : '';
     return `<div class="sugestao-item" style="${bloq || ja ? 'opacity:.5' : ''}" onclick="_retEscolher(${i})">
       <strong>${destacar(numOuSem(b.patrimonio), /^\d+$/.test(t) ? t : '')}</strong> · ${escHTML(b.descricao || '—')}
-      <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${b._naFila ? ' · aguardando envio' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
+      <div style="font-size:calc(12px * var(--ft, 1));opacity:.7">${escHTML(local)}${b._naFila ? ' · enviando' : ''}${bloq ? ' · ' + (b.status === 'BAIXADO' || b._baixaPendente ? 'baixado' : 'fora do hospital') : ''}${ja ? ' · já adicionado' : ''}</div>
     </div>`;
   }).join('');
 }
@@ -318,6 +317,9 @@ async function _retEnfileirarFotos(retiradaId) {
 
 // ── TELA FORA DO HOSPITAL ────────────────────────────────────────
 
+// RET-261221-2 → '2612210002': compara a ordem de registro
+const ordemCodigo = c => { const m = String(c || '').match(/-(\d{6})-(\d+)$/); return m ? m[1] + m[2].padStart(4, '0') : ''; };
+
 async function iniciarForaHospital() {
   navegar('fora-hospital');
   const tela = document.getElementById('tela-fora-hospital');
@@ -343,7 +345,14 @@ async function _htmlForaHospital() {
 
   // Bem que já voltou, mas o termo ainda tem assinatura ou acordo pendente
   const atuais = new Set(fora.map(b => retDoBem(b.id)?.id).filter(Boolean));
-  const voltaram = rets.filter(r => !atuais.has(r.id) && termoPendente(r));
+  const voltaram = rets.filter(r => !atuais.has(r.id) && termoPendente(r)).sort((a, b) => ordemCodigo(b.codigo).localeCompare(ordemCodigo(a.codigo)));
+  // A última retirada fica em cima (a que ainda está subindo, antes de todas)
+  const saiu = {};
+  fora.forEach(b => {
+    const r = retDoBem(b.id), aberta = r && retItens.some(i => i.bem_id === b.id && i.retirada_id === r.id && !i.retornou_em);
+    saiu[b.id] = aberta ? ordemCodigo(r.codigo) : '~';
+  });
+  fora.sort((a, b) => saiu[b.id] < saiu[a.id] ? -1 : saiu[b.id] > saiu[a.id] ? 1 : 0);
   const htmlVoltaram = !voltaram.length ? '' : `<h3 class="secao-titulo" style="margin-top:6px">Já devolvidos, com termo pendente <span class="badge-contador">${voltaram.length}</span></h3>` +
     voltaram.map(r => {
       const nomes = retItens.filter(i => i.retirada_id === r.id).map(i => bens.find(b => b.id === i.bem_id)).filter(Boolean)
@@ -432,7 +441,7 @@ async function _htmlForaHospital() {
 
 // ── RETORNO ──────────────────────────────────────────────────────
 
-// paraBaixa: retorno pedido pela desincorporação: segue para as Pendências
+// paraBaixa: retorno pedido pela desincorporação: segue para ela
 async function registrarRetorno(id, paraBaixa = false) {
   const bens = (await cacheLer('bens')) || [];
   const bem = bens.find(b => b.id === id);
@@ -478,7 +487,6 @@ async function _confirmarRetorno(bemId, paraBaixa) {
   await anexarDoFormulario([bemId], fotos, docs);
   fotosInit('rtn-fotos'); docsInit('rtn-docs');
   mostrarToast('Retorno registrado ✓', 'ok');
-  // o termo da baixa só sai com o retorno já na planilha
-  if (paraBaixa) { navegar('pendencias'); mostrarToast('Retorno salvo ✓ · envie as Pendências e depois desincorpore', 'ok'); return; }
+  if (paraBaixa) { iniciarDesincorporacao(bemId); return; } // o termo da baixa espera o retorno chegar à planilha
   navegar('inicio');
 }

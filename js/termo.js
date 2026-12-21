@@ -240,7 +240,7 @@ async function _retGerarTermo() {
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
   if (euAssino && euNome !== ajuste('nome')) salvarAjuste('nome', euNome);
 
-  if (await bemComPendencia(_ret.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
+  if (!(await esperarPendencias(_ret.bens.map(b => b.id)))) { mostrarToast('Um registro anterior deste bem ainda não chegou à planilha: veja em Pendências', 'erro'); return; }
   if (termoRapido()) {
     const uid = () => crypto.randomUUID();
     ciencia.forEach(p => { p.assinatura_id = uid(); });

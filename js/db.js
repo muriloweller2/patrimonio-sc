@@ -70,33 +70,37 @@ async function cacheLer(chave) {
   return chave === 'bens' && valor ? _comFila(valor) : valor;
 }
 
-// O que está nas Pendências já vale na tela: o bem devolvido sai de "Retiradas" na hora,
-// sem esperar o envio. (Item com erro não conta: a planilha não aceitou.)
-let _filaStatus = null; // { bem_id: status }, refeito quando a fila muda
+// O que ainda está na fila já vale na tela: bem novo, alterado, transferido, retirado, devolvido ou baixado
+// aparece na hora, sem esperar o envio. (Item com erro ou desfeito não conta.)
+// Bem que só existe no celular vem com _soFila.
+let _filaStatus = null; // operações que mudam bens, refeito quando a fila muda
 async function _comFila(bens) {
   if (!_filaStatus) {
-    const m = {};
-    for (const i of await filaListar()) {
-      if (i.estado === 'erro') continue;
-      const d = i.data || {}, ids = [].concat(d.bens_ids || [], d.bem_id || []);
-      const st = { RETORNO: 'ATIVO', RETIRADA: 'FORA DO HOSPITAL', DESINCORPORACAO: 'BAIXADO' }[i.action];
-      if (st) ids.forEach(id => { m[id] = st; });
-    }
-    _filaStatus = m;
+    _filaStatus = (await filaListar()).filter(i => i.estado !== 'erro' && i.parado !== 'desfeito' &&
+      ['INCORPORACAO', 'RASCUNHO', 'ALTERACAO', 'TRANSFERENCIA', 'RETORNO', 'RETIRADA', 'DESINCORPORACAO'].includes(i.action))
+      .sort((a, b) => a.quando.localeCompare(b.quando)).map(i => ({ action: i.action, quando: i.quando, data: i.data || {} }));
   }
-  for (const b of bens) if (_filaStatus[b.id] && b.status !== 'BAIXADO') b.status = _filaStatus[b.id];
+  if (!_filaStatus.length) return bens;
+  const porId = {};
+  bens.forEach(b => { porId[b.id] = b; });
+  for (const { action, quando, data: d } of _filaStatus) {
+    if (action === 'INCORPORACAO' || action === 'RASCUNHO') {
+      if (!d.id) continue;
+      const status = d.status || (action === 'RASCUNHO' ? 'RASCUNHO' : 'ATIVO');
+      if (!porId[d.id]) { porId[d.id] = { _soFila: true, criado_em: quando }; bens.push(porId[d.id]); }
+      const b = porId[d.id];
+      if (b._soFila || !b.status || b.status === 'RASCUNHO') { const { data, ...resto } = d; Object.assign(b, resto, { status }); }
+      continue;
+    }
+    for (const id of [].concat(d.bens_ids || [], d.bem_id || [])) {
+      const b = porId[id];
+      if (!b || b.status === 'BAIXADO') continue;
+      if (action === 'ALTERACAO') { const { bem_id, data, ...resto } = d; Object.assign(b, resto); }
+      else if (action === 'TRANSFERENCIA') { b.setor_id = d.setor_destino_id || b.setor_id; b.local_id = d.local_destino_id || b.local_id; }
+      else b.status = { RETORNO: 'ATIVO', RETIRADA: 'FORA DO HOSPITAL', DESINCORPORACAO: 'BAIXADO' }[action];
+    }
+  }
   return bens;
-}
-
-// Apaga a cópia da planilha guardada no celular (a fila fica)
-async function cacheLimpar() {
-  const db = await abrirDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('cache', 'readwrite');
-    tx.objectStore('cache').clear();
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
 }
 
 // ── FILA ─────────────────────────────────────────────────────
@@ -113,6 +117,7 @@ async function filaAdicionar(item) {
     data:    item.data,     // objeto com os dados da operação
     fotos:   item.fotos || [],
     docs:    item.docs   || [],
+    apos:    item.apos   || 0,  // só sobe depois desta hora (tempo do Desfazer)
   };
   return new Promise((resolve, reject) => {
     const tx = db.transaction('fila', 'readwrite');
@@ -145,7 +150,7 @@ async function filaAtualizar(id, campos) {
     if (!item) return resolve(null);
     Object.assign(item, campos);
     store.put(item);
-    tx.oncomplete = () => { if (campos.estado) _filaStatus = null; resolve(item); };
+    tx.oncomplete = () => { _filaStatus = null; resolve(item); };
     tx.onerror    = () => reject(tx.error);
   });
 }
@@ -157,6 +162,23 @@ async function filaRemover(id) {
     tx.objectStore('fila').delete(id);
     tx.oncomplete = () => { _filaStatus = null; resolve(); };
     tx.onerror    = () => reject(tx.error);
+  });
+}
+
+// Muda ou apaga (campos = null) só se o item ainda não começou a subir. Numa operação só: não corre com o envio.
+async function filaMudarSeParado(id, campos) {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('fila', 'readwrite'), store = tx.objectStore('fila');
+    let item = null;
+    const q = store.get(id);
+    q.onsuccess = () => {
+      if (!q.result || ['enviando', 'arquivos'].includes(q.result.estado)) return;
+      item = q.result;
+      if (campos) store.put(Object.assign(item, campos)); else store.delete(id);
+    };
+    tx.oncomplete = () => { _filaStatus = null; resolve(item); };
+    tx.onerror = () => reject(tx.error);
   });
 }
 

@@ -10,6 +10,7 @@ let _subgruposCached = [];
 let _timeoutBusca = null;
 let _lancPendBens = new Set(); // bens com algum lançamento pendente no Wareline
 let _eventosBem = {};          // bem_id → [[tipo, dia], ...] (filtro de movimentação e data)
+let _cadastradoEm = {};        // bem_id → quando foi incorporado (ms), para "Mais recentes"
 let _buscaMovs = [];           // tipos de movimentação marcados no filtro
 
 async function carregarCacheBusca() {
@@ -20,7 +21,13 @@ async function carregarCacheBusca() {
   _gruposCached    = (await cacheLer('grupos'))    || [];
   _subgruposCached = (await cacheLer('subgrupos')) || [];
   _lancPendBens = new Set((await lancPendentes()).map(x => x.bem.id));
-  _eventosBem = _eventosDosBens(_bensCached, (await cacheLer('movimentacoes')) || []);
+  const movs = (await cacheLer('movimentacoes')) || [];
+  _eventosBem = _eventosDosBens(_bensCached, movs);
+  const quando = v => { const n = v ? new Date(v).getTime() : 0; return isNaN(n) ? 0 : n; };
+  _cadastradoEm = {};
+  movs.forEach(m => { if (m.tipo === 'INCORPORACAO') _cadastradoEm[m.bem_id] = Math.max(_cadastradoEm[m.bem_id] || 0, quando(m.criado_em)); });
+  _bensCached.forEach(b => { if (!_cadastradoEm[b.id]) _cadastradoEm[b.id] = quando(b.criado_em); });
+  _mostrarOrdemBusca();
   _popularFiltros();
   const campo = document.getElementById('campo-busca');
   if (campo) _executarBusca(campo.value);
@@ -48,6 +55,15 @@ function _popularFiltros() {
 }
 
 function _inativo(i) { return i.ativo === false || String(i.ativo).toUpperCase() === 'FALSE'; }
+
+// Ordem da lista: mais recentes primeiro ou alfabética (fica guardada no aparelho)
+const _buscaRecentes = () => localStorage.getItem('busca_ordem') !== 'az';
+function _mostrarOrdemBusca() { _setText('busca-ordem', _buscaRecentes() ? 'Mais recentes primeiro' : 'Ordem de A a Z'); }
+function trocarOrdemBusca() {
+  localStorage.setItem('busca_ordem', _buscaRecentes() ? 'az' : 'recentes');
+  _mostrarOrdemBusca();
+  _executarBusca(document.getElementById('campo-busca')?.value || '');
+}
 
 function buscar(texto) {
   clearTimeout(_timeoutBusca);
@@ -80,7 +96,7 @@ function _resultadosBusca(texto) {
   }
   const ultimo = b => achados[b.id][achados[b.id].length - 1][1];
   resultados = texto ? ordenarPorBusca(resultados, texto)
-    : resultados.slice().sort((a, b) => (comMov ? ultimo(b).localeCompare(ultimo(a)) : 0)
+    : resultados.slice().sort((a, b) => (comMov ? ultimo(b).localeCompare(ultimo(a)) : _buscaRecentes() ? _cadastradoEm[b.id] - _cadastradoEm[a.id] : 0)
       || normalizar(a.descricao).localeCompare(normalizar(b.descricao)));
   return { resultados, achados, resumo: comMov ? _buscaResumoMov(de, ate) : '' };
 }

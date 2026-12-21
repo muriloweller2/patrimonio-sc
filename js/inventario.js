@@ -537,7 +537,7 @@ async function _invCriarRascunho(leituraId) {
     status: 'RASCUNHO', data: diaLocal(),
   }, { silencioso: true });
   await _invGravarLeitura(inv, { ...l, observacao: 'rascunho criado' });
-  mostrarToast('Rascunho criado: complete em Pendências', 'ok');
+  mostrarToast('Rascunho criado: complete em Mais → Rascunhos', 'ok');
   _invRender();
 }
 

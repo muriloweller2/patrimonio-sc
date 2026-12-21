@@ -242,7 +242,7 @@ function _rota(action, data, quem, email) {
       case 'salvarResponsavelFinanceiro': return (salvarCadastroItem('ResponsaveisFinanceiro', data, quem));
       case 'salvarPessoa':       return (salvarPessoa(data, quem));
 
-      // ── Fila de pendências (envio manual) ──
+      // ── Fila de pendências (envio automático) ──
       case 'enviarFila':         return (processarFila(data, quem));
 
       // ── Retiradas (código sequencial do servidor) ──
@@ -271,6 +271,8 @@ function _rota(action, data, quem, email) {
 
       // ── Lançamentos no Wareline e cópia de segurança ──
       case 'marcarLancamentos':  return (marcarLancamentos(data, quem));
+      case 'conferirDados':      return (conferirDados(quem));
+      case 'resolverDivergencia': return (resolverDivergencia(data || {}, quem));
       case 'fazerBackup':        return ({ ok: true, backup: fazerBackup() });
       case 'configurarBackup':   return ({ ok: true, backup: configurarBackup(data.ativo === true) });
 
@@ -294,7 +296,7 @@ function _rota(action, data, quem, email) {
 let _PERFIL = '';
 const PERFIL_NOME = { ADMIN: 'Administrador', OPERADOR: 'Operador', CONSULTA: 'Consulta' };
 const ACOES_CONSULTA = ['carregarTudo', 'lerInventarioItens', 'baixarArquivo', 'statusTermo', 'novidadesTermos'];
-const ACOES_OPERADOR = ['enviarFila', 'uploadArquivo', 'organizarPlanilha', 'gerarCodigoRetirada', 'gerarLinkAssinatura', 'registrarAssinatura',
+const ACOES_OPERADOR = ['enviarFila', 'conferirDados', 'uploadArquivo', 'organizarPlanilha', 'gerarCodigoRetirada', 'gerarLinkAssinatura', 'registrarAssinatura',
   'criarTermoRetirada', 'criarTermoDoacao', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos'];
 // Empresas e pessoas surgem no meio de uma retirada: o operador cria, mas não renomeia nem desativa
 const ACOES_CADASTRO_OPERADOR = { salvarEmpresa: 'Empresas', salvarTransportadora: 'Transportadoras', salvarResponsavelFinanceiro: 'ResponsaveisFinanceiro', salvarPessoa: 'Pessoas' };
@@ -381,10 +383,10 @@ const REGISTRO_NOME = {
   salvarEmpresa: 'Cadastro de empresa', salvarTransportadora: 'Cadastro de transportadora', salvarResponsavelFinanceiro: 'Cadastro de responsável', salvarPessoa: 'Cadastro de pessoa',
   criarTermoRetirada: 'Retirou (termo)', criarTermoDesincorporacao: 'Desincorporou (termo)', criarTermoDoacao: 'Recebeu doação (termo)', estornarDesincorporacao: 'Estornou desincorporação',
   assinarTermo: 'Colheu assinatura', pedirCiencia: 'Pediu ciência', marcarLancamentos: 'Marcou lançamentos',
-  salvarUsuario: 'Usuário do app', fazerBackup: 'Fez cópia de segurança', configurarBackup: 'Mudou a cópia diária', zerarDados: 'Zerou os dados',
+  salvarUsuario: 'Usuário do app', resolverDivergencia: 'Resolveu divergência', fazerBackup: 'Fez cópia de segurança', configurarBackup: 'Mudou a cópia diária', zerarDados: 'Zerou os dados',
 };
 // Não são ações da pessoa (o app faz sozinho) ou já aparecem junto de outra
-const REGISTRO_FORA = ACOES_CONSULTA.concat(['organizarPlanilha', 'uploadArquivo', 'lembrarPessoas', 'gerarCodigoRetirada', 'novoLinkTermo', 'gerarLinkAssinatura', 'registrarAssinatura', 'gerarPdfTermo', 'lerRegistro']);
+const REGISTRO_FORA = ACOES_CONSULTA.concat(['organizarPlanilha', 'conferirDados', 'uploadArquivo', 'lembrarPessoas', 'gerarCodigoRetirada', 'novoLinkTermo', 'gerarLinkAssinatura', 'registrarAssinatura', 'gerarPdfTermo', 'lerRegistro']);
 
 function _registrarAcao(action, data, r, quem) {
   try {
@@ -537,7 +539,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-17b',
+    versao_backend: '2026-12-21a',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -2984,10 +2986,16 @@ function lerLinhaPorId(nomeAba, id) {
 
 function atualizarLinhaPorId(nomeAba, id, campos) {
   const aba = _planilha().getSheetByName(nomeAba);
-  const [header, ...rows] = aba.getDataRange().getValues();
-  const iId = header.indexOf('id');
-  const i = rows.findIndex(r => r[iId] === id);
-  if (i < 0) return false;
+  let header, iId, i;
+  for (let vez = 0; vez < 4; vez++) {
+    const v = aba.getDataRange().getValues();
+    header = v[0]; iId = header.indexOf('id');
+    i = v.slice(1).findIndex(r => r[iId] === id);
+    if (i < 0) return false;
+    // A aba pode ter sido reordenada entre a leitura e agora: confere a linha antes de gravar
+    if (!ABAS_RECENTES.includes(nomeAba) || aba.getRange(i + 2, iId + 1).getValue() === id) break;
+    if (vez === 3) throw new Error('A planilha está sendo organizada: tente de novo');
+  }
   Object.keys(campos).forEach(k => {
     const c = header.indexOf(k);
     if (c >= 0) aba.getRange(i + 2, c + 1).setValue(campos[k]);
@@ -3081,13 +3089,6 @@ function onEdit(e) {
   try {
     if (e.source) _PLANILHA = e.source; // gatilho simples não pode usar openById
     const aba = e.range.getSheet();
-    if (aba.getName() === 'Consulta') {
-      const cel = e.range.getA1Notation();
-      if (!CONSULTA_ENTRADAS.includes(cel) && cel !== 'B3:F3') return;
-      if (cel === 'B4') { aba.getRange('D4').setValue('Todos'); _consultaListaLocais(aba); }
-      _consultaAtualizar(aba);
-      return;
-    }
     if (e.range.getRow() < 2) return;
     // Cadastro: mudou a coluna ativo → desativado desce e fica vermelho; reativado sobe
     if (aba.getName() in USOS_CADASTRO) {
@@ -3380,8 +3381,8 @@ function atualizarVisaoPlanilha(bemIds, forcar) {
     _etapa('nomes e links', () => _atualizarVisaoInterno(bemIds, forcar));
     _etapa('ordem', () => _ordenarBensPorSetor(forcar));
     SpreadsheetApp.flush(); // mostra a aba Bens já pronta, sem esperar as outras
-    try { _etapa('Por setor', () => _porSetorAtualizar(false)); SpreadsheetApp.flush(); } catch (e) { Logger.log('Por setor: ' + e.message); if (_ETAPAS) _ETAPAS.push(e.message); }
-    try { _etapa('Consulta', () => _consultaAtualizar()); } catch (e) { Logger.log('Consulta: ' + e.message); if (_ETAPAS) _ETAPAS.push(e.message); }
+    ABAS_RECENTES.forEach(n => { try { _etapa(n, () => _recentesPrimeiro(n)); } catch (e) { Logger.log(n + ': ' + e.message); if (_ETAPAS) _ETAPAS.push(e.message); } });
+    try { _removerAbasAntigas(); } catch (e) { Logger.log('Abas antigas: ' + e.message); }
     if (bemIds) _etapa('números', () => _normalizarNumerosBens(_abaSS('Bens')));
     SpreadsheetApp.flush();
   } finally {
@@ -3417,6 +3418,47 @@ function _ordenarBensPorSetor(forcarCores) {
     if (forcarCores || String(atual[i][0]).toLowerCase() !== cor) mudar[cor].push(i);
   });
   Object.keys(mudar).forEach(cor => _trechos(mudar[cor]).forEach(([i, n]) => aba.getRange(i + 2, 1, n, ultC).setBackground(cor)));
+}
+
+// Nestas abas, o último registro fica em cima
+const ABAS_RECENTES = ['Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Doacoes'];
+
+// Vale a ordem em que foi registrado: o código (RET-261221-2 = 2ª de 21/12) ou, sem código, o criado_em
+function _ordemRegistro(codigo, criado) {
+  const m = String(codigo || '').match(/-(\d{2})(\d{2})(\d{2})-(\d+)$/);
+  if (m) return Date.UTC(2000 + +m[1], +m[2] - 1, +m[3], 3) + +m[4]; // 3h UTC = meia-noite em Brasília
+  const n = criado ? new Date(criado).getTime() : 0;
+  return isNaN(n) ? 0 : n;
+}
+
+function _recentesPrimeiro(nome) {
+  const aba = _abaSS(nome);
+  if (!aba) return;
+  const n = aba.getLastRow() - 1, nc = aba.getLastColumn();
+  if (n < 2) return;
+  const h = aba.getRange(1, 1, 1, nc).getValues()[0], cQ = h.indexOf('criado_em'), cC = h.indexOf('codigo');
+  if (cQ < 0) return;
+  const quando = aba.getRange(2, cQ + 1, n, 1).getValues(), cods = cC < 0 ? null : aba.getRange(2, cC + 1, n, 1).getValues();
+  const val = quando.map(([q], i) => _ordemRegistro(cods && cods[i][0], q));
+  if (!val.some((v, i) => i && v > val[i - 1])) return; // já está em ordem
+  const lugar = [];
+  val.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i], pos) => { lugar[i] = [pos]; });
+  // Datas em texto e em data misturadas não se ordenam direito: usa uma coluna provisória com a posição de cada linha
+  if (aba.getMaxColumns() < nc + 1) aba.insertColumnAfter(nc);
+  const prov = aba.getRange(2, nc + 1, n, 1);
+  try {
+    prov.setNumberFormat('0').setValues(lugar);
+    aba.getRange(2, 1, n, nc + 1).sort({ column: nc + 1, ascending: true });
+  } finally { prov.clearContent(); }
+}
+
+// As abas automáticas "Consulta" e "Por setor" saíram em 21/12/2026. Só apaga as que o próprio sistema montou.
+function _removerAbasAntigas() {
+  const ss = _planilha();
+  [['Consulta', '🔎 CONSULTA DE BENS'], ['Por setor', 'SETOR']].forEach(([nome, titulo]) => {
+    const aba = ss.getSheetByName(nome);
+    if (aba && String(aba.getRange('A1').getValue()) === titulo) ss.deleteSheet(aba);
+  });
 }
 
 function _atualizarVisaoInterno(bemIds, forcar) {
@@ -3481,7 +3523,7 @@ function _atualizarVisaoInterno(bemIds, forcar) {
 // O app avisa que vai chamar organizarPlanilha logo depois: só anota, sem esperar o agendador do Google (1 min ou mais)
 let _APP_ORGANIZA = false;
 
-// Nomes, links das fotos, ordem, Por setor e Consulta na hora, para o que ficou anotado
+// Nomes, links das fotos, ordem e mais recentes em cima na hora, para o que ficou anotado
 function organizarPlanilha() {
   const props = PropertiesService.getScriptProperties();
   const visao = Object.keys(props.getProperties()).filter(k => k.startsWith('pend_visao_'));
@@ -3569,23 +3611,7 @@ function menuAtivarAtualizacaoAutomatica() {
   SpreadsheetApp.getUi().alert('Pronto: a planilha se atualiza sozinha a cada hora.');
 }
 
-// ─── ABAS DE CONSULTA NA PLANILHA (só fórmulas: se atualizam sozinhas) ───────────
-// Consulta: os mesmos filtros do app (setor, local, grupo, estado, origem, situação) e busca por palavras
-// em qualquer ordem, sem diferenciar maiúsculas nem acentos. Por setor: bens em cascata, setor → local → bem.
-const CONSULTA_COLS = [['patrimonio', 'PATRIMÔNIO'], ['patrimonio_alternativo', 'PLACA ANTIGA'], ['descricao', 'DESCRIÇÃO'],
-  ['SETOR', 'SETOR'], ['LOCAL', 'LOCAL'], ['GRUPO', 'GRUPO'], ['SUBGRUPO', 'SUBGRUPO'], ['estado_conservacao', 'ESTADO'],
-  ['status', 'SITUAÇÃO'], ['_mov', 'MOVIMENTAÇÃO'], ['marca', 'MARCA'], ['modelo', 'MODELO'], ['numero_serie', 'Nº SÉRIE'], ['aquisicao', 'ORIGEM'],
-  ['ORIGEM EMPRESA', 'EMPRESA DE ORIGEM'], ['observacoes', 'OBSERVAÇÕES']];
-const CONSULTA_BUSCA_EM = ['patrimonio', 'patrimonio_alternativo', 'descricao', 'SETOR', 'LOCAL', 'GRUPO', 'SUBGRUPO',
-  'marca', 'modelo', 'numero_serie', 'observacoes', 'ORIGEM EMPRESA'];
-
-const CONSULTA_ENTRADAS = ['B3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5', 'B6', 'D6', 'F6'];
-// Opções de "Movimentação" na Consulta: [tipos, precisa ter todos?]
-const CONSULTA_MOVS = {
-  'Incorporação': [['INCORPORACAO']], 'Desincorporação': [['BAIXA']],
-  'Incorporação ou desincorporação': [['INCORPORACAO', 'BAIXA']], 'Incorporação e desincorporação': [['INCORPORACAO', 'BAIXA'], true],
-  'Retirada': [['RETIRADA']], 'Retorno': [['RETORNO']], 'Retirada ou retorno': [['RETIRADA', 'RETORNO']], 'Transferência': [['TRANSFERENCIA']],
-};
+// ─── MOVIMENTAÇÕES POR DATA (usado no Buscar bem) ──────────────────────────────
 const MOV_COM_DATA = ['INCORPORACAO', 'BAIXA', 'RETIRADA', 'RETORNO', 'TRANSFERENCIA'];
 
 // Qualquer data → 'AAAA-MM-DD' no horário de Brasília ('' se não for data)
@@ -3621,29 +3647,9 @@ function _eventosDosBens(bens) {
   return ev;
 }
 
-// Eventos do bem que atendem ao filtro; null = o bem não entra na lista
-function _eventosNoFiltro(evs, tipos, todosOsTipos, de, ate) {
-  const r = (evs || []).filter(([t, d]) => (!tipos.length || tipos.includes(t)) && (!de || d >= de) && (!ate || d <= ate));
-  return !r.length || (todosOsTipos && tipos.some(t => !r.some(x => x[0] === t))) ? null : r;
-}
 const AQ_NOME_PLAN = { COMPRA: 'Compra', DOACAO: 'Doação', COMODATO: 'Comodato' };
 function _semAcento(t) { return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
-function _nomesAtivos(nomeAba, filtro) {
-  return _lerObjs(nomeAba).filter(o => o.nome && o.ativo !== false && String(o.ativo).toUpperCase() !== 'FALSE' && (!filtro || filtro(o)))
-    .map(o => String(o.nome)).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-}
-function _validacaoLista(rng, valores) {
-  rng.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(valores.slice(0, 500), true).setAllowInvalid(true).build());
-}
-// Menu de Local só com os locais do setor escolhido
-function _consultaListaLocais(aba) {
-  const setorNome = String(aba.getRange('B4').getValue() || 'Todos');
-  const setor = _lerObjs('Setores').find(o => o.nome === setorNome);
-  _validacaoLista(aba.getRange('D4'), ['Todos'].concat(_nomesAtivos('Locais', setor ? (o => o.setor_id === setor.id) : null)));
-}
-
-// Script faz a busca (não usa fórmulas: funciona em qualquer idioma da planilha)
 // ─── BUSCA EM TEMPO REAL (janela larga ou barra lateral da planilha) ─────────────────────────
 // Carrega tudo uma vez; a busca e os filtros acontecem no próprio painel, a cada letra.
 
@@ -4085,313 +4091,158 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
   carregar();
 </script></body></html>`;
 
-function menuCriarConsulta() {
-  const ui = SpreadsheetApp.getUi();
-  atualizarVisaoPlanilha(); // nomes de SETOR, LOCAL... na aba Bens e ordem por setor
-  const ss = _planilha();
-  let aba = ss.getSheetByName('Consulta');
-  if (aba) ss.deleteSheet(aba);
-  aba = ss.insertSheet('Consulta', 0);
-  aba.getRange('A1').setValue('🔎 CONSULTA DE BENS').setFontSize(14).setFontWeight('bold').setFontColor('#0F6E56');
-  aba.getRange('A2').setFontColor('#666666').setFontStyle('italic');
-  aba.getRange('A3:F5').setValues([
-    ['Buscar:', '', '', '', '', ''],
-    ['Setor:', 'Todos', 'Local:', 'Todos', 'Grupo:', 'Todos'],
-    ['Estado:', 'Todos', 'Origem:', 'Todas', 'Situação:', 'Todas']]);
-  aba.getRange('B3:F3').merge();
-  ['A3', 'A4', 'C4', 'E4', 'A5', 'C5', 'E5'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
-  ['B3:F3', 'B4', 'D4', 'F4', 'B5', 'D5', 'F5'].forEach(c => aba.getRange(c).setBackground('#FFF8DC'));
-  _validacaoLista(aba.getRange('B4'), ['Todos'].concat(_nomesAtivos('Setores')));
-  _validacaoLista(aba.getRange('F4'), ['Todos'].concat(_nomesAtivos('Grupos')));
-  _validacaoLista(aba.getRange('B5'), ['Todos'].concat(ESTADOS_OK));
-  _validacaoLista(aba.getRange('D5'), ['Todas', 'Compra', 'Doação', 'Comodato', 'Não informada']);
-  _validacaoLista(aba.getRange('F5'), ['Todas', 'ATIVO', 'FORA DO HOSPITAL', 'RASCUNHO', 'BAIXADO']);
-  _consultaListaLocais(aba);
-  aba.setFrozenRows(8);
-  aba.setColumnWidth(1, 90); aba.setColumnWidth(2, 120); aba.setColumnWidth(3, 260); aba.setColumnWidths(4, 4, 150);
-  aba.protect().setDescription('Lista automática da Consulta').setWarningOnly(true);
-  _consultaFiltroMov(aba);
-  _consultaAtualizar(aba);
-  _porSetorAtualizar(true);
-  ss.setActiveSheet(aba);
-  ui.alert('Pronto ✓', 'Consulta: preencha as células amarelas (busca e filtros, iguais aos do app).\n' +
-    'Por setor: bens em cascata, setor → local → bem.\nA aba Bens fica sempre ordenada por setor → local → número.', ui.ButtonSet.OK);
-}
-
-// Linha 6 da Consulta: movimentação e datas. Também atualiza uma Consulta criada antes deste filtro.
-function _consultaFiltroMov(aba) {
-  if (aba.getRange('A6').getValue() === 'Movimentação:') return;
-  const pt = /^pt/i.test(_planilha().getSpreadsheetLocale() || '');
-  aba.getRange('A2').setValue('Preencha as células amarelas: a lista se refaz sozinha. Busca: palavras em qualquer ordem, sem acentos. ' +
-    'Datas: dia/mês/ano; para um dia só, repita a mesma data em De e Até.');
-  aba.getRange('A6:F6').clearContent().setFontWeight('normal');
-  ['A6', 'C6', 'E6'].forEach(c => aba.getRange(c).setFontWeight('bold').setHorizontalAlignment('right'));
-  ['B6', 'D6', 'F6'].forEach(c => aba.getRange(c).setBackground('#FFF8DC').setHorizontalAlignment('left'));
-  _validacaoLista(aba.getRange('B6'), ['Todas'].concat(Object.keys(CONSULTA_MOVS)));
-  // Planilha em outro idioma trocaria dia e mês: ali a data fica como texto
-  ['D6', 'F6'].forEach(c => {
-    aba.getRange(c).setNumberFormat(pt ? 'dd/MM/yyyy' : '@');
-    if (pt) aba.getRange(c).setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build());
-  });
-  if (aba.getRange('F5').getValue() === 'ATIVO') aba.getRange('F5').setValue('Todas'); // retirados e desincorporados também aparecem
-  aba.getRange(8, 1, 1, CONSULTA_COLS.length).setValues([CONSULTA_COLS.map(c => c[1])])
-    .setFontWeight('bold').setBackground('#0F6E56').setFontColor('#FFFFFF').setWrap(true);
-  aba.setColumnWidth(10, 230); aba.setColumnWidth(15, 150); aba.setColumnWidth(16, 220);
-  try {
-    aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p =>
-      p.setUnprotectedRanges(['B3:F3'].concat(CONSULTA_ENTRADAS.slice(1)).map(c => aba.getRange(c))));
-  } catch (e) {}
-  // Por último: marca que terminou
-  aba.getRange('A6:F6').setValues([['Movimentação:', 'Todas', 'De:', '', 'Até:', '']]);
-}
-
-// Data digitada na Consulta → 'AAAA-MM-DD'; '' vazia; null se não der para entender
-function _consultaDia(v) {
-  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, _planilha().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
-  const t = String(v || '').trim();
-  if (!t) return '';
-  const m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/);
-  if (!m) return null;
-  const a = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), d = new Date(Date.UTC(a, m[2] - 1, m[1]));
-  return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === Number(m[1]) ? d.toISOString().slice(0, 10) : null;
-}
-
-// Contorno vermelho nos desincorporados da lista
-function _consultaBordas(aba, lin, antes) {
-  const nc = CONSULTA_COLS.length, cS = CONSULTA_COLS.findIndex(c => c[0] === 'status');
-  aba.getRange(9, 1, Math.max(lin.length, antes, 1), nc).setBorder(false, false, false, false, false, false);
-  const idx = [];
-  lin.forEach((l, i) => { if (l[cS] === 'BAIXADO') idx.push(i); });
-  if (!idx.length) return;
-  const letra = aba.getRange(1, nc).getA1Notation().replace(/\d/g, '');
-  aba.getRangeList(_trechos(idx).map(([i, q]) => 'A' + (9 + i) + ':' + letra + (8 + i + q)))
-    .setBorder(true, true, true, true, null, true, '#D93025', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
-}
-
-// Refaz a lista da Consulta com os filtros escolhidos
-function _consultaAtualizar(aba) {
-  aba = aba || _abaSS('Consulta');
-  if (!aba) return;
-  _consultaFiltroMov(aba);
-  const [[busca], [setor, , local, , grupo], [estado, , origem, , situacao], [mov, , deTxt, , ateTxt]] =
-    [aba.getRange('B3').getValues()[0], ...aba.getRange('B4:F6').getValues()];
-  const todos = v => !v || v === 'Todos' || v === 'Todas';
-  const origemCod = { 'Compra': 'COMPRA', 'Doação': 'DOACAO', 'Comodato': 'COMODATO', 'Não informada': '' }[origem];
-  const palavras = _semAcento(busca).split(/\s+/).filter(Boolean);
-  const bens = _lerObjs('Bens').filter(b => b.id);
-  bens.forEach(b => COLS_PAT.forEach(k => { if (b[k] !== '' && b[k] != null) b[k] = _pat(b[k]); }));
-  const [tipos, juntas] = CONSULTA_MOVS[mov] || [[]];
-  let de = _consultaDia(deTxt), ate = _consultaDia(ateTxt);
-  const dataRuim = de === null || ate === null;
-  if (de && ate && de > ate) [de, ate] = [ate, de];
-  const evs = _eventosDosBens(bens), comMov = tipos.length || de || ate;
-  bens.forEach(b => {
-    const l = comMov ? _eventosNoFiltro(evs[b.id], tipos, juntas, de, ate) : evs[b.id].slice(-1); // sem filtro: a última
-    b._mov = l && l.map(([t, d]) => MOV_NOMES[t] + ' ' + d.split('-').reverse().join('/')).join(' · ');
-  });
-  const lin = bens.filter(b => b._mov !== null &&
-    (todos(setor) || b.SETOR === setor) && (todos(local) || b.LOCAL === local) && (todos(grupo) || b.GRUPO === grupo) &&
-    (todos(estado) || b.estado_conservacao === estado) && (todos(situacao) || b.status === situacao) &&
-    (todos(origem) || String(b.aquisicao || '') === origemCod) &&
-    (!palavras.length || (txt => palavras.every(p => txt.includes(p)))(_semAcento(CONSULTA_BUSCA_EM.map(k => k === 'patrimonio' ? (b[k] || SEM_NUM) : b[k]).join(' ')))))
-    .sort((a, b) => (a.SETOR ? 0 : 1) - (b.SETOR ? 0 : 1) || _cmpTexto(String(a.SETOR), String(b.SETOR)) ||
-      _cmpTexto(String(a.LOCAL), String(b.LOCAL)) || _cmpTexto(String(a.patrimonio), String(b.patrimonio)))
-    .map(b => CONSULTA_COLS.map(([k]) => k === 'aquisicao' ? (AQ_NOME_PLAN[b[k]] || '')
-      : (b[k] == null || b[k] === '') ? (k === 'patrimonio' ? SEM_NUM : '') : COLS_PAT.includes(k) ? _pat(b[k]) : String(b[k])));
-  const nc = CONSULTA_COLS.length, antes = Math.max(aba.getLastRow() - 8, 0);
-  aba.getRange('A7').setValue('Encontrados: ' + lin.length + (dataRuim ? ' — ⚠ data não entendida: use dia/mês/ano (ex.: 01/07/2026)' : '')).setFontWeight('bold');
-  if (!lin.length) {
-    if (antes) aba.getRange(9, 1, antes, nc).clearContent();
-    _consultaBordas(aba, lin, antes);
-    aba.getRange('A9').setValue('Nenhum bem encontrado');
-    return;
-  }
-  // Grava só do primeiro ao último bem diferente do que já está na tela
-  const velho = antes ? aba.getRange(9, 1, antes, nc).getValues() : [];
-  const igual = (i, j) => velho[i] && velho[i].every((v, k) => String(v) === String(lin[j][k]));
-  let ini = 0, fim = lin.length;
-  while (ini < fim && igual(ini, ini)) ini++;
-  if (antes === lin.length) while (fim > ini && igual(fim - 1, fim - 1)) fim--;
-  if (antes > lin.length) aba.getRange(9 + lin.length, 1, antes - lin.length, nc).clearContent();
-  if (ini === fim && antes === lin.length) return;
-  _garantirLinhas(aba, lin.length + 8);
-  _consultaBordas(aba, lin, antes);
-  if (ini === fim) return;
-  aba.getRange(9 + ini, 1, fim - ini, 2).setNumberFormat('@');
-  aba.getRange(9 + ini, 1, fim - ini, nc).setValues(lin.slice(ini, fim));
-}
-
-// Aba "Por setor": cascata setor → local → bens, com todas as colunas do bem (ativos e fora do hospital).
-// Setores e locais em ordem alfabética; dentro do local, por número (os sem número ficam no fim).
-const POR_SETOR_COLS = [ // [título, campo, largura]
-  ['SETOR', '', 190], ['LOCAL', '', 190], ['PATRIMÔNIO', 'patrimonio', 150], ['PATRIMÔNIO ALT.', 'patrimonio_alternativo', 135],
-  ['DESCRIÇÃO', 'descricao', 280], ['GRUPO', 'GRUPO', 160], ['SUBGRUPO', 'SUBGRUPO', 160], ['ESTADO', 'estado_conservacao', 90],
-  ['SITUAÇÃO', 'status', 140], ['MARCA', 'marca', 120], ['MODELO', 'modelo', 120], ['Nº SÉRIE', 'numero_serie', 130],
-  ['VALOR (R$)', 'valor', 100], ['ORIGEM', 'aquisicao', 100], ['EMPRESA DE ORIGEM', 'ORIGEM EMPRESA', 170],
-  ['WARELINE', 'lancado_wareline', 100], ['CADASTRADO EM', 'criado_em', 135], ['OBSERVAÇÕES', 'observacoes', 260],
-  ['FOTOS', 'FOTOS', 120], ['DOCUMENTOS', 'DOCUMENTOS', 150]];
-
-function _porSetorTexto(b, campo) {
-  const v = b[campo];
-  if (campo === 'patrimonio') return _numTxt(v);
-  if (campo === 'lancado_wareline') return _usado(v) ? 'LANÇADO' : 'PENDENTE';
-  if (v === null || v === undefined || v === '') return '';
-  if (campo === 'patrimonio_alternativo') return _pat(v);
-  if (campo === 'aquisicao') return (AQ_NOME_PLAN[v] || String(v)).toUpperCase();
-  if (campo === 'valor' && typeof v === 'number') return v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  if (v instanceof Date || (campo === 'criado_em' && String(v).length > 10)) {
-    const d = new Date(v);
-    // Horário de Brasília (UTC-3) na conta: chamar o Google a cada bem é lento
-    return isNaN(d) ? String(v) : new Date(d.getTime() - 10800000).toISOString().slice(0, 10).split('-').reverse().join('/');
-  }
-  if (campo === 'criado_em') return String(v).split('-').reverse().join('/');
-  return String(v);
-}
-
-// Monta as linhas da cascata: { tipo: 'setor' | 'local' | 'bem' | 'faixa', quem (identifica a linha), vals, bem }
-function _porSetorLinhas(bens) {
-  const nc = POR_SETOR_COLS.length, vazia = () => new Array(nc).fill('');
-  const ord = (a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || _cmpTexto(a, b);
-  const qtd = n => n + (n === 1 ? ' bem' : ' bens');
-  const arv = {};
-  bens.forEach(b => {
-    const s = String(b.SETOR || ''), l = String(b.LOCAL || '');
-    ((arv[s] = arv[s] || {})[l] = arv[s][l] || []).push(b);
-  });
-  const linhas = [];
-  Object.keys(arv).sort(ord).forEach((s, i) => {
-    if (i) linhas.push({ tipo: 'faixa', quem: 'F:' + s, vals: vazia() });
-    const locais = Object.keys(arv[s]).sort(ord), cabS = vazia();
-    cabS[0] = s || '(SEM SETOR)';
-    cabS[2] = qtd(locais.reduce((t, l) => t + arv[s][l].length, 0));
-    linhas.push({ tipo: 'setor', quem: 'S:' + s, vals: cabS });
-    locais.forEach(l => {
-      const cabL = vazia();
-      cabL[1] = l || '(SEM LOCAL)'; cabL[2] = qtd(arv[s][l].length);
-      linhas.push({ tipo: 'local', quem: 'L:' + s + '/' + l, vals: cabL });
-      arv[s][l].sort((x, y) => ord(_pat(x.patrimonio), _pat(y.patrimonio)) || ord(String(x.descricao || ''), String(y.descricao || '')))
-        .forEach(b => linhas.push({ tipo: 'bem', quem: 'B:' + b.id, bem: b, vals: POR_SETOR_COLS.map(([, k]) => k && k !== 'FOTOS' && k !== 'DOCUMENTOS' ? _porSetorTexto(b, k) : '') }));
-    });
-  });
-  return linhas;
-}
-
 function _garantirLinhas(aba, n) { if (aba.getMaxRows() < n) aba.insertRowsAfter(aba.getMaxRows(), n - aba.getMaxRows()); }
 
-// Resumo curto do conteúdo de uma linha (para saber se mudou)
-function _resumo(t) {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); }
-  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+// ─── CONFERÊNCIA (botão Sincronizar) ──────────────────────────────────────────
+// Compara a situação de cada bem com os registros de retirada, retorno e desincorporação.
+// Acerta sozinha só o que não deixa dúvida; o resto volta como lista para a pessoa decidir.
+
+const STATUS_BEM = ['ATIVO', 'FORA DO HOSPITAL', 'BAIXADO', 'RASCUNHO'];
+const STATUS_NOME = { ATIVO: 'Ativo', 'FORA DO HOSPITAL': 'Fora do hospital', BAIXADO: 'Baixado', RASCUNHO: 'Rascunho' };
+
+// Lê os registros uma vez e devolve situacao(bem_id): 'BAIXADO', 'FORA DO HOSPITAL' ou 'ATIVO'
+function _situacaoPelosRegistros() {
+  const ler = n => _abaSS(n) ? _lerObjs(n) : [];
+  const ms = v => { const n = v ? new Date(v).getTime() : 0; return isNaN(n) ? 0 : n; };
+  const rets = {}, dess = {}, fora = new Set(), baixa = new Set(), ultima = {};
+  ler('Retiradas').forEach(r => rets[r.id] = r);
+  ler('Desincorporacoes').forEach(d => dess[d.id] = d);
+  const retItens = ler('RetiradaItens').filter(i => i.id), desItens = ler('DesincorporacaoItens').filter(i => i.id);
+  retItens.forEach(i => { if (!i.retornou_em && rets[i.retirada_id]) fora.add(i.bem_id); });
+  desItens.forEach(i => { if (!i.estornado_em && dess[i.desincorporacao_id] && dess[i.desincorporacao_id].status !== 'ESTORNADA') baixa.add(i.bem_id); });
+  // Baixa antiga, sem documento: vale o histórico
+  ler('Movimentacoes').forEach(m => {
+    if (m.tipo !== 'BAIXA' && m.tipo !== 'ESTORNO_BAIXA') return;
+    const q = ms(m.criado_em || m.data_hora);
+    if (!ultima[m.bem_id] || q >= ultima[m.bem_id].q) ultima[m.bem_id] = { q, tipo: m.tipo };
+  });
+  Object.keys(ultima).forEach(id => { if (ultima[id].tipo === 'BAIXA') baixa.add(id); });
+  return { rets, dess, retItens, desItens, situacao: id => baixa.has(id) ? 'BAIXADO' : fora.has(id) ? 'FORA DO HOSPITAL' : 'ATIVO' };
 }
 
-// Quais linhas já na aba podem ficar onde estão: a maior sequência na mesma ordem da lista nova.
-// velhas e novas: identificação de cada linha. Devolve { indiceVelho: indiceNovo }
-function _linhasQueFicam(velhas, novas) {
-  const pos = {}, visto = {}, pontas = [], antes = {};
-  novas.forEach((q, i) => pos[q] = i);
-  const p = velhas.map(q => { if (!q || pos[q] === undefined || visto[q]) return -1; visto[q] = 1; return pos[q]; });
-  p.forEach((v, i) => {
-    if (v < 0) return;
-    let a = 0, b = pontas.length;
-    while (a < b) { const m = (a + b) >> 1; if (p[pontas[m]] < v) a = m + 1; else b = m; }
-    antes[i] = a ? pontas[a - 1] : -1;
-    pontas[a] = i;
-  });
-  const fica = {};
-  for (let i = pontas.length ? pontas[pontas.length - 1] : -1; i >= 0; i = antes[i]) fica[i] = p[i];
-  return fica;
-}
+function conferirDados(quem) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const corrigidos = [], divs = [];
+    const aba = _abaSS('Bens');
+    const v = aba.getDataRange().getValues(), h = v[0], c = k => h.indexOf(k);
+    const reg = _situacaoPelosRegistros();
+    const gravar = (r, k, val) => { v[r][c(k)] = val; aba.getRange(r + 1, c(k) + 1).setValue(_celPat(k, val)); };
+    const nomeBem = o => `${_numTxt(o.patrimonio)} ${o.descricao || ''}`.trim();
+    const cad = {};
+    ['Setores', 'Locais', 'Grupos', 'Subgrupos'].forEach(n => { cad[n] = {}; _lerObjs(n).forEach(o => { if (o.id) cad[n][o.id] = o; }); });
+    const LIG = [['setor_id', 'Setores', 'SETOR', 'setor'], ['local_id', 'Locais', 'LOCAL', 'local'], ['grupo_id', 'Grupos', 'GRUPO', 'grupo'], ['subgrupo_id', 'Subgrupos', 'SUBGRUPO', 'subgrupo']];
 
-// A última coluna (oculta) guarda quem é cada linha e um resumo dela. Assim, um envio insere, apaga ou
-// regrava só as linhas que mudaram. A aba inteira só é refeita na primeira vez ou quando muda quase tudo.
-function _porSetorAtualizar(criar) {
-  const ss = _planilha();
-  let aba = ss.getSheetByName('Por setor');
-  if (!aba) { if (!criar) return; aba = ss.insertSheet('Por setor', 1); }
-
-  const { fotos, docs } = _linksBens();
-  const bens = _lerObjs('Bens').filter(b => b.id && (b.status === 'ATIVO' || b.status === 'FORA DO HOSPITAL'));
-  const linhas = _porSetorLinhas(bens), nc = POR_SETOR_COLS.length;
-  linhas.forEach(l => {
-    l.links = l.bem ? [fotos[l.bem.id] || [], docs[l.bem.id] || []] : [[], []];
-    l.chave = l.quem + '#' + _resumo(JSON.stringify([l.vals, l.links]));
-  });
-
-  if (aba.getMaxColumns() < nc + 1) aba.insertColumnsAfter(aba.getMaxColumns(), nc + 1 - aba.getMaxColumns());
-  const titulos = POR_SETOR_COLS.map(c => c[0]).concat('chave');
-  const pronta = aba.getRange(1, 1, 1, nc + 1).getValues()[0].join('|') === titulos.join('|');
-
-  if (pronta && !criar && linhas.length && aba.getLastRow() > 1) {
-    const velhas = aba.getRange(2, nc + 1, aba.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
-    const quem = velhas.map(k => k.slice(0, Math.max(k.lastIndexOf('#'), 0)));
-    const fica = _linhasQueFicam(quem, linhas.map(l => l.quem));
-    const chaveNova = {}; // linha nova → chave que já está na aba
-    Object.keys(fica).forEach(i => chaveNova[fica[i]] = velhas[i]);
-    const todas = linhas.map((l, i) => i);
-    const apagar = _trechos(velhas.map((k, i) => i).filter(i => fica[i] === undefined));
-    const inserir = _trechos(todas.filter(i => chaveNova[i] === undefined));
-    const gravar = _trechos(todas.filter(i => chaveNova[i] !== linhas[i].chave));
-    if (Object.keys(fica).length && apagar.length + inserir.length + gravar.length <= 80) {
-      apagar.reverse().forEach(([i, n]) => aba.deleteRows(i + 2, n));
-      inserir.forEach(([i, n]) => {
-        const max = aba.getMaxRows();
-        if (i + 2 > max) aba.insertRowsAfter(max, n); else aba.insertRowsBefore(i + 2, n);
+    const ids = {}, nums = {}, existem = new Set();
+    for (let r = 1; r < v.length; r++) {
+      const o = {}; h.forEach((k, j) => o[k] = v[r][j]);
+      if (!o.id) {
+        if (!_pat(o.patrimonio) && !String(o.descricao || '').trim()) continue;
+        // Linha escrita direto na planilha: vira um bem do sistema (rascunho, se faltar alguma coisa)
+        const faltou = [];
+        LIG.forEach(([k, n, col, rot]) => {
+          if (o[k] || c(k) < 0 || !String(o[col] || '').trim()) return;
+          const pai = n === 'Locais' ? ['setor_id', o.setor_id] : n === 'Subgrupos' ? ['grupo_id', o.grupo_id] : null;
+          const acha = Object.keys(cad[n]).map(i => cad[n][i]).filter(x => _normNome(x.nome) === _normNome(o[col]) && (!pai || x[pai[0]] === pai[1]));
+          if (acha.length === 1) { o[k] = acha[0].id; gravar(r, k, o[k]); } else faltou.push(`${rot}: ${o[col]}`);
+        });
+        o.id = Utilities.getUuid(); gravar(r, 'id', o.id);
+        const st = String(o.status || '').trim().toUpperCase();
+        const completo = _pat(o.patrimonio) && String(o.descricao || '').trim() && LIG.every(([k]) => o[k]) && o.estado_conservacao;
+        o.status = completo && (!st || st === 'ATIVO') ? 'ATIVO' : 'RASCUNHO';
+        gravar(r, 'status', o.status);
+        if (!o.criado_em) { o.criado_em = new Date().toISOString(); gravar(r, 'criado_em', o.criado_em); }
+        if (!o.criado_por) gravar(r, 'criado_por', quem);
+        if (faltou.length && c('observacoes') >= 0) gravar(r, 'observacoes', [o.observacoes, faltou.join(' · ')].filter(Boolean).join(' | '));
+        if (o.status === 'ATIVO') registrarMovimentacao({ bem_id: o.id, tipo: 'INCORPORACAO', detalhes: '{}' }, quem);
+        corrigidos.push(`${nomeBem(o)}: escrito direto na planilha, entrou no app como ${o.status === 'ATIVO' ? 'ativo' : 'rascunho para completar'}`);
+      }
+      existem.add(o.id);
+      if (ids[o.id]) { divs.push({ tipo: 'aviso', texto: `${nomeBem(o)}: a linha está repetida na aba Bens (linhas ${ids[o.id]} e ${r + 1}). Apague a que sobra.` }); continue; }
+      ids[o.id] = r + 1;
+      [...new Set([_pat(o.patrimonio), _pat(o.patrimonio_alternativo)].filter(Boolean))].forEach(n => {
+        if (nums[n]) divs.push({ tipo: 'aviso', texto: `Número ${n} está em dois bens: "${nums[n]}" e "${o.descricao || ''}". Corrija pela ficha do bem.` });
+        else nums[n] = String(o.descricao || '');
       });
-      gravar.forEach(([i, n]) => _porSetorGravar(aba, linhas, i, n));
-      return;
+
+      // Situação
+      const limpo = String(o.status || '').trim().toUpperCase(), pelos = reg.situacao(o.id);
+      if (STATUS_BEM.includes(limpo) ? limpo !== o.status : !limpo) {
+        o.status = limpo || pelos; gravar(r, 'status', o.status);
+        corrigidos.push(`${nomeBem(o)}: situação acertada para ${STATUS_NOME[o.status]}`);
+      }
+      if (o.status !== pelos && !(o.status === 'RASCUNHO' && pelos === 'ATIVO')) {
+        const op = [{ acao: 'registros', rotulo: `Voltar para ${STATUS_NOME[pelos]}` }];
+        if (o.status === 'ATIVO' && pelos === 'FORA DO HOSPITAL') op.unshift({ acao: 'retorno', rotulo: 'O bem voltou: registrar retorno' });
+        const falta = pelos === 'BAIXADO' ? 'Há uma desincorporação registrada e não estornada.' : pelos === 'FORA DO HOSPITAL' ? 'Há uma retirada registrada sem retorno.'
+          : o.status === 'FORA DO HOSPITAL' ? 'Não há retirada em aberto. Se ele saiu mesmo, volte para Ativo e registre a retirada pelo app.'
+          : o.status === 'BAIXADO' ? 'Não há desincorporação registrada. Se foi baixado mesmo, volte para Ativo e desincorpore pelo app.' : '';
+        divs.push({ tipo: 'status', bem_id: o.id, texto: `${nomeBem(o)}: na aba Bens está "${STATUS_NOME[o.status] || o.status}", mas pelos registros é "${STATUS_NOME[pelos]}". ${falta}`, opcoes: op });
+      }
+
+      // Setor, local, grupo e subgrupo que não existem ou não combinam
+      if (o.status !== 'BAIXADO') {
+        const ruins = LIG.filter(([k, n]) => o[k] && !cad[n][o[k]]).map(x => x[3]);
+        if (ruins.length) divs.push({ tipo: 'aviso', texto: `${nomeBem(o)}: ${ruins.join(', ')} não existe mais nos cadastros. Escolha de novo pela ficha do bem.` });
+        else if (cad.Locais[o.local_id] && o.setor_id && cad.Locais[o.local_id].setor_id !== o.setor_id)
+          divs.push({ tipo: 'aviso', texto: `${nomeBem(o)}: o local ${cad.Locais[o.local_id].nome} é de outro setor. Transfira o bem para o lugar certo.` });
+      }
     }
-  }
 
-  aba.clear();
-  aba.getRange(1, 1, 1, nc + 1).setValues([titulos])
-    .setFontWeight('bold').setBackground('#263238').setFontColor('#FFFFFF').setHorizontalAlignment('center').setVerticalAlignment('middle');
-  if (!pronta || criar) { // larguras e linha fixa só na primeira vez
-    aba.setHiddenGridlines(true);
-    aba.setFrozenRows(1);
-    aba.setRowHeight(1, 30);
-    POR_SETOR_COLS.forEach((c, i) => aba.setColumnWidth(i + 1, c[2]));
-    aba.hideColumns(nc + 1);
-  }
-  if (!aba.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) aba.protect().setDescription('Lista automática Por setor').setWarningOnly(true);
-  if (!linhas.length) { aba.getRange('A2').setValue('Nenhum bem cadastrado ainda'); return; }
-  _garantirLinhas(aba, linhas.length + 1);
-  _porSetorGravar(aba, linhas, 0, linhas.length);
+    // Retirada: a situação dela depende só dos bens que já voltaram
+    const porRet = {};
+    reg.retItens.forEach(i => (porRet[i.retirada_id] = porRet[i.retirada_id] || []).push(i));
+    Object.keys(porRet).forEach(id => {
+      const r = reg.rets[id], abertos = porRet[id].filter(i => !i.retornou_em).length;
+      const certo = !abertos ? 'RETORNADA' : abertos === porRet[id].length ? 'FORA' : 'PARCIAL';
+      if (!r || r.status === certo || !['FORA', 'PARCIAL', 'RETORNADA', ''].includes(String(r.status || ''))) return;
+      atualizarLinhaPorId('Retiradas', id, { status: certo });
+      corrigidos.push(`${r.codigo}: situação da retirada acertada para ${certo}`);
+    });
+
+    // Itens de bens que foram apagados da planilha
+    [['RetiradaItens', reg.retItens, 'retirada_id', reg.rets, 'A retirada'], ['DesincorporacaoItens', reg.desItens, 'desincorporacao_id', reg.dess, 'A desincorporação']].forEach(([nome, itens, pai, docs, rot]) => {
+      const por = {};
+      itens.filter(i => !existem.has(i.bem_id)).forEach(i => (por[i[pai]] = por[i[pai]] || []).push(i.id));
+      Object.keys(por).forEach(p => divs.push({ tipo: 'orfao', aba: nome, itens: por[p],
+        texto: `${rot} ${(docs[p] || {}).codigo || '(sem registro)'} tem ${por[p].length} bem(ns) que não existe(m) mais na aba Bens.`,
+        opcoes: [{ acao: 'remover', rotulo: 'Tirar da lista' }] }));
+    });
+
+    SpreadsheetApp.flush();
+    _atualizarVisaoSeguro(null); // nomes, ordem e links também entram na conferência
+    return { ok: true, corrigidos: corrigidos.slice(0, 100), divergencias: divs.slice(0, 100), total: divs.length, bens: existem.size };
+  } finally { lock.releaseLock(); }
 }
 
-// Grava as linhas i até i+n (já existentes na aba), com cores e links
-function _porSetorGravar(aba, linhas, i, n) {
-  // Em partes: se o tempo do Google acabar no meio, a próxima vez continua de onde parou
-  if (n > 1500) { for (let k = 0; k < n; k += 1500) { _porSetorGravar(aba, linhas, i + k, Math.min(1500, n - k)); SpreadsheetApp.flush(); } return; }
-  const nc = POR_SETOR_COLS.length, parte = linhas.slice(i, i + n), l0 = i + 2;
-  aba.getRange(l0, 1, n, nc).setNumberFormat('@').setValues(parte.map(l => l.vals))
-    .setBackground('#FFFFFF').setFontColor('#202124').setFontWeight('normal').setVerticalAlignment('middle')
-    .setBorder(true, true, true, true, null, true, '#D0D7D4', SpreadsheetApp.BorderStyle.SOLID);
-
-  const cS = POR_SETOR_COLS.findIndex(c => c[1] === 'status') + 1, ultima = String.fromCharCode(64 + nc);
-  const onde = teste => parte.map((l, k) => teste(l) ? l0 + k : 0).filter(Boolean);
-  const lista = (nums, a1, fn) => { if (nums.length) fn(aba.getRangeList(nums.map(a1))); };
-  const linha = r => `A${r}:${ultima}${r}`;
-  lista(onde(l => l.tipo === 'setor'), linha, x => x.setBackground('#0F6E56').setFontColor('#FFFFFF').setFontWeight('bold'));
-  lista(onde(l => l.tipo === 'local'), linha, x => x.setBackground('#D5EAE2').setFontColor('#0B4A3A').setFontWeight('bold'));
-  lista(onde(l => l.tipo === 'faixa'), linha, x => x.setBackground('#B7B7B7').setFontColor('#B7B7B7'));
-  lista(onde(l => l.bem && l.bem.status === 'FORA DO HOSPITAL'), r => String.fromCharCode(64 + cS) + r, x => x.setFontColor('#C2410C'));
-  lista(onde(l => l.bem && !_pat(l.bem.patrimonio)), r => 'C' + r, x => x.setFontColor('#B3261E'));
-
-  if (parte.some(l => l.links[0].length || l.links[1].length)) {
-    const vazio = _richLinks('', []);
-    aba.getRange(l0, nc - 1, n, 2).setRichTextValues(parte.map(l => [l.links[0].length ? _richLinks('FOTO', l.links[0]) : vazio,
-      l.links[1].length ? _richLinks('DOCUMENTO', l.links[1]) : vazio]));
-  }
-  aba.getRange(l0, nc + 1, n, 1).setNumberFormat('@').setValues(parte.map(l => [l.chave])); // por último: marca a linha como pronta
-}
-
-function menuPorSetor() {
-  atualizarVisaoPlanilha();
-  _porSetorAtualizar(true);
-  const ss = _planilha();
-  ss.setActiveSheet(ss.getSheetByName('Por setor'));
-  ss.toast('Aba Por setor atualizada ✓');
+// Decisão da pessoa sobre uma divergência. Confere tudo de novo antes de gravar (só administrador)
+function resolverDivergencia(d, quem) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (d.tipo === 'orfao') {
+      if (!['RetiradaItens', 'DesincorporacaoItens'].includes(d.aba) || d.acao !== 'remover') return { ok: false, erro: 'Opção inválida' };
+      const bens = new Set(_lerObjs('Bens').map(b => b.id)), tirar = new Set(d.itens || []);
+      const aba = _abaSS(d.aba), v = aba.getDataRange().getValues(), cI = v[0].indexOf('id'), cB = v[0].indexOf('bem_id');
+      for (let r = v.length - 1; r >= 1; r--) if (v[r][cI] && tirar.has(v[r][cI]) && !bens.has(v[r][cB])) aba.deleteRow(r + 1);
+      return { ok: true };
+    }
+    if (d.tipo !== 'status') return { ok: false, erro: 'Opção inválida' };
+    const { rowIndex, bem } = encontrarBem(d.bem_id);
+    if (!bem) return { ok: false, erro: 'Bem não encontrado' };
+    const pelos = _situacaoPelosRegistros().situacao(bem.id);
+    const aba = _abaSS('Bens'), col = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].indexOf('status') + 1;
+    if (d.acao === 'retorno') {
+      if (bem.status !== 'ATIVO' || pelos !== 'FORA DO HOSPITAL') return { ok: false, erro: 'A situação deste bem mudou: sincronize de novo' };
+      aba.getRange(rowIndex, col).setValue(pelos);
+      SpreadsheetApp.flush();
+      return salvarRetorno({ bem_id: bem.id, observacoes: 'Retorno confirmado na conferência' }, quem);
+    }
+    if (d.acao !== 'registros') return { ok: false, erro: 'Opção inválida' };
+    aba.getRange(rowIndex, col).setValue(pelos);
+    return { ok: true };
+  } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
 }
 
 // ─── LANÇAMENTOS NO WARELINE ──────────────────────────────────────────────────
@@ -4769,7 +4620,7 @@ function limparOrfaos() {
 // ─── ABAS VISÍVEIS (escolher, esconder, mostrar; com senha opcional) ─────────────
 // A senha só protege estas opções do menu. Quem pode editar a planilha ainda consegue
 // reexibir uma aba por Ver → Abas ocultas: a proteção de verdade é não dar acesso de edição.
-const ABAS_PRINCIPAIS = ['Consulta', 'Por setor', 'Bens', 'Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Doacoes', 'Inventarios',
+const ABAS_PRINCIPAIS = ['Bens', 'Movimentacoes', 'Retiradas', 'Desincorporacoes', 'Doacoes', 'Inventarios',
   'Setores', 'Locais', 'Grupos', 'Subgrupos', 'Empresas', 'Pessoas'];
 
 function _hashSenha(t) {
@@ -4876,8 +4727,6 @@ function onOpen() {
     .addSeparator()
     .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
-    .addItem('🔎 Criar abas Consulta e Por setor', 'menuCriarConsulta')
-    .addItem('📊 Atualizar aba Por setor', 'menuPorSetor')
     .addSeparator()
     .addItem('💾 Fazer cópia de segurança agora', 'menuBackupAgora')
     .addItem('💾 Ligar cópia de segurança diária', 'menuBackupDiario')

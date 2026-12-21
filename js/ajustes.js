@@ -192,7 +192,7 @@ async function _renderAjustes() {
       <div class="aj-linha"><span class="aj-texto"><span>Última sincronização</span></span>
         <b>${ultima ? new Date(ultima).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nunca'}</b></div>
       <button class="btn-primario w100" onclick="_ajSincronizar(this)">${ic('sincronizar')} Sincronizar agora</button>
-      ${_ajToggle('so_wifi', 'Enviar só no Wi-Fi', 'Bloqueia o envio das pendências nos dados móveis')}
+      ${_ajToggle('so_wifi', 'Enviar só no Wi-Fi', 'Nos dados móveis, guarda no celular e espera o Wi-Fi')}
       <div class="aj-linha"><span class="aj-texto"><span>Aguardando envio</span></span>
         <b>${fila.length}${comErro ? ` · <span class="aj-erro">${comErro} com erro</span>` : ''}</b></div>
       <div style="display:flex;gap:8px">
@@ -323,7 +323,7 @@ async function _ajSincronizar(btn) {
 
 async function _ajReenviarErros() {
   const ids = (await filaListar()).filter(i => i.estado === 'erro').map(i => i.id);
-  if (ids.length) await _processarEnvio(ids);
+  if (ids.length && podeEnviarAgora()) await _processarEnvio(ids);
   _renderAjustes();
 }
 
@@ -368,6 +368,7 @@ function _ajImportarBackup() {
       if (!confirm(`Importar ${novos.length} item(s) para a fila? (${json.fila.length - novos.length} já estão nela)`)) return;
       for (const i of novos) await filaAdicionar(i);
       await _atualizarBadgePendencias();
+      _autoAgendar(500);
       mostrarToast(`${novos.length} item(s) importado(s)`, 'ok');
       _renderAjustes();
     } catch (e) { mostrarToast('Backup inválido: ' + e.message, 'erro'); }

@@ -51,12 +51,12 @@
       <button class="nav-btn nav-btn-acao" data-tela="acao" onclick="abrirMenuAcao()" title="Nova operação">
         <span class="nav-acao-circulo">➕</span>
       </button>
-      <button class="nav-btn" data-tela="pendencias" onclick="navegar('pendencias')">
-        <span class="nav-icone">📤<span id="badge-pendencias" class="badge oculto">0</span></span>
-        <span class="nav-rotulo">Enviar</span>
+      <button class="nav-btn" data-tela="fora-hospital" onclick="iniciarForaHospital()">
+        <span class="nav-icone">🚚</span>
+        <span class="nav-rotulo">Retiradas</span>
       </button>
       <button class="nav-btn" data-tela="mais" onclick="navegar('mais')">
-        <span class="nav-icone">☰</span>
+        <span class="nav-icone">☰<span id="badge-pendencias" class="badge oculto">0</span></span>
         <span class="nav-rotulo">Mais</span>
       </button>
     </nav>
@@ -85,7 +85,7 @@
         <a href="#" onclick="navegar('relatorios')" class="menu-item" data-tela="relatorios">📊 Relatórios</a>
         <a href="#" onclick="iniciarCadastros()" class="menu-item" data-tela="cadastros">🗂️ Cadastros</a>
         <hr>
-        <a href="#" onclick="navegar('pendencias')" class="menu-item" data-tela="pendencias">
+        <a href="#" onclick="navegar('pendencias')" class="menu-item oculto" id="menu-pendencias" data-tela="pendencias">
           📤 Pendências <span id="badge-pendencias-lateral" class="badge-inline oculto"></span>
         </a>
         <a href="#" onclick="navegar('ajustes')" class="menu-item" data-tela="ajustes">⚙️ Ajustes</a>
@@ -105,7 +105,7 @@
           <div>
             <h2 id="saudacao">Olá!</h2>
             <p id="data-hoje" class="texto-suave"></p>
-            <button id="btn-sinc" class="btn-sinc" onclick="sincronizar()" title="Buscar dados novos da planilha">🔄<span>Sincronizar</span></button>
+            <button id="btn-sinc" class="btn-sinc" onclick="sincronizar()" title="Enviar o que falta, conferir e buscar o que há de novo na planilha">🔄<span>Sincronizar</span></button>
           </div>
           <div class="cabecalho-acoes">
             <button onclick="abrirNotificacoes()" class="btn-icone sino" title="Notificações">🔔<span id="sino-badge" class="sino-badge oculto"></span></button>
@@ -197,6 +197,7 @@
           <div>
             <h2>Bens</h2>
             <p id="busca-contagem" class="texto-suave"></p>
+            <button id="busca-ordem" class="busca-ordem" onclick="trocarOrdemBusca()" title="Trocar a ordem da lista">Mais recentes primeiro</button>
           </div>
           <div class="cabecalho-acoes">
             <button id="btn-filtros" class="btn-quadrado" onclick="toggleFiltrosAvancados()" title="Filtros">🎚️<span id="filtros-ativos" class="badge-ponto oculto"></span></button>
@@ -278,12 +279,13 @@
       <!-- Tela: Pendências -->
       <section id="tela-pendencias" class="tela-app">
         <div class="pagina-cabecalho">
-          <div class="ficha-cab-txt"><span class="texto-suave">Enviar para a planilha</span><h2>Pendências</h2></div>
+          <button onclick="voltarTela('inicio')" class="btn-icone">←</button>
+          <div class="ficha-cab-txt"><span class="texto-suave">Ainda não chegou à planilha</span><h2>Pendências</h2></div>
         </div>
+        <p id="pend-motivo" class="form-intro"></p>
         <div class="pendencias-acoes pend-acoes">
-          <button class="btn-secundario" onclick="marcarTodos()" id="btn-marcar-todos">Marcar todos</button>
-          <button class="btn-primario btn-enviar-fila" id="btn-enviar-selecionados" onclick="enviarSelecionados()">
-            Enviar selecionados
+          <button class="btn-primario btn-enviar-fila" id="btn-enviar-selecionados" onclick="enviarAgora()">
+            Enviar agora
           </button>
         </div>
         <div id="lista-pendencias" class="lista-pendencias">
@@ -296,6 +298,7 @@
         <div class="pagina-cabecalho"><h2>Mais</h2></div>
         <p class="menu-grupo-titulo">Acompanhamento</p>
         <div class="menu-grupo">
+          <button class="menu-linha oculto" id="mais-pendencias" onclick="navegar('pendencias')"><span class="menu-linha-ic c-laranja">📤</span><span class="menu-linha-txt">Pendências</span><span class="pill oculto" id="mais-cont-pend"></span></button>
           <button class="menu-linha" onclick="iniciarForaHospital()"><span class="menu-linha-ic c-laranja">🚚</span><span class="menu-linha-txt">Retiradas</span><span class="pill oculto" id="mais-cont-fora"></span></button>
           <button class="menu-linha" onclick="iniciarListaDoacoes()"><span class="menu-linha-ic c-verde">📦</span><span class="menu-linha-txt">Doações recebidas</span></button>
           <button class="menu-linha" onclick="navegar('wareline')"><span class="menu-linha-ic c-azul">🧾</span><span class="menu-linha-txt">Lançamentos</span><span class="pill oculto" id="mais-cont-lanc"></span></button>

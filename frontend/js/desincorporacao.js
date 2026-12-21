@@ -83,15 +83,15 @@ function _desColetarCiencia() { return cienciaColetar('des-ci'); }
 
 // Bens que podem ser desincorporados: só os que já estão na planilha
 async function _desCandidatos() {
-  const naPlanilha = new Set(((await cacheLer('bens')) || []).map(b => b.id));
+  const naPlanilha = new Set(((await cacheLer('bens')) || []).filter(b => !b._soFila).map(b => b.id));
   return (await _retCandidatos()).map(b => ({ ...b, _naPlanilha: naPlanilha.has(b.id) }));
 }
 
 function _desBloqueio(bem) {
-  if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Este bem já está baixado (ou com baixa aguardando envio)';
+  if (bem.status === 'BAIXADO' || bem._baixaPendente) return 'Este bem já está baixado (ou com baixa a caminho da planilha)';
   if (bem.status === 'FORA DO HOSPITAL') return 'Este bem está fora do hospital: registre o retorno antes de desincorporar';
   if (!bem.patrimonio) return 'Este bem está Sem Nº de Patrimônio: coloque o número antes de desincorporar';
-  if (!bem._naPlanilha) return 'Este bem ainda não está na planilha: envie as pendências antes de desincorporar';
+  if (!bem._naPlanilha) return 'Este bem ainda está a caminho da planilha: espere alguns segundos';
   return '';
 }
 
@@ -274,7 +274,7 @@ async function _desSalvarSemTermo() {
   await enfileirar('DESINCORPORACAO', dados, { fotos: await _desFotosTermo(), docs: obterDocsForm() });
   fotosInit('des-fotos'); docsInit('des-docs');
   _des.bens = [];
-  mostrarToast('Desincorporação salva ✓ · envie pelas Pendências', 'ok');
+  mostrarToast('Desincorporação salva ✓', 'ok');
   navegar('inicio');
 }
 
@@ -286,7 +286,7 @@ async function _desGerarTermo() {
   const euNome = document.getElementById('des-eu-nome')?.value.trim() || '';
   if (euAssino && !euNome) { mostrarToast('Informe o nome do responsável pelo patrimônio', 'erro'); return; }
   if (!navigator.onLine) { mostrarToast('Sem internet: use "Registrar sem termo"', 'erro'); return; }
-  if (await bemComPendencia(_des.bens.map(b => b.id))) { mostrarToast('Este bem tem envio pendente: envie as Pendências antes de gerar o termo', 'erro'); return; }
+  if (!(await esperarPendencias(_des.bens.map(b => b.id)))) { mostrarToast('Um registro anterior deste bem ainda não chegou à planilha: veja em Pendências', 'erro'); return; }
   const docs = obterDocsForm();
   if (docs.length && !_servidorTem('2026-12-10d')) { mostrarToast('Para enviar documentos, atualize o Codigo.gs e toque em Sincronizar', 'erro'); return; }
   if (!ciencia.length && !confirm('Ninguém foi escolhido para dar ciência da desincorporação.\n\nVocê pode adicionar pessoas depois.\n\nGerar o termo mesmo assim?')) {
