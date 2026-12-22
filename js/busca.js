@@ -14,7 +14,7 @@ let _cadastradoEm = {};        // bem_id → quando foi incorporado (ms), para "
 let _buscaMovs = [];           // tipos de movimentação marcados no filtro
 
 async function carregarCacheBusca() {
-  _bensCached      = (await cacheLer('bens'))      || [];
+  _bensCached      = ((await cacheLer('bens')) || []).filter(b => b.status !== 'RASCUNHO'); // rascunho só na tela Rascunhos
   _fotosCached     = (await cacheLer('fotos'))     || [];
   _locaisCached    = (await cacheLer('locais'))    || [];
   _setoresCached   = (await cacheLer('setores'))   || [];
@@ -157,7 +157,7 @@ function _executarBusca(texto) {
 function _buscaPorSituacao(bens) {
   const v = id => document.getElementById(id)?.value;
   if (!v('filtro-setor') && !v('filtro-local')) return '';
-  const q = [['ATIVO', 'ativo'], ['FORA DO HOSPITAL', 'retirado'], ['RASCUNHO', 'rascunho'], ['BAIXADO', 'desincorporado']]
+  const q = [['ATIVO', 'ativo'], ['FORA DO HOSPITAL', 'retirado'], ['BAIXADO', 'desincorporado']]
     .map(([st, n]) => [bens.filter(b => (b.status || 'ATIVO') === st).length, n]).filter(x => x[0]);
   return q.length > 1 ? ' (' + q.map(([k, n]) => `${k} ${n}${k > 1 ? 's' : ''}`).join(', ') + ')' : '';
 }

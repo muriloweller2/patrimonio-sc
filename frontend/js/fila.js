@@ -21,6 +21,7 @@ async function enfileirar(action, dados, opcoesExtra = {}) {
     docs:   opcoesExtra.docs  || [],
     apos:   Date.now() + espera,
   });
+  if (rascunhoGuardado(item)) { navigator.storage?.persist?.().catch(() => {}); _filaRedesenhar(); return item; } // pede ao navegador para não apagar
   await _atualizarBadgePendencias();
   if (!_ACOES_INV.includes(action)) _filaRedesenhar();
   if (!opcoesExtra.silencioso) _mostrarDesfazer(item.id);
@@ -54,6 +55,7 @@ function _filaProntos(itens, forcar, pular = new Set()) {
   const agora = Date.now(), presos = new Set(), ids = [];
   let espera = Infinity;
   for (const i of itens.sort((a, b) => a.quando.localeCompare(b.quando))) {
+    if (rascunhoGuardado(i)) continue;
     const refs = _filaRefs(i), hora = Math.max(i.apos || 0, i.proxima || 0);
     const parado = !!i.parado || pular.has(i.id) || (!forcar && i.estado === 'erro');
     const cedo = !forcar && hora > agora;
@@ -73,7 +75,7 @@ const _soWifiAgora = () => ajuste('so_wifi') && tipoConexao().tipo === 'movel';
 async function autoEnviar() {
   if (_enviando) return; // ao terminar, olha a fila de novo
   if (!navigator.onLine || !APP_CONFIG.BACKEND_URL || !(await authLer())) { await _atualizarBadgePendencias(); return; }
-  if (_soWifiAgora()) { await _atualizarBadgePendencias(); if ((await filaListar()).length) _autoAgendar(60000); return; }
+  if (_soWifiAgora()) { await _atualizarBadgePendencias(); if ((await filaPendentes()).length) _autoAgendar(60000); return; }
   const { ids, espera } = _filaProntos(await filaListar(), false);
   if (ids.length) { await _processarEnvio(ids, true); return; }
   await _atualizarBadgePendencias();
@@ -91,7 +93,7 @@ async function enviarTudo() {
     ids.forEach(id => tentados.add(id));
     await _processarEnvio(ids, true);
   }
-  return (await filaListar()).length;
+  return (await filaPendentes()).length;
 }
 
 // Antes de um termo: o que falta destes bens precisa chegar à planilha primeiro
@@ -165,7 +167,7 @@ async function renderizarPendencias() {
   const lista = document.getElementById('lista-pendencias');
   if (!lista) return;
 
-  const itens = await filaListar();
+  const itens = await filaPendentes();
   const motivo = document.getElementById('pend-motivo');
   if (motivo) motivo.textContent = !itens.length ? '' : !navigator.onLine ? 'Sem internet. Está tudo guardado no celular e sobe sozinho quando a conexão voltar.'
     : _soWifiAgora() ? 'Em Ajustes está marcado para enviar só no Wi-Fi.'
@@ -503,6 +505,7 @@ async function cancelarItemFila(id) {
   if (!(await filaMudarSeParado(id, null))) { mostrarToast('Já está indo para a planilha', 'info'); return; }
   for (const p of posteriores) await filaMudarSeParado(p.id, null);
   _filaRedesenhar();
+  if (_telaAtual() === 'rascunhos') await iniciarRascunhos();
   await renderizarPendencias();
   await _atualizarBadgePendencias();
 }
@@ -510,7 +513,7 @@ async function cancelarItemFila(id) {
 // Só chama a atenção para o que não subiu sozinho: recusado, desfeito, sem internet ou demorando mais que o normal
 let _badgeTimer = null;
 async function _atualizarBadgePendencias() {
-  const itens = await filaListar();
+  const itens = await filaPendentes();
   const lento = i => i.estado !== 'enviando' && i.estado !== 'arquivos' && Date.now() - Math.max(new Date(i.quando).getTime(), i.apos || 0) > 90000;
   const erros = itens.filter(i => i.estado === 'erro'), desfeitos = itens.filter(i => i.parado === 'desfeito');
   const presos = !navigator.onLine ? itens : itens.filter(i => i.estado === 'erro' || i.parado === 'desfeito' || lento(i));

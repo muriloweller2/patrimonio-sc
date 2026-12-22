@@ -539,7 +539,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-22a',
+    versao_backend: '2026-12-22b',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -3674,7 +3674,7 @@ function dadosBuscaRapida() {
       if (!foto[f.bem_id] || o < foto[f.bem_id].o) foto[f.bem_id] = { o, l: String(f.link_editada || f.link_original || '') };
     });
   } catch (e) {}
-  const linhas = _lerObjs('Bens').filter(b => b.id);
+  const linhas = _lerObjs('Bens').filter(b => b.id && b.status !== 'RASCUNHO'); // rascunho não aparece nas buscas
   const ev = _eventosDosBens(linhas);
   const txt = v => (v === null || v === undefined) ? '' : String(v);
   const bens = linhas.map(b => {
@@ -3866,7 +3866,7 @@ const BUSCA_HTML = String.raw`<!DOCTYPE html>
     <div id="painel">
     <div class="seg" id="seg">
       <button data-v="" class="on">Todos</button><button data-v="ATIVOS">Ativos</button><button data-v="FORA">Fora</button>
-      <button data-v="BAIXADO">Baixados</button><button data-v="RASCUNHO">Rascun.</button>
+      <button data-v="BAIXADO">Baixados</button>
     </div>
     <div class="movs" id="movs">
       <button data-m="INCORPORACAO">Incorporação</button><button data-m="BAIXA">Desincorporação</button>

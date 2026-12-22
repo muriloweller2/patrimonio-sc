@@ -338,12 +338,12 @@ async function _htmlRascunhos() {
   const fila = (await filaListar()) || [];
   const naFila = fila.filter(i => i.action === 'RASCUNHO');
   const idsFila = new Set(fila.map(i => i.data?.id || i.bem_id).filter(Boolean));
-  // rascunhos já enviados para a planilha (saíram da fila)
+  // rascunhos que já estavam na planilha (de antes da v90 ou escritos direto nela)
   const doServidor = ((await cacheLer('bens')) || []).filter(b => b.status === 'RASCUNHO' && !idsFila.has(b.id));
   const subs = (await cacheLer('subgrupos')) || [];
   const nomeSub = id => subs.find(x => x.id === id)?.nome || '';
   const itens = [
-    ...naFila.map(r => ({ d: r.data || {}, quando: r.quando, abrir: `_abrirRascunho('${r.id}')`, enviado: false })),
+    ...naFila.map(r => ({ d: r.data || {}, quando: r.quando, abrir: `_abrirRascunho('${r.id}')`, fila: r.id, enviado: false })),
     ...doServidor.map(b => ({ d: b, quando: b.criado_em, abrir: `completarRascunhoServidor('${b.id}')`, enviado: true })),
   ];
   const cab = cabForm("voltarTela('mais')", 'Rascunhos', 'Completar cadastro');
@@ -360,15 +360,15 @@ async function _htmlRascunhos() {
     const setor = setores.find(s => s.id === local?.setor_id);
     const titulo = local ? (setor ? `${setor.nome} · ${local.nome}` : local.nome) : 'Sem local';
     return formCard(escHTML(titulo), 'local', 'azul', lista.map(r => `
-      <button class="rasc-item" onclick="${r.abrir}">
+      <div class="rasc-linha"><button class="rasc-item" onclick="${r.abrir}">
         <span class="bem-mini-txt">
           <span class="bem-mini-num">${escHTML(r.d.patrimonio || SEM_NUM)}</span>
-          <span class="bem-mini-desc">${escHTML(r.d.descricao || r.d.subgrupo_nome || nomeSub(r.d.subgrupo_id) || 'Sem descrição')}${dataTxt(r.quando)}${r.enviado ? '' : ' · no celular'}</span>
+          <span class="bem-mini-desc">${escHTML(r.d.descricao || r.d.subgrupo_nome || nomeSub(r.d.subgrupo_id) || 'Sem descrição')}${dataTxt(r.quando)}${r.enviado ? ' · já na planilha' : ''}</span>
         </span>
         ${ic('seguir')}
-      </button>`).join(''), `${lista.length}`);
+      </button>${r.fila ? `<button class="btn-icone pend-cancelar" onclick="cancelarItemFila('${r.fila}')" title="Apagar rascunho">${ic('fechar')}</button>` : ''}</div>`).join(''), `${lista.length}`);
   }).join('');
-  return `${cab}<p class="form-intro">Toque num rascunho para completar o cadastro.</p>${html}`;
+  return `${cab}<p class="form-intro">Toque num rascunho para completar. Ele fica só neste celular e vai para a planilha quando você tocar em <b>Finalizar cadastro</b>.</p>${html}`;
 }
 
 function _abrirRascunho(filaId) { return abrirItemFila(filaId); }
@@ -387,7 +387,7 @@ async function procurarPatrimonioRepetido(num, ignorarFilaId) {
     i.data && mesmoPat(i.data, num));
   if (item) return {
     onde: 'fila', item, quando: item.quando,
-    texto: item.action === 'RASCUNHO' ? 'Está nos rascunhos (a caminho da planilha)' : item.action === 'ALTERACAO' ? 'Colocado em outro bem, a caminho da planilha' : 'Incorporação a caminho da planilha',
+    texto: item.action === 'RASCUNHO' ? 'Já está em Rascunhos' : item.action === 'ALTERACAO' ? 'Colocado em outro bem, a caminho da planilha' : 'Incorporação a caminho da planilha',
     descricao: item.data?.descricao || '', local: nomeLocal(item.data?.local_id),
   };
   const bens = (await cacheLer('bens')) || [];

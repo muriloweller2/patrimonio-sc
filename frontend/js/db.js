@@ -40,6 +40,7 @@ function abrirDB() {
 // ── CACHE ────────────────────────────────────────────────────
 
 async function cacheSalvar(chave, valor) {
+  if (chave === 'bens' && valor) valor = valor.filter(b => !b._soFila); // o que só existe no celular vem da fila a cada leitura
   const db = await abrirDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('cache', 'readwrite');
@@ -136,6 +137,11 @@ async function filaListar() {
     req.onerror   = () => reject(req.error);
   });
 }
+
+// Rascunho do levantamento: fica guardado só neste celular, fora da planilha e das buscas, até Finalizar cadastro
+const rascunhoGuardado = i => i.action === 'RASCUNHO' && i.data?.status !== 'ATIVO';
+// O que está para subir (sem os rascunhos)
+async function filaPendentes() { return (await filaListar()).filter(i => !rascunhoGuardado(i)); }
 
 async function filaAtualizar(id, campos) {
   const db = await abrirDB();

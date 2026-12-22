@@ -443,6 +443,7 @@ async function _cadGravarPai(tipo, item, nome, paiId) {
   if (i >= 0) itens[i] = { ...itens[i], nome, [campo]: paiId };
   await cacheSalvar(_CAD_CHAVE[tipo], itens);
   if (dele.length) { dele.forEach(b => { b[campo] = paiId; }); await cacheSalvar('bens', bens); }
+  for (const i of await filaListar()) if (rascunhoGuardado(i) && i.data[tipo + '_id'] === item.id) await filaAtualizar(i.id, { data: { ...i.data, [campo]: paiId } });
   if (typeof carregarCacheBusca === 'function') carregarCacheBusca();
   return { ...item, nome, [campo]: paiId };
 }

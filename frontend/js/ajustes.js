@@ -122,6 +122,7 @@ async function _renderAjustes() {
   const tela = document.getElementById('tela-ajustes');
   if (!tela) return;
   const fila = await filaListar();
+  const aEnviar = (await filaPendentes()).length;
   const comErro = fila.filter(i => i.estado === 'erro').length;
   const ultima = await cacheLer('ultimaSincronizacao');
   const con = tipoConexao();
@@ -194,7 +195,7 @@ async function _renderAjustes() {
       <button class="btn-primario w100" onclick="_ajSincronizar(this)">${ic('sincronizar')} Sincronizar agora</button>
       ${_ajToggle('so_wifi', 'Enviar só no Wi-Fi', 'Nos dados móveis, guarda no celular e espera o Wi-Fi')}
       <div class="aj-linha"><span class="aj-texto"><span>Aguardando envio</span></span>
-        <b>${fila.length}${comErro ? ` · <span class="aj-erro">${comErro} com erro</span>` : ''}</b></div>
+        <b>${aEnviar}${comErro ? ` · <span class="aj-erro">${comErro} com erro</span>` : ''}</b></div>
       <div style="display:flex;gap:8px">
         <button class="btn-secundario" style="flex:1" onclick="navegar('pendencias')">Ver fila</button>
         ${comErro ? `<button class="btn-secundario" style="flex:1" onclick="_ajReenviarErros()">Reenviar ${comErro} com erro</button>` : ''}
@@ -209,10 +210,10 @@ async function _renderAjustes() {
     <div class="aj-secao">
       <div class="form-card-tit aj-tit"><span class="form-card-ic c-laranja">${ic('salvar')}</span><span>Dados do aparelho</span></div>
       <div class="aj-linha"><span class="aj-texto"><span>Espaço usado pelo app</span></span><b id="aj-espaco">calculando…</b></div>
-      <button class="btn-secundario w100" onclick="_ajExportarBackup()">${ic('baixar')} Exportar backup da fila (${fila.length})</button>
+      <button class="btn-secundario w100" onclick="_ajExportarBackup()">${ic('baixar')} Exportar backup da fila e dos rascunhos (${fila.length})</button>
       <button class="btn-secundario w100" onclick="_ajImportarBackup()">${ic('enviar')} Importar backup</button>
       <button class="btn-secundario w100" onclick="_ajLimparCache()">${ic('borracha')} Limpar dados baixados</button>
-      <small class="aj-nota">Limpar apaga só a cópia da planilha guardada no celular (baixa de novo). A fila de envio não é apagada.</small>
+      <small class="aj-nota">Limpar apaga só a cópia da planilha guardada no celular (baixa de novo). A fila de envio e os rascunhos não são apagados.</small>
     </div>
 
     <div class="aj-secao">

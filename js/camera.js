@@ -740,7 +740,8 @@ function abrirCameraIncorporacao(campo) {
     modo: 'plaqueta',
     onLeitura: async (num) => {
       const bens = (await cacheLer('bens')) || [];
-      const existe = bens.find(b => mesmoPat(b, num));
+      const meuId = _incServ?.id || _incFila?.data?.id; // completando um rascunho: ler a plaqueta dele não é repetição
+      const existe = bens.find(b => mesmoPat(b, num) && b.id !== meuId);
       const inp = document.getElementById(campo === 'patrimonio' ? 'inc-patrimonio' : 'inc-patrimonio-alt');
       if (_incCopia) { // cópia: avisa no próprio formulário, sem sair dele
         if (inp) inp.value = num;
@@ -756,8 +757,9 @@ function abrirCameraIncorporacao(campo) {
       }
       if (inp) inp.value = num;
       if (campo === 'patrimonio' && existe) {
-        mostrarToast(`Patrimônio ${num} já cadastrado!`, 'erro');
-        setTimeout(() => abrirBem(existe.id), 1500);
+        const rasc = existe.status === 'RASCUNHO';
+        mostrarToast(rasc ? `Patrimônio ${num} já está em Rascunhos` : `Patrimônio ${num} já cadastrado!`, 'erro');
+        setTimeout(() => (rasc ? completarRascunhoServidor : abrirBem)(existe.id), 1500);
       } else if (campo === 'alt' && existe) {
         mostrarToast(`Nº ${num} já usado em outro bem`, 'erro');
       }

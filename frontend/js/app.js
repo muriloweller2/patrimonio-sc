@@ -278,7 +278,7 @@ async function sincronizarCompleto() {
     await carregarCacheBusca();
     _atualizarContadoresTela();
     if (!consulta) organizarPlanilha(); // nomes, ordem e links, em segundo plano
-    const falta = (await filaListar()).length + (await saidaListar()).length;
+    const falta = (await filaPendentes()).length + (await saidaListar()).length;
     _atualizarStatusConexao('ok');
     if (!falta && !conf?.divergencias.length && !conf?.corrigidos.length)
       mostrarToast(conf ? 'App e planilha iguais ✓' : consulta ? 'Sincronizado ✓' : 'Sincronizado. Para conferir os registros, atualize o Codigo.gs', 'ok');
@@ -343,6 +343,7 @@ async function _atualizarContadoresTela() {
   _setText('total-bens',      ativos);
   _setText('total-fora',      fora);
   _setText('total-rascunhos', rascunhos);
+  document.getElementById('total-rascunhos')?.classList.toggle('ondas', rascunhos > 0);
   _setText('total-wareline',  wareline);
   _pillMais('mais-cont-fora', fora); _pillMais('mais-cont-lanc', wareline); _pillMais('mais-cont-rasc', rascunhos);
 
@@ -693,7 +694,8 @@ function iniciarIncorporacao(dadosIniciais, filaItem, bemServidor, copia) {
   docsInit('inc-docs-lista');
   if (filaItem) { fotosCarregar(filaItem.fotos); docsCarregar(filaItem.docs); }
   if (dadosIniciais) _preencherFormInc(dadosIniciais);
-  if (bemServidor) _fotosServidorForm(bemServidor.id);
+  const noDrive = bemServidor?.id || filaItem?.data?.id;
+  if (noDrive) _fotosServidorForm(noDrive);
 }
 
 // Fotos que o rascunho já enviou (estão no Drive): aparecem no formulário e continuam no bem
@@ -931,6 +933,7 @@ async function _gravarItemFila(action, dados) {
   fotosInit('inc-fotos-lista'); docsInit('inc-docs-lista');
   await _atualizarBadgePendencias();
   _filaRedesenhar();
+  if (rascunhoGuardado({ action, data: dados })) { iniciarRascunhos(); return; }
   navegar('inicio');
   _mostrarDesfazer(id);
   _autoAgendar(ESPERA_ENVIO + 50);
@@ -943,7 +946,7 @@ async function salvarRascunhoForm() {
   if (!dados.patrimonio && !dados.descricao && !dados.subgrupo_id && obterFotosForm().length === 0 && !_incServ) { mostrarToast('Informe o número, uma foto, o subgrupo ou a descrição', 'erro'); return; }
   if (_incServ) {
     await enfileirar('RASCUNHO', dados, { fotos: obterFotosForm(), docs: obterDocsForm() });
-    const id = _incServ.id; _incServ = null; abrirBem(id); return;
+    _incServ = null; iniciarRascunhos(); mostrarToast('Rascunho atualizado ✓', 'ok'); return;
   }
   await _gravarItemFila('RASCUNHO', dados);
   mostrarToast('Rascunho atualizado ✓', 'ok');
