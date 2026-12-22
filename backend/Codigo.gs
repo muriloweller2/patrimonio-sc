@@ -539,7 +539,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-21a',
+    versao_backend: '2026-12-22a',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -4708,6 +4708,8 @@ function menuSenhaAbas() {
     'Para impedir de verdade, compartilhe a planilha só como leitor com quem não deve mexer.', ui.ButtonSet.OK);
 }
 
+// Fora do menu desde 22/12/2026 (só pelo editor do Apps Script): analisarImportacao, menuTesteVolume, criarDadosExemplo,
+// apagarDadosExemplo, zerarDados, corrigirTextosQuebrados, menuConverterMaiusculas
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙️ Patrimônio SC')
@@ -4723,8 +4725,6 @@ function onOpen() {
     .addItem('1. Criar abas da planilha', 'criarPlanilha')
     .addItem('2. Proteger cabeçalhos', 'protegerCabecalhos')
     .addSeparator()
-    .addItem('3. Analisar importação (planilha antiga)', 'analisarImportacao')
-    .addSeparator()
     .addItem('🔄 Atualizar planilha (nºs 6 dígitos, nomes, FOTOS, DOCUMENTOS)', 'menuAtualizarVisao')
     .addItem('⏱️ Atualizar sozinho a cada hora', 'menuAtivarAtualizacaoAutomatica')
     .addSeparator()
@@ -4733,12 +4733,6 @@ function onOpen() {
     .addSeparator()
     .addItem('🗑️ Excluir linhas selecionadas', 'excluirSelecionados')
     .addItem('🧹 Limpar arquivos de bens apagados', 'limparOrfaos')
-    .addItem('🧪 Teste de velocidade (numa cópia)', 'menuTesteVolume')
-    .addItem('🧪 Criar bens de exemplo', 'criarDadosExemplo')
-    .addItem('🧪 Apagar bens de exemplo', 'apagarDadosExemplo')
-    .addItem('⚠️ Zerar dados (começar do zero)', 'zerarDados')
-    .addItem('🔤 Corrigir acentos quebrados (├┤ ├º)', 'corrigirTextosQuebrados')
-    .addItem('🔠 Passar textos para MAIÚSCULAS', 'menuConverterMaiusculas')
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('📋 Cadastros (desativar)')
       .addItem('🚫 Desativar selecionados', 'desativarSelecionados')

@@ -312,7 +312,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
    2. Tira uma ou mais fotos.
    3. Toca em um **botão rápido de subgrupo** (ex.: `Cadeira`), que já define **Móveis · Cadeira**. Botões: os subgrupos mais usados, reordenados automaticamente pelo uso, mais `Outro`, que abre a busca com "+".
    4. Toca em **Salvar e próximo**.
-3. O rascunho é salvo **na fila de Pendências** (ver 3.3) e vai para a planilha quando o usuário enviar.
+3. O rascunho é salvo no celular e **sobe sozinho** para a planilha cerca de 7 segundos depois (ver 3.3), com status `RASCUNHO`.
 
 **Mínimo para salvar um rascunho:** **número, foto, subgrupo OU descrição** (o número não é exigido: bem sem placa fica como "Sem Nº de Patrimônio" em Rascunhos e recebe o número depois; ao finalizar, informar o número ou marcar "Sem Nº de Patrimônio", com ao menos uma foto). **Bem ativo Sem Nº de Patrimônio:** a célula fica vazia na planilha; o número entra depois em Alterar; não pode ser desincorporado sem número; no inventário é conferido pelo botão "Encontrei". Nunca perder o que foi visto.
 
@@ -570,6 +570,7 @@ O PDF é gerado **no próprio celular** (funciona sem internet): cada página é
 - **Busca por número:** segue a regra **3.1.1** (4 últimos dígitos, sugestões enquanto digita, prioridade começo, meio e fim, nada com só `00`).
 - **Escanear a plaqueta** também busca.
 - **Filtros:** setor, local, grupo, subgrupo, estado de conservação, status, "pendentes de lançar no Wareline".
+- **PDF ou Excel (22/12/2026):** a tela Bens gera o arquivo da lista filtrada; com setor ou local escolhido, a contagem separa por situação.
 - A lista **é carregada uma vez** e filtrada **no próprio app**, para ser rápida com milhares de bens (nada de consultar a planilha a cada letra).
 - Ordenar por **ordem alfabética**, por local ou por setor, **por data de cadastro** (o app antigo não tinha).
 - Segmentado de status: `Ativos`, `Baixados`, `Todos`.

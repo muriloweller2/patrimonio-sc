@@ -44,6 +44,7 @@ function _popularFiltros() {
         .map(s => `<option value="${escHTML(s.id)}" ${s.id === atual ? 'selected' : ''}>${escHTML(s.nome)}${_inativo(s) ? ' (desativado)' : ''}</option>`)
         .join('');
   }
+  _popularLocaisBusca();
   if (selGrupo && _gruposCached.length) {
     const atual = selGrupo.value;
     selGrupo.innerHTML = '<option value="">Todos os grupos</option>' +
@@ -52,6 +53,28 @@ function _popularFiltros() {
         .map(g => `<option value="${escHTML(g.id)}" ${g.id === atual ? 'selected' : ''}>${escHTML(g.nome)}${_inativo(g) ? ' (desativado)' : ''}</option>`)
         .join('');
   }
+}
+
+// Locais do setor escolhido; sem setor, mostra todos com o nome do setor ao lado
+function _popularLocaisBusca() {
+  const sel = document.getElementById('filtro-local');
+  if (!sel) return;
+  const setor = document.getElementById('filtro-setor')?.value || '', atual = sel.value;
+  const nomeSetor = Object.fromEntries(_setoresCached.map(s => [s.id, s.nome]));
+  sel.innerHTML = '<option value="">Todos os locais</option>' +
+    _locaisCached.filter(l => !setor || l.setor_id === setor)
+      .map(l => ({ l, n: l.nome + (!setor && nomeSetor[l.setor_id] ? ` (${nomeSetor[l.setor_id]})` : '') + (_inativo(l) ? ' (desativado)' : '') }))
+      .sort((a, b) => normalizar(a.n).localeCompare(normalizar(b.n)))
+      .map(({ l, n }) => `<option value="${escHTML(l.id)}" ${l.id === atual ? 'selected' : ''}>${escHTML(n)}</option>`)
+      .join('');
+}
+function mudarSetorBusca() { _popularLocaisBusca(); aplicarFiltros(); }
+// Escolher o local já marca o setor dele
+function mudarLocalBusca() {
+  const l = _locaisCached.find(x => x.id === document.getElementById('filtro-local').value);
+  const selSetor = document.getElementById('filtro-setor');
+  if (l && l.setor_id && !selSetor.value) { selSetor.value = l.setor_id; _popularLocaisBusca(); }
+  aplicarFiltros();
 }
 
 function _inativo(i) { return i.ativo === false || String(i.ativo).toUpperCase() === 'FALSE'; }
@@ -74,6 +97,7 @@ function buscar(texto) {
 function _resultadosBusca(texto) {
   const filtroStatus = document.getElementById('filtro-status')?.value || '';
   const filtroSetor  = document.getElementById('filtro-setor')?.value  || '';
+  const filtroLocal  = document.getElementById('filtro-local')?.value  || '';
   const filtroGrupo  = document.getElementById('filtro-grupo')?.value  || '';
   const filtroEstado = document.getElementById('filtro-estado')?.value || '';
   const filtroWare   = document.getElementById('filtro-wareline')?.checked || false;
@@ -83,12 +107,12 @@ function _resultadosBusca(texto) {
   const [de, ate] = _buscaPeriodo();
   const comMov = !!(_buscaMovs.length || de || ate);
 
-  const nFiltros = [filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum, comMov].filter(Boolean).length;
+  const nFiltros = [filtroSetor, filtroLocal, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum, comMov].filter(Boolean).length;
   document.getElementById('filtros-ativos')?.classList.toggle('oculto', !nFiltros);
 
   // Busca por número (digitado ou escaneado) acha o bem em qualquer situação, até desincorporado
   const porNumero = /^\d+$/.test(texto);
-  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
+  let resultados = filtrarBens(_bensCached, { filtroStatus: porNumero ? '' : filtroStatus, filtroSetor, filtroLocal, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum });
   const achados = {}; // movimentações de cada bem que atendem ao filtro
   if (comMov) {
     const juntas = _buscaMovs.length > 1 && !!document.getElementById('filtro-juntas')?.checked;
@@ -108,7 +132,9 @@ function _executarBusca(texto) {
   const { resultados, achados, resumo } = _resultadosBusca(texto);
 
   const cont = document.getElementById('busca-contagem');
-  if (cont) cont.textContent = (resultados.length === 1 ? '1 bem' : `${resultados.length} bens`) + (resumo ? ' · ' + resumo : '');
+  if (cont) cont.textContent = (resultados.length === 1 ? '1 bem' : `${resultados.length} bens`) + _buscaPorSituacao(resultados) + (resumo ? ' · ' + resumo : '');
+
+  document.getElementById('busca-exportar')?.classList.toggle('oculto', !resultados.length);
 
   if (resultados.length === 0) {
     container.innerHTML = `<p class="texto-suave texto-centro" style="padding:32px 0">${texto ? 'Nenhum patrimônio encontrado' : 'Nenhum bem nesta lista'}</p>`;
@@ -125,6 +151,45 @@ function _executarBusca(texto) {
       </button>`
     );
   }
+}
+
+// Com setor ou local escolhido, diz quantos são de cada situação (desincorporado e retirado não estão mais lá)
+function _buscaPorSituacao(bens) {
+  const v = id => document.getElementById(id)?.value;
+  if (!v('filtro-setor') && !v('filtro-local')) return '';
+  const q = [['ATIVO', 'ativo'], ['FORA DO HOSPITAL', 'retirado'], ['RASCUNHO', 'rascunho'], ['BAIXADO', 'desincorporado']]
+    .map(([st, n]) => [bens.filter(b => (b.status || 'ATIVO') === st).length, n]).filter(x => x[0]);
+  return q.length > 1 ? ' (' + q.map(([k, n]) => `${k} ${n}${k > 1 ? 's' : ''}`).join(', ') + ')' : '';
+}
+
+// ── PDF ou Excel da lista que está na tela ─────────────────────
+function abrirExportarBusca() {
+  const { resultados } = _resultadosBusca(document.getElementById('campo-busca').value.trim());
+  if (!resultados.length) return;
+  abrirModal(`${cabModal('Gerar arquivo da lista', 'documento', 'verde', resultados.length === 1 ? '1 bem' : resultados.length + ' bens')}
+    <p class="texto-suave" style="margin-bottom:12px">${escHTML(_buscaFiltrosTexto() || 'Todos os bens, sem filtro')}</p>
+    <div class="exp-botoes">
+      <button class="btn-primario inv-btn" onclick="exportarBusca('pdf')">${ic('documento')} PDF</button>
+      <button class="btn-secundario inv-btn" onclick="exportarBusca('xlsx')">${ic('grafico')} Excel</button>
+    </div>`);
+}
+
+async function exportarBusca(tipo) {
+  const { resultados } = _resultadosBusca(document.getElementById('campo-busca').value.trim());
+  const setor = document.getElementById('filtro-setor').value, local = document.getElementById('filtro-local').value;
+  exportarRelatorio(_relBens(await _relBase(), { bens: resultados, agrupar: setor || local ? 'local' : 'setor', sub: _buscaFiltrosTexto() }), tipo);
+}
+
+// Filtros da tela por extenso, para o cabeçalho do arquivo
+function _buscaFiltrosTexto() {
+  const texto = document.getElementById('campo-busca').value.trim();
+  const op = id => { const s = document.getElementById(id); return s?.value ? s.selectedOptions[0].textContent : ''; };
+  const marcado = id => document.getElementById(id)?.checked;
+  const st = /^\d+$/.test(texto) ? '' : document.getElementById('filtro-status').value;
+  const rot = (r, v) => v && `${r}: ${v}`;
+  return [rot('Setor', op('filtro-setor')), rot('Local', op('filtro-local')), rot('Grupo', op('filtro-grupo')), rot('Estado', op('filtro-estado')),
+    rot('Origem', op('filtro-origem')), rot('Situação', st && REL_STATUS_NOME[st]), _buscaResumoMov(..._buscaPeriodo()),
+    marcado('filtro-wareline') && 'Lançamentos pendentes', marcado('filtro-sem-num') && SEM_NUM, rot('Busca', texto)].filter(Boolean).join(' · ');
 }
 
 // ── Filtro de movimentação e data ──────────────────────────────
@@ -205,20 +270,22 @@ function toggleBuscaMov(btn) {
 function mudarPeriodoBusca() { _mostrarFiltroMov(); aplicarFiltros(); }
 
 function limparFiltrosBusca() {
-  ['filtro-setor', 'filtro-grupo', 'filtro-estado', 'filtro-origem', 'filtro-periodo', 'filtro-de', 'filtro-ate'].forEach(id => {
+  ['filtro-setor', 'filtro-local', 'filtro-grupo', 'filtro-estado', 'filtro-origem', 'filtro-periodo', 'filtro-de', 'filtro-ate'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
   ['filtro-wareline', 'filtro-sem-num', 'filtro-juntas'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
   _buscaMovs = [];
   _marcarStatusBusca('');
+  _popularLocaisBusca();
   _mostrarFiltroMov();
   aplicarFiltros();
 }
 
-function filtrarBens(bens, { filtroStatus, filtroSetor, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum }) {
+function filtrarBens(bens, { filtroStatus, filtroSetor, filtroLocal, filtroGrupo, filtroEstado, filtroWare, filtroOrigem, filtroSemNum }) {
   return bens.filter(b => {
     if (filtroStatus && b.status !== filtroStatus) return false;
     if (filtroSetor  && b.setor_id !== filtroSetor) return false;
+    if (filtroLocal  && b.local_id !== filtroLocal) return false;
     if (filtroGrupo  && b.grupo_id !== filtroGrupo) return false;
     if (filtroEstado && b.estado_conservacao !== filtroEstado) return false;
     if (filtroOrigem && (b.aquisicao || 'SEM') !== filtroOrigem) return false;

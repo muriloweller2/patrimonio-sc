@@ -1125,7 +1125,7 @@ function _setText(id, val) {
 }
 
 // ── AVISO: ALGUÉM RESPONDEU UM TERMO ──────────────────────────
-// Enquanto o app está aberto, pergunta ao servidor a cada 45 s (e ao voltar para o app)
+// Enquanto o app está aberto, pergunta ao servidor a cada 60 s (e ao voltar para o app)
 // se alguém deu "de acordo" ou "não concordo" pelo link. Mostra aviso na tela e,
 // se permitido em Ajustes, uma notificação do celular.
 let _novTimer = null;
@@ -1133,7 +1133,7 @@ function iniciarAvisosTermos() {
   if (_novTimer) return;
   _atualizarSino();
   setTimeout(() => { _checarMudancasTermos(); _checarAtrasos(); }, 6000);
-  _novTimer = setInterval(() => { if (document.visibilityState === 'visible') checarNovidadesTermos(); }, 20000);
+  _novTimer = setInterval(() => { if (document.visibilityState === 'visible') checarNovidadesTermos(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checarNovidadesTermos(); });
   setTimeout(checarNovidadesTermos, 4000);
 }

@@ -197,7 +197,10 @@
           <div>
             <h2>Bens</h2>
             <p id="busca-contagem" class="texto-suave"></p>
-            <button id="busca-ordem" class="busca-ordem" onclick="trocarOrdemBusca()" title="Trocar a ordem da lista">Mais recentes primeiro</button>
+            <div class="busca-acoes">
+              <button id="busca-ordem" class="busca-ordem" onclick="trocarOrdemBusca()" title="Trocar a ordem da lista">Mais recentes primeiro</button>
+              <button id="busca-exportar" class="busca-ordem oculto" onclick="abrirExportarBusca()" title="Gerar PDF ou planilha com os bens desta lista">PDF ou Excel</button>
+            </div>
           </div>
           <div class="cabecalho-acoes">
             <button id="btn-filtros" class="btn-quadrado" onclick="toggleFiltrosAvancados()" title="Filtros">🎚️<span id="filtros-ativos" class="badge-ponto oculto"></span></button>
@@ -221,6 +224,8 @@
             <button class="chip-st" data-st="BAIXADO" onclick="escolherStatusBusca(this)">Baixados</button>
           </div>
           <div id="filtros-avancados" class="filtros-avancados oculto">
+            <select id="filtro-setor" onchange="mudarSetorBusca()"><option value="">Todos os setores</option></select>
+            <select id="filtro-local" onchange="mudarLocalBusca()"><option value="">Todos os locais</option></select>
             <div class="chips-buscar-em" id="chips-movs">
               <span class="chips-rotulo">Movimentação:</span>
               <button class="chip-buscar" data-mov="INCORPORACAO" onclick="toggleBuscaMov(this)">Incorporação</button>
@@ -247,7 +252,6 @@
               <label id="filtro-ate-l"><span>Até</span><input type="date" id="filtro-ate" class="campo-input" onchange="aplicarFiltros()"></label>
             </div>
             <div class="chips-buscar-em" id="chips-buscar-em"></div>
-            <select id="filtro-setor" onchange="aplicarFiltros()"><option value="">Todos os setores</option></select>
             <select id="filtro-grupo" onchange="aplicarFiltros()"><option value="">Todos os grupos</option></select>
             <select id="filtro-estado" onchange="aplicarFiltros()">
               <option value="">Qualquer estado</option>

@@ -25,13 +25,14 @@ const _relNaData = dia => (!_rel.de || dia >= _rel.de) && (!_rel.ate || dia <= _
 
 // ── Monta cada relatório (mesmo formato do exportar.js) ──────────
 
-function _relBens(d) {
-  const r = _rel;
-  const bens = d.bens.filter(b => b.status !== 'RASCUNHO'
+// lista: { bens, agrupar, sub } = os bens já escolhidos na tela Bens, em vez dos filtros desta tela
+function _relBens(d, lista) {
+  const r = lista ? { agrupar: lista.agrupar } : _rel;
+  const bens = (lista ? lista.bens.slice() : d.bens.filter(b => b.status !== 'RASCUNHO'
     && (r.status === 'todos' || (r.status === 'ativos' ? b.status !== 'BAIXADO' : b.status === r.status))
     && (!r.setor || b.setor_id === r.setor) && (!r.local || b.local_id === r.local)
     && (!r.grupo || b.grupo_id === r.grupo) && (!r.subgrupo || b.subgrupo_id === r.subgrupo)
-    && (!r.estado || b.estado_conservacao === r.estado))
+    && (!r.estado || b.estado_conservacao === r.estado)))
     .sort((a, b) => _relCmp(a.descricao, b.descricao) || numPat(a.patrimonio).localeCompare(numPat(b.patrimonio)));
   const lugar = b => [d.nome('setores', b.setor_id), d.nome('locais', b.local_id)].filter(Boolean).join(' / ');
   const chave = { setor: b => d.nome('setores', b.setor_id) || 'Sem setor', local: b => lugar(b) || 'Sem local',
@@ -45,9 +46,9 @@ function _relBens(d) {
   const filtros = [REL_STATUS[r.status], r.setor && 'Setor: ' + d.nome('setores', r.setor), r.local && 'Local: ' + d.nome('locais', r.local),
     r.grupo && 'Grupo: ' + d.nome('grupos', r.grupo), r.subgrupo && 'Subgrupo: ' + d.nome('subgrupos', r.subgrupo), r.estado && 'Estado: ' + r.estado].filter(Boolean);
   return {
-    titulo: 'Relatório de bens', sub: filtros.join(' · '), paisagem: true, arquivo: 'bens', total: bens.length,
+    titulo: lista ? 'Lista de bens' : 'Relatório de bens', sub: lista ? lista.sub : filtros.join(' · '), paisagem: true, arquivo: 'bens', total: bens.length,
     info: r.agrupar ? ['Agrupado por ' + REL_AGRUPAR[r.agrupar].toLowerCase() + '.'] : [],
-    resumo: [['Total de bens', bens.length], ...ordemEst.map(e => [e, bens.filter(b => b.estado_conservacao === e).length])],
+    resumo: [['Total de bens', bens.length], ...(lista ? Object.entries(REL_STATUS_NOME).map(([s, n]) => [n, bens.filter(b => (b.status || 'ATIVO') === s).length]).filter(x => x[1]) : []), ...ordemEst.map(e => [e, bens.filter(b => b.estado_conservacao === e).length])],
     porGrupo: r.agrupar ? nomes.map(n => [n, grupos[n].length]) : [],
     secoes: nomes.map(n => ({ titulo: n, colunas, linhas: grupos[n].map(lin) })),
     planilha: [
