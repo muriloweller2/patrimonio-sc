@@ -1,5 +1,5 @@
 // patrimonio-sc — Leitor de plaquetas pela câmera (Etapa 4)
-// BarcodeDetector (Chrome Android) + Tesseract.js (OCR só dígitos, testa rotações)
+// BarcodeDetector (Chrome Android) + número impresso (leitor-numero.js)
 
 const _cam = {
   ativa: false, stream: null, track: null, deviceId: null, lentes: [],
@@ -20,7 +20,7 @@ async function abrirCamera(opcoes = {}) {
   else if (_cam.zoomLeitura) { _cam.zoom = _cam.zoomLeitura; _cam.zoomLeitura = 0; }
   _cam.leituras = {}; _cam.confirmandoOCR = false; _cam.numOCR = null; _cam.congelada = false;
   _cam.ultimaOCR = Date.now(); _cam.lanterna = false; _cam.ultimoCont = null;
-  if (!foto && window._carregarTesseract) window._carregarTesseract();
+  if (!foto) _lnGetWorker().catch(() => {}); // já deixa o leitor de números pronto
 
   _cam.lenteManual = false;
   _criarUICamera();
@@ -169,7 +169,7 @@ function _criarUICamera() {
     <div id="cam-res" class="camera-resultado" style="display:none"></div>
     <div id="cam-ocr-box" style="display:none;position:absolute;bottom:120px;left:50%;transform:translateX(-50%);text-align:center;z-index:10">
       <div style="background:rgba(0,0,0,.85);color:#fff;padding:14px 24px;border-radius:14px;margin-bottom:12px">
-        <div style="font-size:calc(12px * var(--ft, 1));color:#ffd700;margin-bottom:6px">⚠️ Lido pelo número impresso. Confira!</div>
+        <div id="cam-ocr-aviso" style="font-size:calc(12px * var(--ft, 1));color:#ffd700;margin-bottom:6px">⚠️ Lido pelo número impresso. Confira!</div>
         <div id="cam-ocr-num" style="font-size:32px;font-weight:700;letter-spacing:.12em"></div>
       </div>
       <div style="display:flex;gap:12px;justify-content:center">
@@ -273,83 +273,6 @@ function _camTemConfirmacao() {
 
 // ── OCR ──────────────────────────────────────────────────────────
 
-let _camWorker = null, _camWorkerPromessa = null;
-async function _camGetWorker() {
-  if (_camWorker) return _camWorker;
-  if (typeof Tesseract === 'undefined') return null;
-  if (!_camWorkerPromessa) {
-    _camWorkerPromessa = (async () => {
-      const w = await Tesseract.createWorker('eng');
-      await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
-      _camWorker = w;
-      return w;
-    })().catch(() => { _camWorkerPromessa = null; return null; });
-  }
-  return _camWorkerPromessa;
-}
-
-// Desenha um recorte (sx,sy,sw,sh) da fonte girado em `graus` e redimensionado para altura ~alvoH
-function _camRecorte(fonte, sx, sy, sw, sh, graus = 0, contraste = false, alvoH = 220) {
-  const esc = Math.min(3, Math.max(0.3, alvoH / sh));
-  const w = Math.round(sw * esc), h = Math.round(sh * esc);
-  const c = document.createElement('canvas');
-  const lado = graus % 180 !== 0;
-  c.width = lado ? h : w; c.height = lado ? w : h;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.translate(c.width / 2, c.height / 2);
-  ctx.rotate(graus * Math.PI / 180);
-  ctx.drawImage(fonte, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  _camCinza(ctx, c.width, c.height, contraste);
-  return c;
-}
-
-// Converte em cinza e estica o contraste (forte = binariza, contra reflexo/pouca luz)
-function _camCinza(ctx, w, h, forte) {
-  const img = ctx.getImageData(0, 0, w, h), d = img.data;
-  let min = 255, max = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
-    d[i] = g; if (g < min) min = g; if (g > max) max = g;
-  }
-  const amp = Math.max(1, max - min), meio = (min + max) / 2;
-  for (let i = 0; i < d.length; i += 4) {
-    let g = ((d[i] - min) * 255) / amp;
-    if (forte) g = d[i] < meio ? 0 : 255;
-    d[i] = d[i + 1] = d[i + 2] = g;
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
-// Roda OCR num canvas e devolve o melhor número de 6 dígitos {num, conf}
-async function _camOCRCanvas(canvas) {
-  const w = await _camGetWorker();
-  if (!w) return null;
-  const { data } = await w.recognize(canvas);
-  let melhor = null;
-  for (const p of (data.words || [])) {
-    const t = (p.text || '').replace(/\D/g, '');
-    if (t.length === 6 && (!melhor || p.confidence > melhor.conf)) melhor = { num: t, conf: p.confidence };
-  }
-  if (!melhor) {
-    const m = (data.text || '').replace(/[^\d\n ]/g, '').match(/(?:^|\D)(\d{6})(?!\d)/);
-    if (m) melhor = { num: m[1], conf: (data.confidence || 0) * 0.8 };
-  }
-  return melhor;
-}
-
-// Testa várias rotações e fica com a de maior confiança (resolve plaqueta de cabeça para baixo)
-async function _camOCRRotacoes(fonte, sx, sy, sw, sh, rotacoes, contraste) {
-  let melhor = null;
-  for (const g of rotacoes) {
-    if (!_cam.ativa) return null;
-    const r = await _camOCRCanvas(_camRecorte(fonte, sx, sy, sw, sh, g, contraste));
-    if (r && (!melhor || r.conf > melhor.conf)) melhor = { ...r, graus: g };
-    if (melhor && melhor.conf >= 85) break;
-  }
-  return melhor;
-}
-
 // Área da moldura no vídeo (o vídeo usa object-fit: cover)
 function _camAreaMoldura(vid) {
   const mold = document.getElementById('cam-moldura');
@@ -368,13 +291,14 @@ function _camAreaMoldura(vid) {
 }
 
 async function _camOCRAoVivo(vid) {
-  if (vid.readyState < 2 || typeof Tesseract === 'undefined') return;
+  if (vid.readyState < 2) return;
   _cam.ocrOcupado = true;
   try {
-    const a = _camAreaMoldura(vid);
-    const contraste = _cam.ocrTentativa % 2 === 1; // alterna normal / contraste forte
     _cam.ocrTentativa++;
-    const r = await _camOCRRotacoes(vid, a.x, a.y, a.w, a.h, [0, 180], contraste);
+    // quadro parado: o vídeo continua andando enquanto lê
+    const quadro = _camRecorteCor(vid, _camAreaMoldura(vid), 0, 1600);
+    const r = await lerNumeroImpresso([{ fonte: quadro, r: { x: 0, y: 0, w: quadro.width, h: quadro.height } }],
+      { rapido: true, limite: 2500, continuar: () => _cam.ativa && !_cam.congelada && !_cam.confirmandoOCR });
     if (r && r.conf >= 60 && !_cam.confirmandoOCR && !_cam.congelada && !(_cam.opcoes.continuo && r.num === _cam.ultimoCont)) {
       const chave = 'ocr_' + r.num;
       _cam.leituras[chave] = (_cam.leituras[chave] || 0) + 1;
@@ -382,21 +306,32 @@ async function _camOCRAoVivo(vid) {
       if (_cam.leituras[chave] >= 2) _camMostrarOCR(r.num);
     }
   } catch {}
+  _cam.ultimaOCR = Date.now();
   _cam.ocrOcupado = false;
 }
 
-function _camMostrarOCR(num) {
+// incerta = leitura fraca: pede confirmação mesmo com o ajuste desligado
+function _camMostrarOCR(num, incerta = false) {
   if (_cam.confirmandoOCR) return;
-  if (!ajuste('confirmar_ocr')) { _camConcluir(num); return; }
+  if (!incerta && !ajuste('confirmar_ocr')) { _camConcluir(num); return; }
   _cam.confirmandoOCR = true; _cam.numOCR = num;
   avisoLeitura([40, 40, 40]);
   const box = document.getElementById('cam-ocr-box');
-  if (box) { box.style.display = 'block'; document.getElementById('cam-ocr-num').textContent = num; }
+  if (box) {
+    box.style.display = 'block';
+    document.getElementById('cam-ocr-num').textContent = num;
+    document.getElementById('cam-ocr-aviso').textContent = incerta
+      ? '⚠️ Imagem difícil, leitura incerta. Confira cada dígito!' : '⚠️ Lido pelo número impresso. Confira!';
+  }
   document.getElementById('cam-congelada-acoes')?.style.setProperty('display', 'none');
   _camMostrarDigitar(false);
 }
 
-function _camConfirmarOCR() { if (_cam.numOCR) _camConcluir(_cam.numOCR); }
+function _camConfirmarOCR() {
+  const num = _cam.numOCR;
+  _cam.numOCR = null; // toque duplo não conta duas vezes
+  if (num) _camConcluir(num);
+}
 
 function _camCancelarOCR() {
   _cam.confirmandoOCR = false; _cam.numOCR = null; _cam.leituras = {};
@@ -442,6 +377,10 @@ async function _camConcluirContinuo(num) {
   _camMostrarDigitar(true);
   setTimeout(() => {
     if (!_cam.ativa) return;
+    if (_cam.congelada) { // leu por foto: volta para a câmera (antes ficava presa na foto)
+      _camDescongelar();
+      _camSetTxt(msg?.contador || 'Aponte para a próxima plaqueta');
+    }
     _cam.leituras = {}; _cam.numOCR = null; _cam.confirmandoOCR = false;
     _cam.ocrTentativa = 0; _cam.ultimaOCR = Date.now();
   }, 900);
@@ -576,77 +515,111 @@ async function _camAplicarLuz(v) {
 
 // ── Foto em resolução máxima (imagem parada) ─────────────────────
 
+const _camLimite = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('demorou')), ms))]);
+
+// Devolve as imagens do momento do toque: a foto do sensor inteiro e o quadro do vídeo.
+// Uma cobre a outra: a foto tem mais detalhe, mas às vezes sai tremida ou sem foco.
 async function _camCapturarMaxima() {
   const vid = document.getElementById('cam-vid');
-  // 1) ImageCapture.takePhoto: usa o sensor inteiro (ex.: 4000×3000)
-  if ('ImageCapture' in window && _cam.track) {
-    try {
-      const ic = new ImageCapture(_cam.track);
-      let opts = {};
-      try {
-        const pc = await ic.getPhotoCapabilities();
-        if (pc.imageWidth?.max) opts = { imageWidth: pc.imageWidth.max, imageHeight: pc.imageHeight.max };
-        if (_cam.lanterna && pc.fillLightMode?.includes('flash')) opts.fillLightMode = 'flash';
-      } catch {}
-      const blob = await ic.takePhoto(opts);
-      const bmp = await createImageBitmap(blob);
-      // takePhoto pode desligar a lanterna em alguns aparelhos: religa
-      if (_cam.lanterna) _cam.track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
-      return { fonte: bmp, url: URL.createObjectURL(blob), w: bmp.width, h: bmp.height };
-    } catch {}
+  const imagens = [];
+  if (vid && vid.readyState >= 2 && vid.videoWidth) {
+    const c = document.createElement('canvas');
+    c.width = vid.videoWidth; c.height = vid.videoHeight;
+    c.getContext('2d').drawImage(vid, 0, 0);
+    imagens.push({ fonte: c, w: c.width, h: c.height });
   }
-  // 2) Quadro atual do vídeo
-  if (!vid || vid.readyState < 2) return null;
-  const c = document.createElement('canvas');
-  c.width = vid.videoWidth; c.height = vid.videoHeight;
-  c.getContext('2d').drawImage(vid, 0, 0);
-  return { fonte: c, url: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height };
+  if ('ImageCapture' in window && _cam.track) {
+    let opts = {};
+    const ic = new ImageCapture(_cam.track);
+    try {
+      const pc = await _camLimite(ic.getPhotoCapabilities(), 1500);
+      if (pc.imageWidth?.max) opts = { imageWidth: pc.imageWidth.max, imageHeight: pc.imageHeight.max };
+      if (_cam.lanterna && pc.fillLightMode?.includes('flash')) opts.fillLightMode = 'flash';
+    } catch {}
+    // alguns aparelhos recusam a resolução máxima: tenta de novo no padrão
+    for (const o of Object.keys(opts).length ? [opts, {}] : [{}]) {
+      try {
+        const blob = await _camLimite(ic.takePhoto(o), 5000);
+        const bmp = await createImageBitmap(blob);
+        imagens.unshift({ fonte: bmp, w: bmp.width, h: bmp.height, blob });
+        break;
+      } catch {}
+    }
+    // takePhoto pode desligar a lanterna em alguns aparelhos: religa
+    if (_cam.lanterna) _cam.track?.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+  }
+  if (!imagens.length) return null;
+  const p = imagens[0];
+  return { imagens, w: p.w, h: p.h, url: p.blob ? URL.createObjectURL(p.blob) : p.fonte.toDataURL('image/jpeg', 0.9) };
 }
 
 async function _camFotoReserva() {
-  if (_cam.congelada) return;
+  if (_cam.congelada || (_cam.confirmandoOCR && !_cam.numOCR)) return; // já concluindo uma leitura
+  // número ainda na tela esperando confirmação: a foto nova vale no lugar dele
+  _cam.confirmandoOCR = false; _cam.numOCR = null;
+  document.getElementById('cam-ocr-box')?.style.setProperty('display', 'none');
+  document.getElementById('cam-res')?.style.setProperty('display', 'none');
   const vid = document.getElementById('cam-vid');
-  // guarda a área da moldura (proporcional) antes de congelar
-  const a = vid && vid.videoWidth ? _camAreaMoldura(vid) : null;
-  const prop = a ? { x: a.x / vid.videoWidth, y: a.y / vid.videoHeight, w: a.w / vid.videoWidth, h: a.h / vid.videoHeight } : null;
+  // guarda a área da moldura antes de congelar
+  const moldura = vid && vid.videoWidth ? { ..._camAreaMoldura(vid), vw: vid.videoWidth, vh: vid.videoHeight } : null;
 
   _cam.congelada = true;
-  _camSetTxt('📷 Capturando...');
+  const vez = _cam.fotoVez = (_cam.fotoVez || 0) + 1;
+  const vale = () => _cam.ativa && _cam.congelada && _cam.fotoVez === vez;
+  _camMostrarDigitar(false);
+  _camSetTxt('📷 Capturando, segure firme...');
   const foto = await _camCapturarMaxima();
-  if (!foto) { _cam.congelada = false; mostrarToast('Não foi possível capturar', 'erro'); return; }
+  if (!vale()) return;
+  if (!foto) { _camDescongelar(); mostrarToast('Não foi possível capturar', 'erro'); return; }
 
   const img = document.getElementById('cam-congelada');
   if (img) { img.src = foto.url; img.style.display = 'block'; }
   document.getElementById('cam-moldura')?.style.setProperty('visibility', 'hidden');
-  _camMostrarDigitar(false);
-  _camSetTxt(`🔍 Analisando foto ${foto.w}×${foto.h}...`);
+  _camSetTxt('🔍 Analisando a foto...');
 
-  const num = await _camAnalisarFoto(foto, prop);
-  if (!_cam.ativa) return;
+  let num = null, semLeitor = false;
+  try { num = await _camAnalisarFoto(foto, moldura, vale); }
+  catch (e) { semLeitor = true; console.warn('[camera] leitura da foto', e); }
+  if (!vale()) return;
   if (num?.barcode) { _camConcluir(num.num); return; }
-  if (num) { _camMostrarOCR(num.num); _camSetTxt(num.graus ? `Lido (plaqueta girada ${num.graus}°)` : 'Lido na foto'); return; }
+  if (num) {
+    _camSetTxt(num.graus ? `Lido na foto (plaqueta girada ${num.graus}°)` : 'Lido na foto');
+    _camMostrarOCR(num.num, !num.seguro);
+    return;
+  }
 
-  _camSetTxt('Não consegui ler nesta foto');
+  _camSetTxt(semLeitor ? 'Leitor de números não carregou. Verifique a internet' : 'Não consegui ler. Chegue mais perto e tente de novo');
   const acoes = document.getElementById('cam-congelada-acoes');
   if (acoes) acoes.style.display = 'flex';
 }
 
-async function _camAnalisarFoto(foto, prop) {
-  const { fonte, w, h } = foto;
-  // Só a área do retângulo (sem ela, o centro da foto do mesmo tamanho)
-  const recortes = [prop
-    ? { x: prop.x * w, y: prop.y * h, w: prop.w * w, h: prop.h * h }
-    : { x: w * 0.15, y: h * 0.35, w: w * 0.7, h: h * 0.3 }];
+// Onde a moldura do vídeo cai na foto. A foto (4:3) mostra mais que o vídeo (16:9), com o mesmo centro
+function _camMolduraNaFoto(m, w, h) {
+  if (!m || (m.vw > m.vh) !== (w > h)) return { x: w * 0.1, y: h * 0.25, w: w * 0.8, h: h * 0.5 };
+  const esc = Math.min(w / m.vw, h / m.vh);
+  return { x: (w - m.vw * esc) / 2 + m.x * esc, y: (h - m.vh * esc) / 2 + m.y * esc, w: m.w * esc, h: m.h * esc };
+}
 
-  // 1) Código de barras (o detector já lê em qualquer direção; testa também girado 90°)
+function _camAmpliar(r, fator, w, h) {
+  const x = Math.max(0, r.x - r.w * (fator - 1) / 2), y = Math.max(0, r.y - r.h * (fator - 1) / 2);
+  return { x, y, w: Math.min(w - x, r.w * fator), h: Math.min(h - y, r.h * fator) };
+}
+
+async function _camAnalisarFoto(foto, moldura, vale) {
+  // Do mais provável ao menos provável: retângulo e, se não achar, uma área maior em volta
+  const alvos = [];
+  for (const fator of [1.1, 1.8]) {
+    for (const i of foto.imagens) alvos.push({ fonte: i.fonte, r: _camAmpliar(_camMolduraNaFoto(moldura, i.w, i.h), fator, i.w, i.h) });
+  }
+
+  // 1) Código de barras (o detector já lê em qualquer direção; testa também girado e em outros tamanhos)
   const det = _camGetDetector();
   if (det) {
-    for (const r of recortes) {
-      for (const g of [0, 90]) {
+    for (const { fonte, r } of alvos) {
+      for (const [g, lado] of [[0, 1600], [90, 1600], [0, 900]]) {
+        if (!vale()) return null;
         try {
-          const c = _camRecorteCor(fonte, r, g, 1600);
-          const res = await det.detect(c);
-          for (const b of res) {
+          for (const b of await det.detect(_camRecorteCor(fonte, r, g, lado))) {
             const n = _camNum6(b.rawValue);
             if (n) { _cam.ultimoFormato = b.format; etqLembrarFormato(b.format); return { num: n, barcode: true }; }
           }
@@ -655,22 +628,9 @@ async function _camAnalisarFoto(foto, prop) {
     }
   }
 
-  // 2) OCR: moldura em 0°/180°, normal e contraste; depois 90°/270° e faixa central
-  if (typeof Tesseract === 'undefined') { if (window._carregarTesseract) window._carregarTesseract(); return null; }
-  _camSetTxt('🔍 Lendo números impressos...');
-  const tentativas = [
-    [recortes[0], [0, 180], false],
-    [recortes[0], [0, 180], true],
-    [recortes[0], [90, 270], false],
-  ];
-  let melhor = null;
-  for (const [r, rot, contr] of tentativas) {
-    if (!_cam.ativa) return null;
-    const res = await _camOCRRotacoes(fonte, r.x, r.y, r.w, r.h, rot, contr);
-    if (res && (!melhor || res.conf > melhor.conf)) melhor = res;
-    if (melhor && melhor.conf >= 80) break;
-  }
-  return melhor && melhor.conf >= 50 ? melhor : null;
+  // 2) Número impresso
+  _camSetTxt('🔍 Lendo o número impresso...');
+  return lerNumeroImpresso(alvos, { continuar: vale });
 }
 
 // Recorte colorido (para o detector de código de barras), limitado a `maxLado` px

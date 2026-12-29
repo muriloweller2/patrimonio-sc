@@ -229,6 +229,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 - **Confirmação:** aceita só **6 dígitos exatos**. O mesmo número deve aparecer **3 vezes seguidas** (código de barras) ou **2 leituras seguidas** (OCR). Em paralelo, a cada ~1,2 s tira uma foto em alta resolução (até 4096 px) e analisa recortes; se dois recortes concordarem, aceita.
 - **OCR é menos confiável:** mostrar o aviso amarelo **"Lido pelo número impresso: 001192. Confira!"** e exigir confirmação com um toque.
 - Reflexo ou pouca luz: aplicar filtro cinza com contraste forte como plano alternativo. Códigos que não tenham 6 dígitos são ignorados.
+- **v91, número impresso (`js/leitor-numero.js`):** acha a fileira de dígitos, endireita, lê várias versões da imagem e vota. O Tesseract acerta com "confiança 0" em plaqueta suja, por isso a repetição conta. O botão 📷 analisa a foto do sensor **e** o quadro do vídeo; leitura fraca sempre pede confirmação. Atenção: a foto (4:3) mostra mais que o vídeo (16:9), ver `_camMolduraNaFoto`.
 - O usuário usa **Android**, mas o app deve continuar funcionando (só com OCR) em outros aparelhos.
 
 **Amostras reais para testar o leitor** (o usuário mandou fotos, que o Code deve pedir de novo se precisar):

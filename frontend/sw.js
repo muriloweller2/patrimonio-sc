@@ -1,5 +1,6 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v90';
+const CACHE = 'patrimonio-sc-v91';
+const CACHE_OCR = 'patrimonio-ocr'; // leitor de números (~7 MB): não apaga a cada versão
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
   BASE + '/',
@@ -18,6 +19,7 @@ const ARQUIVOS = [
   BASE + '/js/busca.js',
   BASE + '/js/fila.js',
   BASE + '/js/fotos.js',
+  BASE + '/js/leitor-numero.js',
   BASE + '/js/camera.js',
   BASE + '/js/editor.js',
   BASE + '/js/scanner.js',
@@ -50,7 +52,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== CACHE_OCR).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -75,13 +77,28 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // Leitor de números: guarda no aparelho para funcionar sem internet
+  if (url.startsWith('https://cdn.jsdelivr.net/npm/tesseract')) {
+    e.respondWith(
+      caches.match(e.request).then(cached => cached || fetch(e.request).then(resp => {
+        if (resp.ok || resp.type === 'opaque') {
+          const copia = resp.clone();
+          e.waitUntil(caches.open(CACHE_OCR).then(c => c.put(e.request, copia)));
+        }
+        return resp;
+      }))
+    );
+    return;
+  }
+
   // Demais recursos: cache primeiro, depois rede
   e.respondWith(
     caches.match(e.request).then(cached => {
       if (cached) return cached;
       return fetch(e.request).then(resp => {
         if (resp.ok && e.request.method === 'GET') {
-          caches.open(CACHE).then(c => c.put(e.request, resp.clone()));
+          const copia = resp.clone(); // copiar antes de entregar
+          caches.open(CACHE).then(c => c.put(e.request, copia));
         }
         return resp;
       });
