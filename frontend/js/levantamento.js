@@ -278,7 +278,7 @@ function _levSubgrupoOutro() {
     <div class="campo-grupo">
       <input id="lev-sub-busca" type="text" class="campo-input" placeholder="Buscar subgrupo..." autocomplete="off"
         oninput="buscaCadastroGenerico('subgrupo',this.value,'lev-sub-lista',(id,nome,item)=>{fecharModal();_levSelecionarSubgrupo(id,nome,item?.grupo_id||'',item?._grupoNome||'',null)})">
-      <div id="lev-sub-lista" class="lista-sugestoes" style="max-height:300px;overflow-y:auto"></div>
+      <div id="lev-sub-lista" class="lista-sugestoes"></div>
     </div>
   `);
   setTimeout(() => document.getElementById('lev-sub-busca')?.focus(), 80);

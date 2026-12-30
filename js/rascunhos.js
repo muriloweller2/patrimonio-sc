@@ -102,12 +102,15 @@ async function _rascTrazer(id, versao) {
 
 // ── AVISO: o que existe só neste aparelho ─────────────────────
 // Conta o que está parado aqui há mais de 1 min e meio (o envio normal leva segundos e não precisa de aviso)
+let _rascVez = 0;
 async function rascAvisar() {
+  const vez = ++_rascVez; // duas contagens ao mesmo tempo: só vale a mais nova
   const velho = q => Date.now() - q > 90000, k = _rascLer(), itens = await filaListar();
   const rasc = itens.filter(i => rascunhoGuardado(i) && k[i.id] !== _rascVersao(i));
   const bens = itens.filter(i => !rascunhoGuardado(i) && velho(Math.max(new Date(i.quando).getTime(), i.apos || 0)));
   const saida = (await saidaListar()).filter(o => o.erro || velho(Math.abs(o.seq) > 5e12 ? o.seq - Math.sign(o.seq) * 1e13 : o.seq));
   const falta = bens.length + saida.length + rasc.filter(i => !navigator.onLine || velho(_rascVersao(i))).length;
+  if (vez !== _rascVez) return;
   document.getElementById('alerta-so-aqui')?.remove();
   clearTimeout(rascAvisar._t);
   if (itens.length) rascAvisar._t = setTimeout(() => rascAvisar().catch(() => {}), 95000);
