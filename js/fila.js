@@ -30,7 +30,7 @@ async function enfileirar(action, dados, opcoesExtra = {}) {
 }
 
 // Listas e contadores refletem a fila na hora
-function _filaRedesenhar() { carregarCacheBusca().then(_atualizarContadoresTela).catch(() => {}); }
+function _filaRedesenhar() { rascAgendar(); carregarCacheBusca().then(_atualizarContadoresTela).catch(() => {}); }
 
 // ── ENVIO AUTOMÁTICO ──────────────────────────────────────────
 
@@ -527,6 +527,7 @@ async function _atualizarBadgePendencias() {
   ['menu-pendencias', 'mais-pendencias'].forEach(id => document.getElementById(id)?.classList.toggle('oculto', !itens.length));
 
   document.getElementById('alerta-fila-antiga')?.remove();
+  rascAvisar().catch(() => {});
   if (n) {
     const um = (q, s, p) => q === 1 ? '1 registro ' + s : `${q} registros ${p}`;
     const txt = erros.length ? `${um(erros.length, 'não foi aceito', 'não foram aceitos')} pela planilha: toque para ver`

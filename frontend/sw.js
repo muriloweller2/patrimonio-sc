@@ -1,5 +1,5 @@
 // patrimonio-sc — Service Worker v9
-const CACHE = 'patrimonio-sc-v91';
+const CACHE = 'patrimonio-sc-v92';
 const CACHE_OCR = 'patrimonio-ocr'; // leitor de números (~7 MB): não apaga a cada versão
 const BASE = '/patrimonio-sc';
 const ARQUIVOS = [
@@ -18,6 +18,7 @@ const ARQUIVOS = [
   BASE + '/js/saida.js',
   BASE + '/js/busca.js',
   BASE + '/js/fila.js',
+  BASE + '/js/rascunhos.js',
   BASE + '/js/fotos.js',
   BASE + '/js/leitor-numero.js',
   BASE + '/js/camera.js',

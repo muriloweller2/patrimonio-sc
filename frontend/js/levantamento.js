@@ -368,7 +368,7 @@ async function _htmlRascunhos() {
         ${ic('seguir')}
       </button>${r.fila ? `<button class="btn-icone pend-cancelar" onclick="cancelarItemFila('${r.fila}')" title="Apagar rascunho">${ic('fechar')}</button>` : ''}</div>`).join(''), `${lista.length}`);
   }).join('');
-  return `${cab}<p class="form-intro">Toque num rascunho para completar. Ele fica só neste celular e vai para a planilha quando você tocar em <b>Finalizar cadastro</b>.</p>${html}`;
+  return `${cab}<p class="form-intro">Toque num rascunho para completar. Ele tem uma cópia guardada no Google e só entra na lista de bens quando você tocar em <b>Finalizar cadastro</b>.</p>${html}`;
 }
 
 function _abrirRascunho(filaId) { return abrirItemFila(filaId); }

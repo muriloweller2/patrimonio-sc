@@ -104,6 +104,17 @@ async function _comFila(bens) {
   return bens;
 }
 
+// Botão de Ajustes: apaga só a cópia da planilha (a fila e os rascunhos ficam em outra gaveta)
+async function cacheLimpar() {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('cache', 'readwrite');
+    tx.objectStore('cache').clear();
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 // ── FILA ─────────────────────────────────────────────────────
 
 async function filaAdicionar(item) {
@@ -118,6 +129,7 @@ async function filaAdicionar(item) {
     data:    item.data,     // objeto com os dados da operação
     fotos:   item.fotos || [],
     docs:    item.docs   || [],
+    alterado: item.alterado || Date.now(), // versão, para a cópia dos rascunhos (js/rascunhos.js)
     apos:    item.apos   || 0,  // só sobe depois desta hora (tempo do Desfazer)
   };
   return new Promise((resolve, reject) => {
@@ -138,7 +150,7 @@ async function filaListar() {
   });
 }
 
-// Rascunho do levantamento: fica guardado só neste celular, fora da planilha e das buscas, até Finalizar cadastro
+// Rascunho do levantamento: fora da aba Bens e das buscas até Finalizar cadastro. Tem cópia no Google (js/rascunhos.js)
 const rascunhoGuardado = i => i.action === 'RASCUNHO' && i.data?.status !== 'ATIVO';
 // O que está para subir (sem os rascunhos)
 async function filaPendentes() { return (await filaListar()).filter(i => !rascunhoGuardado(i)); }
@@ -154,7 +166,7 @@ async function filaAtualizar(id, campos) {
       q.onerror   = () => e(q.error);
     });
     if (!item) return resolve(null);
-    Object.assign(item, campos);
+    Object.assign(item, campos.data ? { alterado: Math.max(Date.now(), (item.alterado || 0) + 1) } : {}, campos);
     store.put(item);
     tx.oncomplete = () => { _filaStatus = null; resolve(item); };
     tx.onerror    = () => reject(tx.error);

@@ -32,6 +32,7 @@ async function iniciarApp() {
   document.getElementById('data-hoje').textContent =
     hoje.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
+  await rascConferirAparelho().catch(() => {});
   // Carregar dados (do cache primeiro, depois sincronizar)
   await carregarCacheBusca();
   _atualizarContadoresTela();
@@ -40,7 +41,7 @@ async function iniciarApp() {
   // Sincronizar em background se tiver conexão
   if (navigator.onLine && APP_CONFIG.BACKEND_URL) {
     sincronizar(true);
-  }
+  } else _avisoVazio('erro');
 
   navegar('inicio');
   _instalarBotaoVoltar();
@@ -243,12 +244,16 @@ async function sincronizar(silencioso = false) {
   const btnSinc = document.getElementById('btn-sinc');
   btnSinc?.classList.add('girando');
   try {
+    await _avisoVazio('baixando');
     await lancEnviar(); // marcas de "lançado" feitas sem internet
     await carregarTudo();
+    await _avisoVazio('fim');
     await carregarCacheBusca();
     _atualizarContadoresTela();
+    rascSincronizar(true).catch(e => console.warn('Rascunhos:', e.message));
   } catch (err) {
     console.warn('Sincronizar:', err.message);
+    if (!_loginRecusado) await _avisoVazio('erro');
   } finally {
     btnSinc?.classList.remove('girando');
   }
@@ -277,6 +282,8 @@ async function sincronizarCompleto() {
     await carregarTudo();
     await carregarCacheBusca();
     _atualizarContadoresTela();
+    await _avisoVazio('fim');
+    await rascSincronizar(true).catch(e => console.warn('Rascunhos:', e.message));
     if (!consulta) organizarPlanilha(); // nomes, ordem e links, em segundo plano
     const falta = (await filaPendentes()).length + (await saidaListar()).length;
     _atualizarStatusConexao('ok');
@@ -284,7 +291,8 @@ async function sincronizarCompleto() {
       mostrarToast(conf ? 'App e planilha iguais ✓' : consulta ? 'Sincronizado ✓' : 'Sincronizado. Para conferir os registros, atualize o Codigo.gs', 'ok');
     else _modalConferencia(conf || { divergencias: [], corrigidos: [], total: 0 }, falta);
   } catch (err) {
-    mostrarToast('Erro ao sincronizar: ' + err.message, 'erro'); _atualizarStatusConexao('erro');
+    if (_loginRecusado) modalLogin(); else mostrarToast('Erro ao sincronizar: ' + err.message, 'erro');
+    _atualizarStatusConexao('erro');
   } finally {
     _sincCompleta = false;
     btnSinc?.classList.remove('girando');

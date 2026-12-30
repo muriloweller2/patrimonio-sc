@@ -281,6 +281,12 @@ function _rota(action, data, quem, email) {
       case 'salvarUsuario':      return (salvarUsuario(data, quem));
       case 'lerRegistro':        return (lerRegistro());
 
+      // ── Cópia dos rascunhos do celular ──
+      case 'listarRascunhosCopia': return (listarRascunhosCopia(email));
+      case 'guardarRascunhoCopia': return (guardarRascunhoCopia(data || {}, email));
+      case 'lerRascunhoCopia':   return (lerRascunhoCopia(data || {}, email));
+      case 'apagarRascunhoCopia': return (apagarRascunhoCopia(data || {}, email));
+
       case 'organizarPlanilha':  return (organizarPlanilha());
       case 'uploadArquivo':      return (uploadArquivo(data, quem));
       case 'baixarArquivo':      return (baixarArquivo(data));
@@ -297,7 +303,8 @@ let _PERFIL = '';
 const PERFIL_NOME = { ADMIN: 'Administrador', OPERADOR: 'Operador', CONSULTA: 'Consulta' };
 const ACOES_CONSULTA = ['carregarTudo', 'lerInventarioItens', 'baixarArquivo', 'statusTermo', 'novidadesTermos'];
 const ACOES_OPERADOR = ['enviarFila', 'conferirDados', 'uploadArquivo', 'organizarPlanilha', 'gerarCodigoRetirada', 'gerarLinkAssinatura', 'registrarAssinatura',
-  'criarTermoRetirada', 'criarTermoDoacao', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos'];
+  'criarTermoRetirada', 'criarTermoDoacao', 'lembrarPessoas', 'novoLinkTermo', 'pedirCiencia', 'assinarTermo', 'gerarPdfTermo', 'marcarLancamentos',
+  'listarRascunhosCopia', 'guardarRascunhoCopia', 'lerRascunhoCopia', 'apagarRascunhoCopia'];
 // Empresas e pessoas surgem no meio de uma retirada: o operador cria, mas não renomeia nem desativa
 const ACOES_CADASTRO_OPERADOR = { salvarEmpresa: 'Empresas', salvarTransportadora: 'Transportadoras', salvarResponsavelFinanceiro: 'ResponsaveisFinanceiro', salvarPessoa: 'Pessoas' };
 const FILA_SO_ADMIN = ['BAIXA', 'DESINCORPORACAO'];
@@ -386,7 +393,8 @@ const REGISTRO_NOME = {
   salvarUsuario: 'Usuário do app', resolverDivergencia: 'Resolveu divergência', fazerBackup: 'Fez cópia de segurança', configurarBackup: 'Mudou a cópia diária', zerarDados: 'Zerou os dados',
 };
 // Não são ações da pessoa (o app faz sozinho) ou já aparecem junto de outra
-const REGISTRO_FORA = ACOES_CONSULTA.concat(['organizarPlanilha', 'conferirDados', 'uploadArquivo', 'lembrarPessoas', 'gerarCodigoRetirada', 'novoLinkTermo', 'gerarLinkAssinatura', 'registrarAssinatura', 'gerarPdfTermo', 'lerRegistro']);
+const REGISTRO_FORA = ACOES_CONSULTA.concat(['organizarPlanilha', 'conferirDados', 'uploadArquivo', 'lembrarPessoas', 'gerarCodigoRetirada', 'novoLinkTermo', 'gerarLinkAssinatura', 'registrarAssinatura', 'gerarPdfTermo', 'lerRegistro',
+  'listarRascunhosCopia', 'guardarRascunhoCopia', 'lerRascunhoCopia', 'apagarRascunhoCopia']);
 
 function _registrarAcao(action, data, r, quem) {
   try {
@@ -539,7 +547,7 @@ function carregarTudo(email) {
     documentos: lerAba('Documentos'),
     movimentacoes: lerAba('Movimentacoes'),
     carregadoEm: new Date().toISOString(),
-    versao_backend: '2026-12-22b',
+    versao_backend: '2026-12-30a',
     perfil: _PERFIL,
     componentes: lerAba('Componentes'),
     etiquetas: lerAba('Etiquetas'),
@@ -862,6 +870,79 @@ function _filaEnviadosMapa(aba) {
   });
   return mapa;
 }
+
+// ─── CÓPIA DOS RASCUNHOS ──────────────────────────────────────────────────────
+// Rascunho não entra na aba Bens nem nas buscas. Aqui fica só uma cópia de segurança, por conta:
+// a aba oculta guarda o índice e o conteúdo (com as fotos) vai num arquivo particular do Drive.
+
+const RASC_COLS = ['rascunho_id', 'email', 'versao', 'arquivo_id', 'atualizado_em', 'apagado', 'bem_id'];
+
+function _abaRascunhosCopia() {
+  const ss = _planilha();
+  let aba = ss.getSheetByName('RascunhosCopia');
+  if (!aba) {
+    aba = ss.insertSheet('RascunhosCopia', ss.getSheets().length);
+    aba.appendRow(RASC_COLS);
+    aba.setFrozenRows(1);
+    aba.protect().setDescription('Cópia dos rascunhos').setWarningOnly(true);
+    aba.hideSheet();
+  }
+  return aba;
+}
+
+function _rascCopias(email) {
+  const aba = _planilha().getSheetByName('RascunhosCopia'), n = aba ? aba.getLastRow() : 0;
+  if (n < 2) return [];
+  return aba.getRange(2, 1, n - 1, RASC_COLS.length).getValues()
+    .map((r, i) => ({ linha: i + 2, id: String(r[0]), email: String(r[1]).toLowerCase(), versao: Number(r[2]) || 0, arquivo_id: String(r[3]), apagado: _ativoTxt(r[5]), bem_id: String(r[6]) }))
+    .filter(r => r.email === String(email).toLowerCase());
+}
+
+function listarRascunhosCopia(email) {
+  return { ok: true, itens: _rascCopias(email).map(r => ({ id: r.id, versao: r.versao, apagado: r.apagado, bem_id: r.bem_id })) };
+}
+
+function guardarRascunhoCopia(dados, email) {
+  const id = String(dados.id || ''), versao = Number(dados.versao) || 0;
+  if (!/^[\w-]{8,64}$/.test(id) || !versao || typeof dados.conteudo !== 'string') return { ok: false, erro: 'Rascunho inválido' };
+  const item = JSON.parse(dados.conteudo);
+  if (item.id !== id || item.action !== 'RASCUNHO') return { ok: false, erro: 'Rascunho inválido' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const aba = _abaRascunhosCopia(), ja = _rascCopias(email).find(r => r.id === id);
+    if (ja && ja.versao >= versao) return { ok: true, repetido: true };
+    const pasta = obterOuCriarPasta('Rascunhos (cópia)', obterOuCriarPasta(CONFIG.DRIVE_ROOT_FOLDER));
+    const arq = pasta.createFile('rascunho ' + id + '.json', dados.conteudo, 'application/json'); // sem link público
+    const linha = [id, String(email).toLowerCase(), versao, arq.getId(), new Date().toISOString(), false, String((item.data || {}).id || '')];
+    if (ja) aba.getRange(ja.linha, 1, 1, linha.length).setValues([linha]); else aba.appendRow(linha);
+    SpreadsheetApp.flush();
+    if (ja) _rascLixeira(ja.arquivo_id); // só depois de a cópia nova estar gravada
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+function lerRascunhoCopia(dados, email) {
+  const r = _rascCopias(email).find(x => x.id === String(dados.id || ''));
+  if (!r || r.apagado) return { ok: false, erro: 'Rascunho não encontrado' };
+  return { ok: true, versao: r.versao, conteudo: DriveApp.getFileById(r.arquivo_id).getBlob().getDataAsString('UTF-8') };
+}
+
+// O arquivo vai para a lixeira do Drive (30 dias); a linha fica, para os outros aparelhos saberem que saiu
+function apagarRascunhoCopia(dados, email) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const r = _rascCopias(email).find(x => x.id === String(dados.id || ''));
+    if (!r || r.apagado || r.versao > Number(dados.versao)) return { ok: true }; // mudou em outro aparelho: não apaga
+    _abaRascunhosCopia().getRange(r.linha, 5, 1, 2).setValues([[new Date().toISOString(), true]]);
+    SpreadsheetApp.flush();
+    _rascLixeira(r.arquivo_id);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+function _rascLixeira(id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { Logger.log('Rascunho: ' + e.message); } }
 
 // ─── INCORPORAÇÃO ─────────────────────────────────────────────────────────────
 

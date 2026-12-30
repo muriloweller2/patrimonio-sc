@@ -23,15 +23,55 @@ async function chamarBackend(action, dados = {}, { tempo = 90000, organiza = fal
   if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
   const json = await resp.json();
   if (!json.ok) {
-    const e = new Error(json.erro || 'Erro desconhecido no servidor');
+    const login = _erroLogin(json.erro, usuario.email);
+    const e = new Error(login || json.erro || 'Erro desconhecido no servidor');
     e.definitivo = !json.excecao; // recusado pela regra (não adianta repetir)
+    if (login) avisarLogin(login);
     throw e;
   }
+  avisarLogin('');
   return json;
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('O servidor demorou demais para responder');
     throw e;
   } finally { clearTimeout(relogio); }
+}
+
+// Login recusado. O texto começa sempre com "Não autorizado": a fila e a caixa de saída esperam em vez de dar erro
+function _erroLogin(erro, email) {
+  return erro === 'Não autorizado' ? 'Não autorizado: sua sessão venceu. Entre de novo.'
+    : erro === 'Email não autorizado' ? `Não autorizado: a conta ${email || 'usada'} não está liberada. Entre com a conta certa.` : '';
+}
+
+// Faixa na tela inicial com o botão Entrar de novo; some quando o servidor volta a aceitar
+let _loginRecusado = '';
+function avisarLogin(msg) {
+  if (msg === _loginRecusado) return;
+  _loginRecusado = msg;
+  document.getElementById('alerta-login')?.remove();
+  if (!msg) return;
+  const conta = /não está liberada/.test(msg);
+  document.getElementById('alertas-inicio')?.insertAdjacentHTML('afterbegin',
+    `<div id="alerta-login" class="alerta-banner alerta-banner-erro" onclick="login()"><span class="alerta-banner-ic">${ic('alerta')}</span>
+      <span class="alerta-banner-txt">${conta ? escHTML(msg.replace(/^Não autorizado: a/, 'A')) : 'Sua sessão venceu'}<br><small>Toque aqui para <b>Entrar de novo</b>. O que está guardado não se perde.</small></span></div>`);
+  _avisoVazio('fim'); // a faixa de login já explica por que está vazio
+}
+function modalLogin() {
+  abrirModal(`${_cabModal(/não está liberada/.test(_loginRecusado) ? 'Conta não liberada' : 'Sua sessão venceu')}
+    <p style="margin:0 0 14px">${escHTML(_loginRecusado.replace(/^Não autorizado: (.)/, (_, l) => l.toUpperCase()))} O que está guardado neste aparelho não se perde.</p>
+    <button class="btn-primario w100" onclick="login()">Entrar de novo</button>`);
+}
+
+// Aparelho sem nenhum dado baixado: explica, em vez de mostrar tudo zerado
+async function _avisoVazio(fase) {
+  document.getElementById('alerta-vazio')?.remove();
+  if (fase === 'fim' || await cacheLer('ultimaSincronizacao')) return;
+  document.getElementById('alerta-vazio')?.remove();
+  const erro = fase === 'erro';
+  document.getElementById('alertas-inicio')?.insertAdjacentHTML('afterbegin',
+    `<div id="alerta-vazio" class="alerta-banner ${erro ? 'alerta-banner-erro' : 'alerta-banner-aviso'}" ${erro ? 'onclick="sincronizar(true)"' : ''}><span class="alerta-banner-ic">${ic(erro ? 'alerta' : 'nuvem')}</span>
+      <span class="alerta-banner-txt">${erro ? 'Não foi possível baixar seus dados' : 'Baixando seus dados da planilha…'}<br><small>${erro
+        ? (navigator.onLine ? '' : 'Sem internet. ') + 'Eles continuam salvos na planilha. Toque aqui para <b>Tentar de novo</b>.' : 'Os números aparecem zerados até terminar'}</small></span></div>`);
 }
 
 // ── CARGA INICIAL ─────────────────────────────────────────────
