@@ -85,9 +85,9 @@ function _lnBinario(g, w, h, raio, corte, claro) {
 }
 
 // Manchas ligadas com formato possível de dígito
-function _lnManchas(b, w, h) {
+function _lnManchas(b, w, h, miudo) {
   const pilha = new Int32Array(w * h), out = [];
-  const hMin = Math.max(9, h * 0.02), hMax = h * 0.6;
+  const hMin = miudo ? 9 : Math.max(9, h * 0.02), hMax = h * 0.6;
   for (let i = 0; i < b.length; i++) {
     if (b[i] !== 1) continue;
     let n = 0, area = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
@@ -113,8 +113,8 @@ function _lnManchas(b, w, h) {
 }
 
 // Junta manchas vizinhas em fileiras e dá nota: 6 dígitos iguais e bem espaçados = melhor
-function _lnFileiras(manchas) {
-  const ms = manchas.sort((a, b) => a.cx - b.cx).slice(0, 1500);
+function _lnFileiras(manchas, maximo = 1500) {
+  const ms = manchas.sort((a, b) => a.cx - b.cx).slice(0, maximo);
   const usadas = new Set(), out = [];
   for (let i = 0; i < ms.length; i++) {
     if (usadas.has(i)) continue;
@@ -202,12 +202,12 @@ function _lnTira(c, f, meiaVolta, nitido, alvo = 44) {
 
 // ── Leitura ──────────────────────────────────────────────────────
 
-function _lnAcharFileiras(c, claro, rapido, maximo = rapido ? 2 : 6) {
+function _lnAcharFileiras(c, claro, rapido, maximo = rapido ? 2 : 6, miudo = false) {
   const w = c.width, h = c.height, g = _lnCinza(c), lado = Math.max(w, h);
   const todas = [];
   const ajustes = rapido ? [[0.03, 12]] : [[0.03, 12], [0.015, 7], [0.06, 18]];
   for (const [raio, corte] of ajustes) {
-    const fs = _lnFileiras(_lnManchas(_lnBinario(g, w, h, Math.max(6, Math.round(lado * raio)), corte, claro), w, h));
+    const fs = _lnFileiras(_lnManchas(_lnBinario(g, w, h, Math.max(6, Math.round(lado * raio)), corte, claro), w, h, miudo), miudo ? 6000 : 1500);
     for (const f of fs.slice(0, 5)) {
       if (f.nota < 2) continue;
       const mx = (f.ini.cx + f.fim.cx) / 2, my = (f.ini.cy + f.fim.cy) / 2;
@@ -260,12 +260,14 @@ async function lerNumeroImpresso(alvos, { rapido = false, lado = rapido ? 1000 :
   const versoes = rapido ? [[0, 44], [1, 44]] : [[0, 44], [1, 44], [0, 32], [2, 44]];
   const ler = async () => {
     for (const { c, f, giro } of fileiras.splice(0).sort((a, b) => b.nota - a.nota).slice(0, rapido ? 2 : 14)) {
-      for (const [nitido, alt] of versoes) {
-        for (const volta of [false, true]) {
+      // ao vivo, primeiro na posição normal: duas versões iguais já bastam
+      const passos = rapido ? [false, true].flatMap(v => versoes.map(x => [x, [v]])) : versoes.map(x => [x, [false, true]]);
+      for (const [[nitido, alt], voltas] of passos) {
+        for (const volta of voltas) {
           if (parar()) return;
           for (const l of await _lnReconhecer(_lnTira(c, f, volta, nitido, alt), '7')) votar(l, (giro + (volta ? 180 : 0)) % 360, 1);
         }
-        if (nitido === 1 && !lista().length && f.nota < 5) break; // não parece número: próxima fileira
+        if (!rapido && nitido === 1 && !lista().length && f.nota < 5) break; // não parece número: próxima fileira
       }
     }
   };
@@ -289,12 +291,13 @@ async function lerNumeroImpresso(alvos, { rapido = false, lado = rapido ? 1000 :
 // ── Leitura de longe ─────────────────────────────────────────────
 
 // Procura a fileira mais parecida com um número, sem ler (rápido). Medidas em px da `fonte`.
-function lnLocalizar(fonte, r, lado) {
+// `miudo`: número pequeno perdido numa foto grande
+function lnLocalizar(fonte, r, lado, miudo = false) {
   const c = _lnCanvas(fonte, r, 0, lado), esc = c.width / r.w;
   // o número é o texto maior da plaqueta: não mirar na palavra PATRIMÔNIO nem no nome do hospital.
   // peças muito finas são as barras do código
   const peso = x => x.nota + 3 * Math.log2(x.alt);
-  const f = _lnAcharFileiras(c, false, true, 5).filter(x => x.n >= 5 && x.n <= 8 && x.nota >= 6.5 && x.fino > 0.33).sort((a, b) => peso(b) - peso(a))[0];
+  const f = _lnAcharFileiras(c, false, true, miudo ? 12 : 5, miudo).filter(x => x.n >= 5 && x.n <= 8 && x.nota >= 6.5 && x.fino > 0.33).sort((a, b) => peso(b) - peso(a))[0];
   if (!f) return null;
   return { cx: r.x + (f.ini.cx + f.fim.cx) / 2 / esc, cy: r.y + (f.ini.cy + f.fim.cy) / 2 / esc,
     larg: (Math.hypot(f.fim.cx - f.ini.cx, f.fim.cy - f.ini.cy) + f.alt) / esc, alt: f.alt / esc, nota: f.nota };

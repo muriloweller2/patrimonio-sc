@@ -346,6 +346,8 @@ body {
   box-shadow: 0 0 0 9999px rgba(0,0,0,0.5);
 }
 .camera-moldura { position: relative; }
+.camera-diag { position: absolute; top: 44px; left: 0; right: 0; z-index: 3; text-align: center; color: rgba(255,255,255,.65); font-size: 11px; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
+#cam-btn-longe { position: absolute; bottom: 206px; right: calc(50% + 6px); padding: 8px 14px; white-space: nowrap; }
 /* conferência do número: em cima da mira, para o contorno da plaqueta continuar à vista; botões embaixo */
 .camera-ocr-num { position: absolute; bottom: calc(50% + 76px); left: 50%; transform: translateX(-50%); z-index: 10; width: max-content; max-width: 90vw; text-align: center; background: rgba(0,0,0,.85); color: #fff; padding: 12px 24px; border-radius: 14px; }
 .camera-ocr-botoes { position: absolute; bottom: 196px; left: 0; right: 0; z-index: 10; display: flex; gap: 12px; align-items: center; justify-content: center; }

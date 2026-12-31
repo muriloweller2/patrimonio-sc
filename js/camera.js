@@ -17,7 +17,7 @@ async function abrirCamera(opcoes = {}) {
   const foto = opcoes.modo === 'foto';
   // plaqueta começa em 2× (ou no último zoom escolhido à mão); foto do bem em 1×
   _cam.zoom = foto ? 1 : _cam.zoomBase;
-  _cam.zoomAuto = !foto; _cam.alvo = null; _cam.zoomSubiu = 0; _cam.ultimaBusca = Date.now(); _cam.passe = 0;
+  _cam.zoomAuto = !foto; _cam.alvo = null; _cam.zoomSubiu = 0; _cam.zoomPausa = 0; _cam.firmeDesde = 0; _cam.ultimaBusca = Date.now(); _cam.passe = 0;
   _cam.leituras = {}; _cam.confirmandoOCR = false; _cam.numOCR = null; _cam.congelada = false;
   _cam.ultimaOCR = Date.now(); _cam.lanterna = false; _cam.ultimoCont = null;
   if (!foto) _lnGetWorker().catch(() => {}); // já deixa o leitor de números pronto
@@ -150,6 +150,7 @@ function _criarUICamera() {
   wrap.className = 'camera-view';
   wrap.innerHTML = `
     <span class="camera-status" id="cam-txt">Aponte para a plaqueta</span>
+    <span class="camera-diag" id="cam-diag"></span>
     <video id="cam-vid" class="camera-video" autoplay playsinline muted></video>
     <img id="cam-congelada" class="camera-video" style="display:none;position:absolute;inset:0;height:100%;object-fit:contain;background:#000" alt="">
     <div class="camera-overlay">
@@ -185,8 +186,9 @@ function _criarUICamera() {
     </div>
     <button onclick="fecharCamera()"
       style="position:absolute;top:16px;right:16px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;z-index:10">✕</button>
+    <button class="camera-zoom-btn" id="cam-btn-longe" onclick="_camLerDeLonge()">📷 Ler de longe</button>
     <button id="cam-btn-digitar" onclick="fecharCamera();_camAbrirDigitar()"
-      style="position:absolute;bottom:206px;left:50%;transform:translateX(-50%);padding:8px 18px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.3);color:#fff;font-size:calc(13px * var(--ft, 1));cursor:pointer;white-space:nowrap">⌨ Digitar número</button>
+      style="position:absolute;bottom:206px;left:calc(50% + 6px);padding:8px 14px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.3);color:#fff;font-size:calc(13px * var(--ft, 1));cursor:pointer;white-space:nowrap">⌨ Digitar número</button>
   `;
   document.body.appendChild(wrap);
 
@@ -204,6 +206,10 @@ function _camAtualizarBotoes() {
   const lente = document.getElementById('cam-btn-lente');
   if (lente) lente.style.display = _cam.lentes.length > 1 ? '' : 'none';
   _camMostrarZoom();
+  // qual lente e resolução o celular entregou: ajuda a descobrir por que lê mal
+  const set = _cam.track?.getSettings?.() || {}, n = _cam.lentes.indexOf(_cam.deviceId) + 1;
+  const diag = document.getElementById('cam-diag');
+  if (diag) diag.textContent = [n && _cam.lentes.length > 1 ? `Lente ${n} de ${_cam.lentes.length}` : '', set.width ? `${set.width}×${set.height}` : ''].filter(Boolean).join(' · ');
 }
 
 // ── Loop de leitura ao vivo ──────────────────────────────────────
@@ -240,13 +246,17 @@ async function _camLoop() {
   }
 
   // Procura onde está o número e aproxima sozinho
-  if (!_cam.ocrOcupado && !_camTemConfirmacao() && Date.now() - _cam.ultimaBusca > 600) {
+  if (!_cam.ocrOcupado && !_camTemConfirmacao() && Date.now() > _cam.ultimaBusca) {
+    const t = Date.now();
     _camProcurarAlvo(vid);
-    _cam.ultimaBusca = Date.now();
+    _cam.ultimaBusca = Date.now() + Math.max(200, (Date.now() - t) * 2); // celular lento: respira mais entre as buscas
   }
 
-  // OCR: após 3s sem leitura de código de barras (antes, se a plaqueta está longe), a cada ~1,5s
-  if (!_cam.ocrOcupado && !_camTemConfirmacao() && Date.now() - _cam.ultimaOCR > (_cam.ocrTentativa ? 1500 : _cam.alvo?.alt < 22 ? 1800 : 3000)) {
+  // OCR: com o número na mira, começa logo (0,4 s de vantagem para o código de barras) e repete sem espera.
+  // Sem nada à vista, só de vez em quando, para não gastar bateria
+  const agora = Date.now(), naMira = _cam.alvo && agora - _cam.alvo.quando < 1200 && _cam.firmeDesde;
+  const hora = naMira ? agora - _cam.firmeDesde > 400 && agora - _cam.ultimaOCR > 150 : agora - _cam.ultimaOCR > (_cam.ocrTentativa ? 1500 : 2500);
+  if (!_cam.ocrOcupado && !_camTemConfirmacao() && hora && agora - _cam.zoomSubiu > 450) {
     _cam.ultimaOCR = Date.now();
     _camOCRAoVivo(vid);
   }
@@ -313,7 +323,8 @@ async function _camOCRAoVivo(vid) {
       const chave = 'ocr_' + r.num;
       _cam.leituras[chave] = (_cam.leituras[chave] || 0) + 1;
       _camSetTxt(`${r.num}?${r.graus ? ' (invertida)' : ''}`);
-      if (_cam.leituras[chave] >= 2) _camMostrarOCR(r.num);
+      // várias versões da imagem já concordaram: não precisa ler de novo, pois a pessoa ainda confere
+      if (_cam.leituras[chave] >= 2 || (r.seguro && ajuste('confirmar_ocr'))) _camMostrarOCR(r.num);
     }
   } catch {}
   _cam.ultimaOCR = Date.now();
@@ -335,23 +346,38 @@ function _camProcurarAlvo(vid) {
     // vale quando duas buscas acham a mesma coisa: textura do fundo não se repete
     a.firme = !!antes && a.quando - antes.quando < 2000 && Math.abs(Math.log(a.alt / antes.alt)) < 0.3 && Math.abs(a.cx - antes.cx) < a.larg && Math.abs(a.cy - antes.cy) < a.alt * 4;
     _cam.alvo = a;
-  }
+    if (a.firme) _cam.firmeDesde = _cam.firmeDesde || a.quando;
+  } else if (antes && Date.now() - antes.quando > 1200) _cam.firmeDesde = 0;
   if (!_cam.zoomAuto || _cam.pinca) return;
   const caps = _camCaps();
   if (!caps.zoom) return; // sem zoom de verdade, ampliar a tela não traz detalhe
+  const teto = Math.min(caps.zoom.max, _CAM_ZOOM_MAX) / _cam.zoom;
+  const subir = k => {
+    if (k < 1.2) return false;
+    _cam.alvo = null; _cam.firmeDesde = 0; _mp.alvo = null; _cam.zoomSubiu = Date.now();
+    _camZoom(_cam.zoom * k).then(_camMostrarZoom);
+    return true;
+  };
+  // há plaqueta contornada, mas o número está miúdo demais para achar: aproxima por ela
+  const q = _mp.alvo;
+  if (q && !_cam.alvo && Date.now() - _mp.desde > 500 && Date.now() - _mp.visto < 300 && Date.now() - _cam.zoomSubiu > 700 && Date.now() > _cam.zoomPausa) {
+    const larg = Math.max(Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y), Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y));
+    const dx = Math.max(...q.map(p => Math.abs(p.x - vid.videoWidth / 2))) * 1.1, dy = Math.max(...q.map(p => Math.abs(p.y - vid.videoHeight / 2))) * 1.1;
+    if (larg < area.w * 0.4 && subir(Math.min(area.w * 0.6 / larg, area.w / 2 / dx, area.h / 2 / dy, teto))) return;
+  }
   if (a?.firme && a.alt < 32) {
     // o zoom abre do centro: só aproxima o que ainda mantém o número dentro do retângulo
     const dx = Math.abs(a.cx - vid.videoWidth / 2) + a.larg * 0.8, dy = Math.abs(a.cy - vid.videoHeight / 2) + a.alt * 1.2;
-    const k = Math.min(42 / a.alt, 2.5, area.w / 2 / dx, area.h / 2 / dy, Math.min(caps.zoom.max, _CAM_ZOOM_MAX) / _cam.zoom);
-    if (k < 1.2) return;
-    _cam.alvo = null; _cam.zoomSubiu = Date.now();
-    _camZoom(_cam.zoom * k).then(_camMostrarZoom);
-  } else if (_cam.zoomSubiu && Date.now() - Math.max(_cam.zoomSubiu, _cam.alvo?.quando || 0) > 3500) _camZoomVoltar(); // perdeu o número de vista
+    subir(Math.min(42 / a.alt, 4, area.w / 2 / dx, area.h / 2 / dy, teto));
+  } else if (_cam.zoomSubiu && Date.now() - Math.max(_cam.zoomSubiu, _cam.alvo?.quando || 0) > 3500) { // perdeu o número de vista
+    _camZoomVoltar();
+    _cam.zoomPausa = Date.now() + 3000; // não fica indo e voltando
+  }
 }
 
 function _camZoomVoltar() {
   if (!_cam.zoomSubiu) return;
-  _cam.zoomSubiu = 0; _cam.alvo = null;
+  _cam.zoomSubiu = 0; _cam.alvo = null; _cam.firmeDesde = 0;
   _camZoom(_cam.zoomBase).then(_camMostrarZoom);
 }
 
@@ -405,8 +431,7 @@ function _camCancelarOCR() {
 }
 
 function _camMostrarDigitar(sim) {
-  const b = document.getElementById('cam-btn-digitar');
-  if (b) b.style.display = sim ? '' : 'none';
+  for (const id of ['cam-btn-digitar', 'cam-btn-longe']) document.getElementById(id)?.style.setProperty('display', sim ? '' : 'none');
 }
 
 function _camConcluir(num) {
@@ -681,14 +706,67 @@ async function _camFotoReserva() {
   const foto = await _camCapturarMaxima();
   if (!vale()) return;
   if (!foto) { _camDescongelar(); mostrarToast('Não foi possível capturar', 'erro'); return; }
+  await _camLerFoto(foto, vale, () => _camAlvosDaMoldura(foto, moldura));
+}
 
+// Foto tirada na câmera do próprio celular: o zoom e o tratamento dela são melhores que os do navegador
+function _camLerDeLonge() {
+  if (_cam.congelada || _cam.confirmandoOCR) return;
+  _cam.congelada = true;
+  const vez = _cam.fotoVez = (_cam.fotoVez || 0) + 1;
+  const vale = () => _cam.ativa && _cam.congelada && _cam.fotoVez === vez;
+  const lente = _cam.deviceId;
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment');
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  _camMostrarDigitar(false);
+  _camSetTxt('Use o zoom e deixe a plaqueta no centro da foto');
+  const reabrir = () => _camIniciarStream(lente).catch(() => { if (_cam.ativa) { fecharCamera(); mostrarToast('Câmera indisponível', 'erro'); } });
+  input.oncancel = async () => { input.remove(); if (vale()) { await reabrir(); if (vale()) _camDescongelar(); } };
+  input.onchange = async () => {
+    const arq = input.files?.[0];
+    input.remove();
+    if (!vale()) return;
+    await reabrir();
+    if (!vale()) return;
+    let bmp = null;
+    try { bmp = arq && await createImageBitmap(arq); } catch {}
+    if (!vale()) return;
+    if (!bmp) { _camDescongelar(); mostrarToast('Não foi possível abrir a foto', 'erro'); return; }
+    const w = bmp.width, h = bmp.height, url = URL.createObjectURL(arq);
+    // a plaqueta pode estar pequena no meio de uma foto enorme: procura do miolo para fora
+    const pedaco = f => ({ fonte: bmp, r: { x: w * (1 - f) / 2, y: h * (1 - f) / 2, w: w * f, h: h * f } });
+    const procurar = () => {
+      const alvos = [];
+      for (const [f, lado] of [[0.25, 2000], [0.5, 2600], [1, 3600]]) { // primeiro acha a fileira de números, sem reduzir a foto
+        const p = pedaco(f), a = lnLocalizar(bmp, p.r, lado, true);
+        if (!a || alvos.some(o => Math.abs(o.cx - a.cx) < a.larg && Math.abs(o.cy - a.cy) < a.alt * 2)) continue;
+        const r = { x: Math.max(0, a.cx - a.larg), y: Math.max(0, a.cy - a.alt * 5) };
+        alvos.push({ fonte: bmp, cx: a.cx, cy: a.cy, r: { ...r, w: Math.min(w - r.x, a.larg * 2), h: Math.min(h - r.y, a.alt * 7) } });
+      }
+      if (alvos.length) { // mostra a plaqueta ampliada, para dar para conferir o número
+        const img = document.getElementById('cam-congelada');
+        if (img) img.src = _camRecorteCor(bmp, alvos[0].r, 0, 1000, 4).toDataURL('image/jpeg', 0.92);
+      }
+      return [...alvos, pedaco(0.5), pedaco(0.25), pedaco(1)];
+    };
+    await _camLerFoto({ url }, vale, procurar);
+    if (vale() && _cam.numOCR) URL.revokeObjectURL(url);
+  };
+  _camPararStream(); // a câmera do celular precisa dela livre
+  input.click();
+}
+
+async function _camLerFoto(foto, vale, alvos) {
   const img = document.getElementById('cam-congelada');
   if (img) { img.src = foto.url; img.style.display = 'block'; }
   document.getElementById('cam-moldura')?.style.setProperty('visibility', 'hidden');
   _camSetTxt('🔍 Analisando a foto...');
 
+  await new Promise(ok => setTimeout(ok, 50)); // mostra a foto antes de começar
   let num = null, semLeitor = false;
-  try { num = await _camAnalisarFoto(foto, moldura, vale); }
+  try { num = await _camAnalisarFoto(alvos(), vale); }
   catch (e) { semLeitor = true; console.warn('[camera] leitura da foto', e); }
   if (!vale()) return;
   if (num?.barcode) { _camConcluir(num.num); return; }
@@ -715,13 +793,16 @@ function _camAmpliar(r, fator, w, h) {
   return { x, y, w: Math.min(w - x, r.w * fator), h: Math.min(h - y, r.h * fator) };
 }
 
-async function _camAnalisarFoto(foto, moldura, vale) {
+function _camAlvosDaMoldura(foto, moldura) {
   // Do mais provável ao menos provável: retângulo e, se não achar, uma área maior em volta
   const alvos = [];
   for (const fator of [1.1, 1.8]) {
     for (const i of foto.imagens) alvos.push({ fonte: i.fonte, r: _camAmpliar(_camMolduraNaFoto(moldura, i.w, i.h), fator, i.w, i.h) });
   }
+  return alvos;
+}
 
+async function _camAnalisarFoto(alvos, vale) {
   // 1) Código de barras (o detector já lê em qualquer direção; testa também girado e em outros tamanhos)
   const det = _camGetDetector();
   if (det) {
@@ -845,6 +926,7 @@ function _camModoFoto() {
   _camSetTxt('Foto do bem');
   document.getElementById('cam-moldura')?.style.setProperty('display', 'none');
   document.getElementById('cam-btn-digitar')?.remove();
+  document.getElementById('cam-btn-longe')?.remove();
   const bt = document.querySelector('#cam-controles .camera-btn-foto');
   if (bt) { bt.setAttribute('onclick', '_camTirarFotoBem()'); bt.title = 'Tirar foto'; }
 }

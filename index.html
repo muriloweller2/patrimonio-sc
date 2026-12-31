@@ -409,7 +409,7 @@
       }
       return window._tesseractP;
     };
-    setTimeout(function() { window._carregarTesseract().catch(function() {}); }, 3000);
+    setTimeout(function() { window._carregarTesseract().then(function() { return _lnGetWorker(); }).catch(function() {}); }, 3000);
   </script>
 
   <!-- Service Worker -->
