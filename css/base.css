@@ -333,7 +333,7 @@ body {
 /* ── CAMERA VIEW ─────────────────────────────────────── */
 .camera-view {
   position: fixed; inset: 0; background: #000; z-index: 400;
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; overflow: hidden;
 }
 .camera-video { flex: 1; object-fit: cover; width: 100%; }
 .camera-overlay {
@@ -358,10 +358,10 @@ body {
 .camera-status {
   position: absolute; top: 20px; left: 0; right: 0; text-align: center;
   color: #fff; font-size: calc(15px * var(--ft, 1)); font-weight: 500;
-  text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.6); z-index: 3;
 }
 .camera-resultado {
-  position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 206px; left: 50%; transform: translateX(-50%);
   background: rgba(0,0,0,0.75); color: #fff; padding: 10px 20px;
   border-radius: 20px; font-size: calc(16px * var(--ft, 1)); font-weight: 600; white-space: nowrap;
 }
@@ -370,6 +370,12 @@ body {
   color: #fff; background: rgba(0,0,0,0.3); font-size: calc(13px * var(--ft, 1)); font-weight: 500;
   cursor: pointer; backdrop-filter: blur(2px);
 }
+.camera-zoom-btn.ativo { background: rgba(255,255,255,.88); color: #000; }
+.camera-zoom { position: absolute; bottom: 112px; left: 0; right: 0; margin: 0 auto; width: min(92%, 380px); display: flex; flex-direction: column; gap: 8px; }
+.camera-zoom-linha { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.camera-zoom-linha input { flex: 1; height: 32px; margin: 0; accent-color: #fff; }
+.camera-zoom-linha b { color: #fff; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.camera-zoom .camera-zoom-btn { padding: 8px 0; flex: 1; text-align: center; }
 .camera-foco {
   position: fixed; width: 60px; height: 60px; border: 2px solid #ffd700;
   border-radius: 8px; pointer-events: none; z-index: 5;

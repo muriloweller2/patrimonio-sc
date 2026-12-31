@@ -202,7 +202,7 @@ function _lnTira(c, f, meiaVolta, nitido, alvo = 44) {
 
 // ── Leitura ──────────────────────────────────────────────────────
 
-function _lnAcharFileiras(c, claro, rapido) {
+function _lnAcharFileiras(c, claro, rapido, maximo = rapido ? 2 : 6) {
   const w = c.width, h = c.height, g = _lnCinza(c), lado = Math.max(w, h);
   const todas = [];
   const ajustes = rapido ? [[0.03, 12]] : [[0.03, 12], [0.015, 7], [0.06, 18]];
@@ -216,12 +216,12 @@ function _lnAcharFileiras(c, claro, rapido) {
       if (!igual) todas.push({ ...f, claro });
     }
   }
-  return todas.sort((a, b) => b.nota - a.nota).slice(0, rapido ? 2 : 6);
+  return todas.sort((a, b) => b.nota - a.nota).slice(0, maximo);
 }
 
 // Lê o número impresso. `alvos` = [{fonte, r}] do mais provável ao menos provável.
 // Devolve {num, conf, graus, seguro} ou null. seguro = leituras diferentes concordaram.
-async function lerNumeroImpresso(alvos, { rapido = false, limite = 12000, continuar = () => true } = {}) {
+async function lerNumeroImpresso(alvos, { rapido = false, lado = rapido ? 1000 : 1500, limite = 12000, continuar = () => true } = {}) {
   await _lnGetWorker();
   const fim = Date.now() + limite, votos = {};
   // Plaqueta suja: o Tesseract acerta mas diz confiança 0. Por isso a repetição também conta.
@@ -248,7 +248,7 @@ async function lerNumeroImpresso(alvos, { rapido = false, limite = 12000, contin
   const procurar = async (giro, claro) => {
     for (let i = 0; i < alvos.length; i++) {
       if (parar()) return;
-      const c = _lnCanvas(alvos[i].fonte, alvos[i].r, giro, rapido ? 1000 : 1500);
+      const c = _lnCanvas(alvos[i].fonte, alvos[i].r, giro, lado);
       if (!claro) areas.push({ c, giro });
       for (const f of _lnAcharFileiras(c, claro, rapido)) fileiras.push({ c, f, giro, nota: f.nota - i * 0.1 - (giro ? 0.3 : 0) +
         // o número é o texto maior da plaqueta; letra miúda e textura do fundo ficam para depois
@@ -284,4 +284,69 @@ async function lerNumeroImpresso(alvos, { rapido = false, limite = 12000, contin
   const melhor = lista()[0];
   if (!melhor || (melhor.conf < 35 && melhor.vezes < 2)) return null;
   return { num: melhor.num, conf: melhor.conf, graus: melhor.graus, seguro: decidido() };
+}
+
+// ── Leitura de longe ─────────────────────────────────────────────
+
+// Procura a fileira mais parecida com um número, sem ler (rápido). Medidas em px da `fonte`.
+function lnLocalizar(fonte, r, lado) {
+  const c = _lnCanvas(fonte, r, 0, lado), esc = c.width / r.w;
+  // o número é o texto maior da plaqueta: não mirar na palavra PATRIMÔNIO nem no nome do hospital
+  const peso = x => x.nota + 3 * Math.log2(x.alt);
+  const f = _lnAcharFileiras(c, false, true, 5).filter(x => x.n >= 5 && x.n <= 8 && x.nota >= 6.5).sort((a, b) => peso(b) - peso(a))[0];
+  if (!f) return null;
+  return { cx: r.x + (f.ini.cx + f.fim.cx) / 2 / esc, cy: r.y + (f.ini.cy + f.fim.cy) / 2 / esc,
+    larg: (Math.hypot(f.fim.cx - f.ini.cx, f.fim.cy - f.ini.cy) + f.alt) / esc, alt: f.alt / esc, nota: f.nota };
+}
+
+// Junta vários quadros do mesmo lugar numa imagem só, com o dobro do tamanho e menos chiado.
+// O tremor da mão desloca cada quadro um pouquinho; alinhados, eles somam detalhe (como o zoom dos celulares novos).
+function lnEmpilhar(quadros, esc = 2) {
+  const base = quadros[0], w = base.width, h = base.height;
+  const ref = _lnCinza(base), W = Math.round(w * esc), H = Math.round(h * esc);
+  const erro = (g, dx, dy, p, mx, my) => {
+    let s = 0, n = 0;
+    for (let y = my; y < h - my; y += p) for (let x = mx; x < w - mx; x += p) {
+      const d = ref[y * w + x] - g[(y + dy) * w + x + dx]; s += d * d; n++;
+    }
+    return s / n;
+  };
+  const mx = Math.min(24, Math.floor(w * 0.2)), my = Math.min(24, Math.floor(h * 0.2));
+  const soma = new Float32Array(W * H);
+  let usados = 0;
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  const ctx = t.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  for (const q of quadros) {
+    let ox = 0, oy = 0;
+    if (q !== base) {
+      const g = _lnCinza(q);
+      let best = Infinity, bx = 0, by = 0;
+      for (let dy = -my + 1; dy < my; dy += 2) for (let dx = -mx + 1; dx < mx; dx += 2) {
+        const e = erro(g, dx, dy, 4, mx, my);
+        if (e < best) { best = e; bx = dx; by = dy; }
+      }
+      best = Infinity;
+      let cx = bx, cy = by;
+      for (let dy = Math.max(-my, by - 2); dy <= Math.min(my, by + 2); dy++) for (let dx = Math.max(-mx, bx - 2); dx <= Math.min(mx, bx + 2); dx++) {
+        const e = erro(g, dx, dy, 1, mx, my);
+        if (e < best) { best = e; cx = dx; cy = dy; }
+      }
+      if (Math.abs(cx) >= mx || Math.abs(cy) >= my) continue; // saiu do lugar: não dá para alinhar
+      // fração de pixel, pela curva do erro em volta do melhor ponto
+      const frac = (a, b, c) => { const d = a - 2 * b + c; return d > 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * d))) : 0; };
+      ox = cx + frac(erro(g, cx - 1, cy, 1, mx, my), best, erro(g, cx + 1, cy, 1, mx, my));
+      oy = cy + frac(erro(g, cx, cy - 1, 1, mx, my), best, erro(g, cx, cy + 1, 1, mx, my));
+    }
+    ctx.fillStyle = '#888'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(q, -ox * esc, -oy * esc, W, H);
+    const g2 = _lnCinza(t);
+    for (let i = 0; i < soma.length; i++) soma[i] += g2[i];
+    usados++;
+  }
+  const img = ctx.createImageData(W, H);
+  for (let i = 0, j = 0; i < soma.length; i++, j += 4) { img.data[j] = img.data[j + 1] = img.data[j + 2] = soma[i] / usados; img.data[j + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  t.usados = usados;
+  return t;
 }

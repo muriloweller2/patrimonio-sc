@@ -230,6 +230,7 @@ Leitura **automática**, sem apertar botão, com zoom, lanterna e foco. Botão d
 - **OCR é menos confiável:** mostrar o aviso amarelo **"Lido pelo número impresso: 001192. Confira!"** e exigir confirmação com um toque.
 - Reflexo ou pouca luz: aplicar filtro cinza com contraste forte como plano alternativo. Códigos que não tenham 6 dígitos são ignorados.
 - **v91, número impresso (`js/leitor-numero.js`):** acha a fileira de dígitos, endireita, lê várias versões da imagem e vota. O Tesseract acerta com "confiança 0" em plaqueta suja, por isso a repetição conta. O botão 📷 analisa a foto do sensor **e** o quadro do vídeo; leitura fraca sempre pede confirmação. Atenção: a foto (4:3) mostra mais que o vídeo (16:9), ver `_camMolduraNaFoto`.
+- **v95, leitura de longe (pedido do usuário, 31/12/2026):** sem botão HD, a câmera abre **sempre na maior resolução**; barra de zoom + atalhos + `Auto` (localiza o número com `lnLocalizar` e aproxima sozinho; mexer no zoom à mão desliga o Auto até reabrir). Número miúdo: 6 quadros alinhados e somados (`lnEmpilhar`). Em simulação lê dígitos a partir de ~9 px de altura (antes ~14 a 18). Não reduzir a imagem antes de ler: é o que mais tira alcance. A distância real depende da lente (estimativa: ~1 m sem teleobjetiva); **5 m não está garantido** e falta medir no celular.
 - O usuário usa **Android**, mas o app deve continuar funcionando (só com OCR) em outros aparelhos.
 
 **Amostras reais para testar o leitor** (o usuário mandou fotos, que o Code deve pedir de novo se precisar):
