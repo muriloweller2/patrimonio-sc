@@ -32,6 +32,7 @@ async function abrirCamera(opcoes = {}) {
     if (_camEhFrontal(_cam.track)) { _cam.deviceId = null; await _camIniciarStream(null); }
     if (!foto) {
       _camLoop();
+      mpIniciar();
       if (ajuste('lanterna_scanner') && !_cam.lanterna && _camCaps().torch) _camToggleLuz();
     }
   } catch {
@@ -152,16 +153,16 @@ function _criarUICamera() {
     <video id="cam-vid" class="camera-video" autoplay playsinline muted></video>
     <img id="cam-congelada" class="camera-video" style="display:none;position:absolute;inset:0;height:100%;object-fit:contain;background:#000" alt="">
     <div class="camera-overlay">
-      <div class="camera-moldura" id="cam-moldura"></div>
+      <div class="camera-moldura" id="cam-moldura"><canvas id="cam-contorno"></canvas></div>
     </div>
     <div id="cam-foco" class="camera-foco" style="display:none"></div>
     <div id="cam-res" class="camera-resultado" style="display:none"></div>
-    <div id="cam-ocr-box" style="display:none;position:absolute;bottom:206px;left:50%;transform:translateX(-50%);text-align:center;z-index:10">
-      <div style="background:rgba(0,0,0,.85);color:#fff;padding:14px 24px;border-radius:14px;margin-bottom:12px">
+    <div id="cam-ocr-box" style="display:none">
+      <div class="camera-ocr-num">
         <div id="cam-ocr-aviso" style="font-size:calc(12px * var(--ft, 1));color:#ffd700;margin-bottom:6px">⚠️ Lido pelo número impresso. Confira!</div>
         <div id="cam-ocr-num" style="font-size:32px;font-weight:700;letter-spacing:.12em"></div>
       </div>
-      <div style="display:flex;gap:12px;justify-content:center">
+      <div class="camera-ocr-botoes">
         <button class="camera-btn" onclick="_camCancelarOCR()" title="Ler de novo">↺</button>
         <button class="camera-btn camera-btn-foto" onclick="_camConfirmarOCR()">✓</button>
       </div>

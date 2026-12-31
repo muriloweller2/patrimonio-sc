@@ -780,7 +780,9 @@ button:disabled { opacity: .5; }
   .camera-zoom { bottom: 8px; width: min(56%, 420px); gap: 2px; }
   .camera-zoom .camera-zoom-btn { padding: 5px 0; }
   .camera-resultado { bottom: 128px; }
-  #cam-btn-digitar, #cam-ocr-box, #cam-congelada-acoes { bottom: 84px !important; }
+  .camera-ocr-num { bottom: calc(50% + 70px); padding: 4px 20px; }
+  .camera-ocr-botoes { bottom: 74px; }
+  #cam-btn-digitar, #cam-congelada-acoes { bottom: 84px !important; }
   .sc-envio { bottom: 14px; right: 100px; }
   .editor-barra { flex-wrap: nowrap; justify-content: safe center; padding: 4px 12px; }
   .editor-topo, .scanner-topo { padding: 6px 12px; }

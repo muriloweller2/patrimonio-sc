@@ -145,7 +145,7 @@ function _lnFileiras(manchas) {
     const irreg = Math.sqrt(passos.reduce((a, b) => a + (b - pm) ** 2, 0) / passos.length) / pm;
     const irregH = (hs[hs.length - 1] - hs[0]) / alt;
     out.push({
-      ini: f[0], fim: f[f.length - 1], alt, passo: pm, n: f.length,
+      ini: f[0], fim: f[f.length - 1], fino: f.map(m => m.w / m.h).sort((a, b) => a - b)[f.length >> 1], alt, passo: pm, n: f.length,
       ang: Math.atan2(f[f.length - 1].cy - f[0].cy, f[f.length - 1].cx - f[0].cx),
       nota: 10 - Math.abs(f.length - 6) * 1.6 - irreg * 5 - irregH * 3 - (f.some(m => m.grudada) ? 1 : 0),
     });
@@ -291,9 +291,10 @@ async function lerNumeroImpresso(alvos, { rapido = false, lado = rapido ? 1000 :
 // Procura a fileira mais parecida com um número, sem ler (rápido). Medidas em px da `fonte`.
 function lnLocalizar(fonte, r, lado) {
   const c = _lnCanvas(fonte, r, 0, lado), esc = c.width / r.w;
-  // o número é o texto maior da plaqueta: não mirar na palavra PATRIMÔNIO nem no nome do hospital
+  // o número é o texto maior da plaqueta: não mirar na palavra PATRIMÔNIO nem no nome do hospital.
+  // peças muito finas são as barras do código
   const peso = x => x.nota + 3 * Math.log2(x.alt);
-  const f = _lnAcharFileiras(c, false, true, 5).filter(x => x.n >= 5 && x.n <= 8 && x.nota >= 6.5).sort((a, b) => peso(b) - peso(a))[0];
+  const f = _lnAcharFileiras(c, false, true, 5).filter(x => x.n >= 5 && x.n <= 8 && x.nota >= 6.5 && x.fino > 0.33).sort((a, b) => peso(b) - peso(a))[0];
   if (!f) return null;
   return { cx: r.x + (f.ini.cx + f.fim.cx) / 2 / esc, cy: r.y + (f.ini.cy + f.fim.cy) / 2 / esc,
     larg: (Math.hypot(f.fim.cx - f.ini.cx, f.fim.cy - f.ini.cy) + f.alt) / esc, alt: f.alt / esc, nota: f.nota };
